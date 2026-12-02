@@ -17,6 +17,20 @@ FAILS=0
 
 ok()   { echo "  PASS  $1"; }
 fail() { echo "  FAIL  $1"; FAILS=$((FAILS + 1)); }
+# Packs (2026-12-02). In the source repo every pack is "on" and its files live under packs/<name>/;
+# in an install they are in $H and the manifest's `packs` line says which were installed (no line = a
+# pre-packs install = all). Checks over pack content use these so they follow what is installed.
+PACK_SRC=0; [ "$H" = "$ROOT/core" ] && [ -d "$ROOT/packs" ] && PACK_SRC=1
+PACK_MANIFEST="$H/.harness-manifest"
+pack_on() { # pack_on <name>: is the pack present here?
+  [ "$PACK_SRC" = 1 ] && return 0
+  local line; line=$(grep -m1 -E '^packs( |$)' "$PACK_MANIFEST" 2>/dev/null) || return 0
+  case " ${line#packs} " in *" $1 "*) return 0 ;; *) return 1 ;; esac
+}
+pf() { # pf <name> <rel>: path of a pack file
+  if [ "$PACK_SRC" = 1 ]; then printf '%s' "$ROOT/packs/$1/$2"; else printf '%s' "$H/$2"; fi
+}
+pskip() { echo "  SKIP  $1 (pack $2 not installed)"; } # pskip <desc> <name>
 # Milliseconds on a monotonic clock. Timing checks must not use $SECONDS or date: WSL2 steps the
 # wall clock forward to resync, and a 2.06 s hook run read as 5.3 s wall time (measured 2026-10-27,
 # 2 of 30 runs), which failed the session-context check below with nothing slow.
@@ -1920,7 +1934,34 @@ btok 'not_run' tester.md
 grep -qF 'never `pass`' "$H/agents/tester.md" && ok "tester.md: a scenario that was not driven is never pass" || fail "tester.md: an undriven scenario can be reported as pass"
 
 echo "== 5l. Packs (2026-12-02) =="
+# pack helper self-test, in the repo and in an install: a temp manifest naming only node-ts
+PM=$(mktemp); printf 'version x\npacks node-ts\n' > "$PM"
+{ ( PACK_SRC=0; PACK_MANIFEST="$PM"; pack_on node-ts && ! pack_on browser ) && [ "$( PACK_SRC=0; PACK_MANIFEST="$PM"; pf browser rules/x.md )" = "$H/rules/x.md" ]; } && ok "pack_on / pf follow the manifest's packs line" || fail "pack_on / pf do not follow the manifest's packs line"
+printf 'version x\n' > "$PM"
+( PACK_SRC=0; PACK_MANIFEST="$PM"; pack_on browser ) && ok "pack_on: no packs line means all packs (pre-packs install)" || fail "pack_on: no packs line did not mean all packs"
+[ "$(pskip 'x thing' browser)" = '  SKIP  x thing (pack browser not installed)' ] && ok "pskip prints the skip line" || fail "pskip does not print the skip line"
+rm -f "$PM"
 if [ "$H" = "$ROOT/core" ] && [ -f "$ROOT/install.sh" ]; then
+  # static checks over packs/
+  PK_BAD=""
+  for d in "$ROOT"/packs/*/; do
+    n=$(basename "$d"); ix="$d/rules/packs/$n/index.md"
+    { [ -f "$ix" ] && grep -qxF 'load: always' "$ix"; } || PK_BAD="$PK_BAD $n"
+  done
+  [ -z "$PK_BAD" ] && ok "every pack has rules/packs/<name>/index.md with load: always" || fail "pack index missing or not load: always:$PK_BAD"
+  PK_BAD=""
+  for d in "$ROOT"/packs/*/; do
+    n=$(basename "$d"); grep -qF '| Guide | Consumers | Surface | Main session reads it when… |' "$d/rules/packs/$n/index.md" 2>/dev/null || PK_BAD="$PK_BAD $n"
+  done
+  [ -z "$PK_BAD" ] && ok "every pack index has the Guide | Consumers | Surface table header" || fail "pack index without the table header:$PK_BAD"
+  PK_BAD=""
+  for r in "$ROOT"/packs/*/requires; do
+    [ -e "$r" ] || continue
+    while IFS= read -r q; do [ -z "$q" ] || [ -d "$ROOT/packs/$q" ] || PK_BAD="$PK_BAD $(basename "$(dirname "$r")")->$q"; done < "$r"
+  done
+  [ -z "$PK_BAD" ] && ok "every requires line names a known pack" || fail "requires names an unknown pack:$PK_BAD"
+  PK_HIT=$(grep -rlE '(rules|guides|scripts)/packs/(browser|node-ts|react|nextjs)/' "$ROOT/core" 2>/dev/null | grep -vxF "$ROOT/core/scripts/harness-check.sh")
+  [ -z "$PK_HIT" ] && ok "no core file names a specific pack's path" || fail "core files name a specific pack's path: $PK_HIT"
   # seed_packs <repo> <json value>: a project.md from the template with "packs" set, before the install
   seed_packs() { mkdir -p "$1/.claude"; sed "s|\"packs\": null|\"packs\": $2|" "$ROOT/project-template/project.md" > "$1/.claude/project.md"; }
   PK=$(mktemp -d); git -C "$PK" init -q; bash "$ROOT/install.sh" "$PK" >/dev/null 2>&1
