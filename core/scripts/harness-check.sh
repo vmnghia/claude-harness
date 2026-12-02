@@ -2286,7 +2286,8 @@ if [ "$H" = "$ROOT/core" ] && [ -f "$ROOT/install.sh" ]; then
   # Next.js except the harness's own Chrome use and labelled examples. Allowed: agent tools: lines, designer.md, the
   # shared Chrome profile (chrome-devtools in multi-session.md, research-lead.md, thoroughness.md's knob reasons,
   # research-workflow.md, ai-workflow.md's tool-boundary header), CLAUDE.md's prerequisites line, a line labelled
-  # "e.g." or "for example", the pack catalogue (a CLAUDE.md or project.md line naming a pack in backticks),
+  # "e.g." or "for example" in agent-skills.md and web-reader.md, the pack catalogue (a line naming a pack in
+  # backticks in CLAUDE.md § Packs or project.md's "packs" key description),
   # project.md's browser-automation row, hooks/ (defaults), skills/find-skills/, guides/adversarial-review.md
   # (examples), and harness-check.sh, which names the terms to look for them.
   stack_leaks() { # stack_leaks <H>: "<file>:<line>: <text>" per hit outside the allowlist
@@ -2294,10 +2295,12 @@ if [ "$H" = "$ROOT/core" ] && [ -f "$ROOT/install.sh" ]; then
     (cd "$h" && find . -type f | sed 's|^\./||' | sort) | while IFS= read -r f; do
       case "$f" in hooks/*|skills/find-skills/*|guides/adversarial-review.md|agents/designer.md|scripts/harness-check.sh) continue ;; esac
       awk -v f="$f" '
+        f == "CLAUDE.md" && /^## / { sec = ($0 == "## Packs") }                     # CLAUDE.md § Packs: the pack catalogue
+        f == "project.md" { if (/^- `packs`:/) sec = 1; else if (/^(- |#|$)/) sec = 0 } # project.md: the "packs" key description
         { t = $0
           if (f ~ /^agents\// && t ~ /^tools:/) next
-          if (t ~ /e\.g\.|for example/) next
-          if ((f == "CLAUDE.md" || f == "project.md") && t ~ /`(browser|node-ts|react|nextjs)`/) next
+          if ((f == "guides/agent-skills.md" || f == "agents/web-reader.md") && t ~ /e\.g\.|for example/) next   # their labelled examples
+          if (sec && t ~ /`(browser|node-ts|react|nextjs)`/) next
           if (f == "CLAUDE.md" && t ~ /`chrome-devtools-mcp` \(Tester, repro-driver, designer\)/) next
           if (f == "project.md" && t ~ /^\| Browser automation \(chrome-devtools MCP\) \|/) next
           if (f ~ /^(rules\/multi-session|agents\/research-lead|guides\/thoroughness|guides\/research-workflow)\.md$/ || (f == "guides/ai-workflow.md" && t ~ /^\| Agent /)) gsub(/chrome-devtools/, "", t)
@@ -2308,7 +2311,8 @@ if [ "$H" = "$ROOT/core" ] && [ -f "$ROOT/install.sh" ]; then
   SL=$(stack_leaks "$PK/.claude")
   [ -z "$SL" ] && ok 'Acceptance 2: with "packs": ["node-ts"], no installed file names chrome-devtools, React or Next.js outside the allowlist' || { fail 'Acceptance 2: stack terms leak into a ["node-ts"] install:'; printf '%s\n' "$SL" | sed 's/^/         /'; }
   printf 'Use React here.\n' >> "$PK/.claude/rules/git.md"; printf 'Call navigate_page.\n' >> "$PK/.claude/agents/tester.md"; printf 'A React row.\n' >> "$PK/.claude/rules/multi-session.md"
-  [ "$(stack_leaks "$PK/.claude" | sed 's/:[0-9]*:.*//' | sort | paste -sd' ')" = 'agents/tester.md rules/git.md rules/multi-session.md' ] && ok "Acceptance 2 positive control: React in a rule, navigate_page in an agent body, React next to the Chrome profile are caught" || fail "Acceptance 2 positive control: got '$(stack_leaks "$PK/.claude" | paste -sd';')'"
+  printf 'Before claiming done, e.g. drive it with navigate_page and check React hydration.\n' >> "$PK/.claude/rules/verification.md"; printf 'Use `react` hooks with React.\n' >> "$PK/.claude/CLAUDE.md"   # an "e.g." outside the example files; a pack name outside § Packs
+  [ "$(stack_leaks "$PK/.claude" | sed 's/:[0-9]*:.*//' | LC_ALL=C sort | paste -sd' ')" = 'CLAUDE.md agents/tester.md rules/git.md rules/multi-session.md rules/verification.md' ] && ok "Acceptance 2 positive control: React in a rule, navigate_page in an agent body, React next to the Chrome profile, an e.g. line in a core rule, a backticked pack outside CLAUDE.md § Packs are caught" || fail "Acceptance 2 positive control: got '$(stack_leaks "$PK/.claude" | paste -sd';')'"
   rm -rf "$PK"
   # Acceptance 3: every valid combination installs and passes its own harness-check, with a SKIP line per absent pack.
   # Seven installs and seven runs (in parallel): opt-in.
