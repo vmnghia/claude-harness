@@ -2069,6 +2069,14 @@ PK_BAD=$(core_files | grep -vE '^(hooks/|skills/find-skills/|guides/adversarial-
 [ -z "$PK_BAD" ] && ok "core names no router.push, window.next, __REACT_DEVTOOLS_GLOBAL_HOOK__, nextjs.org or FC<SVGProps> (they are the react and nextjs packs')" || fail "core still names React/Next.js APIs:$PK_BAD"
 PK_BAD=$(core_files | grep -E '^rules/' | while IFS= read -r f; do [ -f "$H/$f" ] && grep -qwE 'React|Next\.js' "$H/$f" && printf ' %s' "$f"; done)
 [ -z "$PK_BAD" ] && ok "core rules say React and Next.js nowhere" || fail "core rules still say React or Next.js:$PK_BAD"
+# R11 (2026-12-02): heavy imports apply to any web bundle, so the item is the core reviewer's generic checklist
+sed -n '/^4\. \*\*Checklist/,/^5\. /p' "$H/agents/reviewer.md" | grep -qF '**Heavy imports**: rarely used modals and SDKs are code-split' && ok "reviewer.md generic checklist: Heavy imports" || fail "reviewer.md generic checklist lacks Heavy imports"
+# Neutral wording (2026-12-02): two verification rules can apply now, so "per verification.md" names which; § 3's
+# Lighthouse is an example or the gate's default, not the only measurement there is.
+PK_BAD=$( { grep -rlE 'per `?verification\.md`?' "$H/agents" "$H/rules" "$H/guides" "$H/templates" "$H/commands" 2>/dev/null; pack_on browser && grep -lE 'per `?verification\.md`?' "$(pf browser guides/packs/browser/testing.md)"; } | xargs -r -n1 basename | paste -sd' ')
+[ -z "$PK_BAD" ] && ok "no bare 'per verification.md' (it names the surface's or the browser rule)" || fail "bare 'per verification.md' in: $PK_BAD"
+PK_BAD=$(sed -n '/^## 3\. /,/^## 4\. /p' "$H/rules/multi-session.md" | grep -F Lighthouse | grep -vE 'e\.g\.|default')
+[ -z "$PK_BAD" ] && ok "multi-session.md § 3 names Lighthouse only as an example or the gate's default" || fail "multi-session.md § 3 names Lighthouse unlabelled: $PK_BAD"
 icon_rule_in() { grep -qE '^#+ Icons?\b|FC<SVGProps|<[A-Z][A-Za-z0-9]*Icon\b' "$1"; } # icon_rule_in <file>: does it carry the react pack's icon rule?
 icon_rule_in "$H/rules/code-conventions.md" && fail "core code-conventions.md still has the icon rule (it is the react pack's)" || ok "core code-conventions.md has no icon rule"
 PI=$(mktemp -d); printf 'A favicon, a lexicon, iconography.\n' > "$PI/n.md"; printf '## Icons\n\nUse `<CloseIcon />`.\n' > "$PI/y.md"
@@ -2085,9 +2093,10 @@ if pack_on react; then
   for tok in '__REACT_DEVTOOLS_GLOBAL_HOOK__' 'el.__ssr = 1' '#418' 'React 19.2' 'positive control' 'duplicate keys' 'duplicate-key error' 'useAgents()'; do
     grep -qF -- "$tok" "$RV" 2>/dev/null && ok "react verification rule: $tok" || fail "react verification rule lacks: $tok"
   done
-  for tok in 'Re-render traps' 'dependency arrays' 'State discipline' 'Global CSS collisions' '`.icon`' 'Hydration safety' 'Third-party scripts' 'Heavy imports'; do
+  for tok in 'Re-render traps' 'dependency arrays' 'State discipline' 'Global CSS collisions' '`.icon`' 'Hydration safety' 'Third-party scripts'; do
     grep -qF -- "$tok" "$RR" 2>/dev/null && ok "react review guide: $tok" || fail "react review guide lacks: $tok"
   done
+  grep -qF 'Heavy imports' "$RR" && fail "react review guide still has Heavy imports (it is core reviewer's: any web bundle)" || ok "react review guide leaves Heavy imports to the core reviewer"
   grep -qE '^\| *\[review\.md\]\([^)]*\) *\|[^|]*reviewer[^|]*\|[^|]*\|[^|]+\|$' "$RI" && ok "react pack index: review.md row, read by reviewer" || fail "react pack index has no review.md row read by reviewer"
   { grep -qF '](./conventions.md)' "$RI" && grep -qF '](./verification.md)' "$RI"; } && ok "react pack index lists its conventions and verification rules" || fail "react pack index does not list its conventions and verification rules"
 else

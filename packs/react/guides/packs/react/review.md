@@ -20,5 +20,3 @@ can't apply to the diff.
   make React discard the server DOM.
 - **Third-party scripts**: every script tag carries an explicit loading strategy; trackers load
   after interactivity unless the project documents an exception.
-- **Heavy imports**: rarely used modals and SDKs are code-split and loaded on intent, not
-  imported statically at the top level.

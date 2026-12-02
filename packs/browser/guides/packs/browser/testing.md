@@ -25,7 +25,7 @@ Both checks come before the page is touched (tester step 2, repro-driver step 2)
 
 ## Driving a scenario (Tester)
 
-For each scenario, execute in this order (per `verification.md`):
+For each scenario, execute in this order (per the browser [`verification.md`](../../../rules/packs/browser/verification.md)):
 
 1. `navigate_page(url)` with the scenario's URL.
 2. `evaluate_script` to set required cookies/localStorage/sessionStorage

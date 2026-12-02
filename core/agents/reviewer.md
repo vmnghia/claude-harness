@@ -62,6 +62,8 @@ Spec path (+ optionally a plan path and `--base=<ref>`). Fallback: newest
      - **FLAG** server-only modules imported into client bundles (`project.md` § Code layout),
        and relative imports escaping a source root when the project bans them.
      - **Never flag a hook or API just for being new** to the codebase.
+   - **Heavy imports**: rarely used modals and SDKs are code-split and loaded on intent, not
+     imported statically at the top level.
    - **Security smells**: XSS sinks (raw HTML from unsanitized input), secrets in committed files,
      CORS loosening, unvalidated user input in server routes.
    - **Scope**: creep beyond the plan; regression risk in untouched-but-affected paths.

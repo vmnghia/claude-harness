@@ -76,7 +76,7 @@ others.
 
 ## 3. Measurement sessions: the lock file
 
-A **measurement session** is any period when timing numbers are being collected (Lighthouse, CDP
+A **measurement session** is any period when timing numbers are being collected (e.g. Lighthouse, CDP
 traces, local prod A/B). It needs the machine quiet, so the measuring session announces it with a lock
 file:
 
@@ -92,7 +92,7 @@ file:
   - A session that was resumed, cleared or compacted re-checks its `session=`, and rewrites
     `owner_session` if the id changed.
 - **`hooks/lock-gate.sh` enforces it.** While the lock exists, any other session's heavy command
-  (builds, dev servers, installs, Lighthouse, harness-check, plus `project.md` `heavy_commands`)
+  (`project.md` `heavy_commands`; its default: builds, dev servers, installs, Lighthouse, harness-check)
   gets an **ask** prompt quoting the lock. The owner and its own subagents are never asked, because
   they share its session id. A non-interactive session can't answer the prompt, so it can't run the
   command at all. The session-start line shows any active lock.

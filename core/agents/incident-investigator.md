@@ -125,7 +125,7 @@ What you send `repro-driver`; it can't read anything else of yours.
 goal:        <what the user experienced, in one line>
 url:         <full URL incl. host and port; no hardcoded dev domain from memory>
 env:         local dev | local prod build | staging | prod (read-only)
-build_mode:  <dev server | local prod build per verification.md>
+build_mode:  <dev server | local prod build per the surface's verification rule>
 variant:     <A/B cohort, feature flag or version to force, and how>
 device:      <the client the user had, as the surface's testing guide defines it>
 steps:       <real user flow, numbered; no programmatic navigation>
