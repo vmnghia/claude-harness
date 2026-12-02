@@ -996,7 +996,7 @@ if [ "$H" = "$ROOT/core" ] && [ -f "$ROOT/install.sh" ]; then   # the harness so
     && ok "session-context: deleted installed file → exit 0, not counted as edited" || fail "session-context: deleted-file case"
   IT2=$(mktemp -d); git -C "$IT2" init -q; bash "$ROOT/install.sh" "$IT2" >/dev/null 2>&1
   grep -v '^source ' "$IT2/.claude/.harness-manifest" > "$IT2/m" && mv "$IT2/m" "$IT2/.claude/.harness-manifest"   # legacy 2-line header
-  FIRST=$(grep -vE '^(#|version |source )' "$IT2/.claude/.harness-manifest" | head -1 | awk '{print $2}')
+  FIRST=$(grep -vE '^(#|version |source |packs( |$))' "$IT2/.claude/.harness-manifest" | head -1 | awk '{print $2}')
   echo '<!-- edit -->' >> "$IT2/.claude/$FIRST"
   DOC=$(bash "$ROOT/install.sh" --doctor "$IT2" 2>&1)
   printf '%s' "$DOC" | grep -qF "edited locally: $FIRST" && ok "install --doctor: legacy manifest's FIRST entry is still checked" || fail "install --doctor skipped the first entry of a legacy manifest ($FIRST)"
@@ -1918,6 +1918,36 @@ for a in coder tester reviewer; do
 done
 btok 'not_run' tester.md
 grep -qF 'never `pass`' "$H/agents/tester.md" && ok "tester.md: a scenario that was not driven is never pass" || fail "tester.md: an undriven scenario can be reported as pass"
+
+echo "== 5l. Packs (2026-12-02) =="
+if [ "$H" = "$ROOT/core" ] && [ -f "$ROOT/install.sh" ]; then
+  # seed_packs <repo> <json value>: a project.md from the template with "packs" set, before the install
+  seed_packs() { mkdir -p "$1/.claude"; sed "s|\"packs\": null|\"packs\": $2|" "$ROOT/project-template/project.md" > "$1/.claude/project.md"; }
+  PK=$(mktemp -d); git -C "$PK" init -q; bash "$ROOT/install.sh" "$PK" >/dev/null 2>&1
+  { grep -qxF 'packs browser nextjs node-ts react' "$PK/.claude/.harness-manifest" && [ -f "$PK/.claude/rules/packs/nextjs/index.md" ]; } && ok "install, no project.md: all packs installed" || fail "install, no project.md: all packs not installed"
+  { find "$PK/.claude" -name requires | grep -q .; } && fail "install: requires files were installed" || ok "install: requires files are never installed"
+  rm -rf "$PK"
+  PK=$(mktemp -d); git -C "$PK" init -q; seed_packs "$PK" '[]'; bash "$ROOT/install.sh" "$PK" >/dev/null 2>&1
+  { [ ! -e "$PK/.claude/rules/packs" ] && [ "$(grep '^packs' "$PK/.claude/.harness-manifest")" = packs ]; } && ok 'install with "packs": []: core only' || fail 'install with "packs": []: not core only'
+  rm -rf "$PK"
+  PK=$(mktemp -d); git -C "$PK" init -q; seed_packs "$PK" '["node-ts"]'; bash "$ROOT/install.sh" "$PK" >/dev/null 2>&1
+  { [ -f "$PK/.claude/rules/packs/node-ts/index.md" ] && [ ! -e "$PK/.claude/rules/packs/browser" ]; } && ok 'install with "packs": ["node-ts"]: only node-ts' || fail 'install with "packs": ["node-ts"]: wrong pack set'
+  rm -rf "$PK"
+  PK=$(mktemp -d); git -C "$PK" init -q; seed_packs "$PK" '["nope"]'; O=$(bash "$ROOT/install.sh" "$PK" 2>&1); RC=$?
+  { [ "$RC" = 2 ] && printf '%s' "$O" | grep -qxF 'install: unknown pack "nope" (known: browser nextjs node-ts react)' && [ "$(find "$PK/.claude" -type f | wc -l)" = 1 ]; } && ok "install refuses an unknown pack" || fail "install did not refuse an unknown pack (rc=$RC): $O"
+  rm -rf "$PK"
+  PK=$(mktemp -d); git -C "$PK" init -q; seed_packs "$PK" '["nextjs"]'; O=$(bash "$ROOT/install.sh" "$PK" 2>&1); RC=$?
+  { [ "$RC" = 2 ] && printf '%s' "$O" | grep -qxF 'install: pack "nextjs" requires "browser": add it to "packs" in .claude/project.md' && [ "$(find "$PK/.claude" -type f | wc -l)" = 1 ]; } && ok "install refuses a missing requirement" || fail "install did not refuse a missing requirement (rc=$RC): $O"
+  rm -rf "$PK"
+  PK=$(mktemp -d); git -C "$PK" init -q; seed_packs "$PK" 'null'; sed -i 's|^  "shared_branches"|  "shared_branches" BROKEN|' "$PK/.claude/project.md"; bash "$ROOT/install.sh" "$PK" >/dev/null 2>&1
+  grep -qxF 'packs browser nextjs node-ts react' "$PK/.claude/.harness-manifest" 2>/dev/null && ok "install: bad JSON in the harness block → all packs" || fail "install: bad JSON in the harness block did not install all packs"
+  rm -rf "$PK"
+  PK=$(mktemp -d); PS=$(mktemp -d); git -C "$PK" init -q
+  cp -r "$ROOT/install.sh" "$ROOT/core" "$ROOT/packs" "$ROOT/project-template" "$PS/"; mkdir -p "$PS/packs/react/rules/packs/node-ts"; : > "$PS/packs/react/rules/packs/node-ts/index.md"
+  O=$(bash "$PS/install.sh" "$PK" 2>&1); RC=$?
+  { [ "$RC" = 2 ] && printf '%s' "$O" | grep -qF 'install: rules/packs/node-ts/index.md is in both node-ts and react' && [ ! -e "$PK/.claude/.harness-manifest" ]; } && ok "install refuses a path two packs share" || fail "install did not refuse a shared pack path (rc=$RC): $O"
+  rm -rf "$PK" "$PS"
+fi
 
 echo "== 6. Spec/plan pair naming =="
 PAIR_OK=true

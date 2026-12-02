@@ -16,14 +16,19 @@
 #   --doctor   reports edited, missing and outdated files against the manifest and this core, then
 #              runs the installed harness-check.
 #
-# The manifest, .claude/.harness-manifest, records the core version and one "<sha256>  <path>"
-# line per installed file. Needs: bash, git, node ≥18, sha256sum.
+# Packs: packs/<name>/ mirrors .claude/ (packs/<name>/<path> installs at .claude/<path>); the
+# project chooses them with the "packs" key of the json harness block in .claude/project.md. Absent
+# or null = every pack, [] = core only. A pack's `requires` file (one pack name per line) is never
+# installed; a selection that names an unknown pack or leaves a requirement out is refused.
+#
+# The manifest, .claude/.harness-manifest, records the core version, the resolved packs and one
+# "<sha256>  <path>" line per installed file. Needs: bash, git, node ≥18, sha256sum.
 
 set -euo pipefail
 SRC="$(cd "$(dirname "$0")" && pwd)"
 CORE="$SRC/core"
 MODE=install
-case "${1:-}" in --update) MODE=update; shift;; --doctor) MODE=doctor; shift;; -h|--help) sed -n 2,19p "$0"; exit 0;; esac
+case "${1:-}" in --update) MODE=update; shift;; --doctor) MODE=doctor; shift;; -h|--help) sed -n 2,24p "$0"; exit 0;; esac
 [ $# -eq 1 ] || { echo "usage: install.sh [--update | --doctor] <target-repo>" >&2; exit 64; }
 TARGET="$(cd "$1" && pwd)"
 DEST="$TARGET/.claude"
@@ -36,8 +41,37 @@ hash() { sha256sum "$1" | cut -d' ' -f1; }
 # one developer's absolute home path (2026-10-21).
 case "$SRC" in "$HOME"/*) SRC_DISP="~/${SRC#"$HOME"/}";; *) SRC_DISP="$SRC";; esac
 core_files() { (cd "$CORE" && find . -type f ! -name settings.json | sed 's|^\./||' | sort); }
+known_packs() { [ -d "$SRC/packs" ] && (cd "$SRC/packs" && find . -mindepth 1 -maxdepth 1 -type d | sed 's|^\./||' | sort | tr '\n' ' ' | sed 's/ $//') || true; }
+selected_packs() { # the "packs" key of project.md, resolved: absent/null/bad JSON → every pack, [] → none (2026-12-02)
+  local v; v=$(CLAUDE_PROJECT_DIR="$TARGET" node "$CORE/hooks/lib/project-config.cjs" packs 2>/dev/null || true)
+  if [ -z "$v" ]; then known_packs
+  else node -e 'const v=JSON.parse(process.argv[1]); console.log((Array.isArray(v)?v:[v]).map(String).sort().join(" "))' "$v" 2>/dev/null || known_packs; fi
+}
+check_selection() { # check_selection <names>: exit 2 before any write on an unknown pack or a missing requirement
+  local known p r; known=" $(known_packs) "
+  for p in $1; do
+    case "$known" in *" $p "*) ;; *) echo "install: unknown pack \"$p\" (known: $(known_packs))" >&2; exit 2;; esac
+  done
+  for p in $1; do
+    [ -f "$SRC/packs/$p/requires" ] || continue
+    while read -r r; do
+      [ -n "$r" ] || continue
+      case " $1 " in *" $r "*) ;; *) echo "install: pack \"$p\" requires \"$r\": add it to \"packs\" in .claude/project.md" >&2; exit 2;; esac
+    done < "$SRC/packs/$p/requires"
+  done
+}
+install_set() { # install_set: "<abs source>TAB<rel path>" per file to install: core (minus settings.json), then each selected pack (minus requires). Exits 2 on a path two sources share.
+  local -A owner=(); local f p
+  while read -r f; do owner[$f]=core; printf '%s\t%s\n' "$CORE/$f" "$f"; done < <(core_files)
+  for p in $PACKS; do
+    while read -r f; do
+      [ -z "${owner[$f]:-}" ] || { echo "install: $f is in both ${owner[$f]} and $p" >&2; exit 2; }
+      owner[$f]=$p; printf '%s\t%s\n' "$SRC/packs/$p/$f" "$f"
+    done < <(cd "$SRC/packs/$p" && find . -type f ! -path ./requires | sed 's|^\./||' | sort)
+  done
+}
 man_hash() { [ -f "$MAN" ] && awk -v p="$1" '$2==p {print $1}' "$MAN"; }
-man_entries() { grep -vE '^(#|version |source )' "$MAN"; }   # "<hash>  <path>" lines; header lines by prefix, so a pre-2026-10-19 2-line header parses too
+man_entries() { grep -vE '^(#|version |source |packs( |$))' "$MAN"; }   # "<hash>  <path>" lines; header lines by prefix, so a pre-2026-10-19 2-line header parses too
 
 merge_settings() { # merge core hook registrations into DEST/settings.json, skipping duplicates
   node -e '
@@ -58,7 +92,7 @@ merge_settings() { # merge core hook registrations into DEST/settings.json, skip
 }
 
 write_manifest() { # write_manifest <file listing "<hash>  <path>" lines>
-  { echo "# claude-code-harness manifest — do not edit"; echo "version $VERSION"; echo "source $SRC_DISP"; cat "$1"; } > "$MAN"
+  { echo "# claude-code-harness manifest — do not edit"; echo "version $VERSION"; echo "source $SRC_DISP"; echo "packs${PACKS:+ $PACKS}"; cat "$1"; } > "$MAN"
 }
 
 ensure_ignore() { # ensure_ignore <repo>: .claude/runs/ holds run logs and review case files; never commit them
@@ -85,7 +119,9 @@ esm_notice() { # esm_notice: in a "type": "module" host, .js under .claude/ load
 case "$MODE" in
 install)
   [ -f "$MAN" ] && { echo "install: already installed ($MAN). Use --update." >&2; exit 2; }
-  CONFLICTS=$(core_files | while read -r f; do [ -e "$DEST/$f" ] && echo "$f"; done || true)
+  PACKS=$(selected_packs); check_selection "$PACKS"
+  SET=$(install_set)   # exits 2 on a path two sources share, before anything is written
+  CONFLICTS=$(printf '%s\n' "$SET" | while IFS=$'\t' read -r src f; do [ -e "$DEST/$f" ] && echo "$f"; done || true)
   if [ -n "$CONFLICTS" ]; then
     echo "install: these files already exist in $DEST and would be overwritten:" >&2
     echo "$CONFLICTS" | sed 's/^/  /' >&2
@@ -93,8 +129,8 @@ install)
     exit 2
   fi
   mkdir -p "$DEST"; TMP=$(mktemp)
-  core_files | while read -r f; do
-    mkdir -p "$DEST/$(dirname "$f")"; cp -p "$CORE/$f" "$DEST/$f"; echo "$(hash "$DEST/$f")  $f" >> "$TMP"
+  printf '%s\n' "$SET" | while IFS=$'\t' read -r src f; do
+    mkdir -p "$DEST/$(dirname "$f")"; cp -p "$src" "$DEST/$f"; echo "$(hash "$DEST/$f")  $f" >> "$TMP"
   done
   merge_settings
   if [ -e "$DEST/project.md" ]; then echo "  project.md: kept existing"
@@ -102,13 +138,14 @@ install)
   write_manifest "$TMP"; rm -f "$TMP"
   ensure_ignore "$(dirname "$DEST")"
   esm_notice
-  echo "installed $(core_files | wc -l) files, version $VERSION, into $DEST"
+  echo "installed $(printf '%s\n' "$SET" | wc -l) files, version $VERSION, into $DEST"
   echo "next: fill in $DEST/project.md, then run: bash $DEST/scripts/harness-check.sh"
   ;;
 update)
   [ -f "$MAN" ] || { echo "update: no manifest at $MAN. Run a plain install first." >&2; exit 2; }
   OLD_SRC=$(sed -n 's/^source //p' "$MAN" | head -1)
   [ -n "$OLD_SRC" ] && [ "$OLD_SRC" != "$SRC_DISP" ] && echo "  source changed: $OLD_SRC → $SRC_DISP (harness edits now belong in the new source)"
+  PACKS=$(sed -n 's/^packs *//p' "$MAN" | head -1)   # Task 2 resolves packs on update; until then keep the recorded line
   TMP=$(mktemp); NEW=0; UPD=0; KEPT=0; LOCAL=0
   while read -r f; do
     if [ ! -e "$DEST/$f" ]; then

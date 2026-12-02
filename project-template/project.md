@@ -13,7 +13,8 @@ step and say so; they never guess a value.
   "measurement_lock": ".claude/runs/MEASUREMENT-IN-PROGRESS.md",
   "heavy_commands": null,
   "lint_on_request_only": false,
-  "thoroughness": null
+  "thoroughness": null,
+  "packs": null
 }
 ```
 
@@ -32,6 +33,11 @@ step and say so; they never guess a value.
 - `thoroughness`: optional sizes for the teams, see `guides/thoroughness.md § Input`:
   `{"preset": …, "width": {…}, "dry_rounds": …, "max_agents": …}`; any key may be absent; `null` =
   the guide's `standard`.
+- `packs`: which stack packs `install.sh` installs. `browser` (driving and testing a UI in a real
+  browser), `node-ts` (Node and TypeScript conventions), `react` (React components and hooks),
+  `nextjs` (Next.js apps). `null` = every pack, `[]` = core only. `react` requires `node-ts`;
+  `nextjs` requires `browser`, `node-ts` and `react`; an unknown name or a missing requirement is
+  refused. Edit the list, then run `install.sh --update`.
 
 ## Owner
 
