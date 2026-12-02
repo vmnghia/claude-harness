@@ -13,6 +13,7 @@ skip the steps that need them.
 
 - [Rules](#rules)
 - [Guides](#guides)
+- [Packs](#packs)
 - [Agents and commands](#agents-and-commands)
 - [Hooks](#hooks)
 - [Maintaining the harness](#maintaining-the-harness)
@@ -43,7 +44,7 @@ class 1, so every agent sees which ones its role reads.
 - [bug-fixes.md](./rules/bug-fixes.md) — (1) reproduce locally before fixing
 - [plugin-skills.md](./rules/plugin-skills.md) — (1) when to use which plugin skill
 - [verification.md](./rules/verification.md) — (3, code files) **type-check ≠ verified: exercise the running app on its surface** before claiming done; fixtures that can break, tests, restart waits, measuring, object shape. Read it before verifying anything, even when no source file is open.
-- Pack rules — under `rules/packs/<name>/`, each listed in its pack's index (`rules/packs/<name>/index.md`, class 1). For example, the browser pack's verification rule (3, web files) is how to verify in a real browser: the tool, device emulation, measurement pitfalls; the node-ts pack's conventions rule (3, TS/JS files) holds the Node and TypeScript code conventions.
+- Pack rules — under `rules/packs/<name>/`, each listed in its pack's index (class 1). The stack parts of verification.md, code-conventions.md, bug-fixes.md, research-discipline.md, multi-session.md and plugin-skills.md moved there: see [Packs](#packs) for which went where.
 - [code-conventions.md](./rules/code-conventions.md) — (3, code files) generic helpers in generic files
 
 When adding a convention, prefer extending an existing rule file. Add a new file only when the
@@ -63,13 +64,47 @@ reads it when the trigger applies.
 | [thoroughness.md](./guides/thoroughness.md) | `/adversarial-review`, `/feature-flow`, `/fix-bug`, `/research`, research-lead, adversarial-reviewer (§ Angles), research-critic (§ Angles) | parsing `--effort` / `--width` / `--dry` / `--max-agents`, or sizing a dispatch |
 | [agent-skills.md](./guides/agent-skills.md) | — | answering "can you do X / is there a skill for X", or recommending skills |
 
-Packs list their guides the same way, each in its `rules/packs/<name>/index.md` (class 1), with a
-`Surface` column. A guide with a surface is a **testing guide**: how to drive a scenario on that
-surface (`browser`, or a name the project chooses, such as `http`). Tester, repro-driver,
-incident-investigator and planner find a scenario's testing guide by its `surface:` line (absent:
-`browser`). A project that writes its own testing guide adds a `Surface` column to
-`rules/project/guides-index.md` and fills it for that row; a row with no surface is an ordinary
-guide, so an index without the column stays valid.
+Packs list their guides the same way, in their indexes, with a `Surface` column (see [Packs](#packs)).
+
+## Packs
+
+Core is stack-neutral: it says **what** each role does and **why**. A **pack** says **how** for
+one stack, and a project installs only the packs it selects.
+
+| Pack | What it adds (moved out of core) | Requires |
+|---|---|---|
+| `browser` | the testing guide, Surface `browser` (driving a scenario, from tester, repro-driver, planner, incident-investigator and `bug-fixes.md`); the verification rule, class 3, web files (the chrome-devtools MCP, pristine SSR HTML, devices, measuring, from `verification.md`, `research-discipline.md` §3, `multi-session.md` and `plugin-skills.md`) | — |
+| `node-ts` | the conventions rule, class 3, TS/JS files (import aliases, JSDoc, `as any` and `tsc`, `node_modules` and `nodemon`, from `code-conventions.md`, `multi-session.md`, coder, reviewer, searcher); the lint guide for runner (the ESLint recipe, from `delegation.md` and runner) and `scripts/eslint-summary.cjs` | — |
+| `react` | the conventions rule (icons as components, from `code-conventions.md`) and the verification rule (the hydration probe, duplicate keys, UA-gated hooks, from `verification.md`), both class 3, TSX/JSX files; the review guide for reviewer (React items, from reviewer) | `node-ts` |
+| `nextjs` | the nextjs rule, class 3, TS/JS files and `next.config.*` (the shared build output, no programmatic routing in a user flow, SSR, from `bug-fixes.md`, `verification.md`, `multi-session.md` and reviewer); the versioned Next.js docs URL in its index (from `research-discipline.md` §2) | `browser`, `node-ts`, `react` |
+
+- **Selecting.** The `"packs"` key of the `json harness` block in [`project.md`](./project.md):
+  absent or `null` = every pack, `[]` = core only, otherwise a list of pack names. Change it, then
+  run `install.sh --update`: a selected pack's files are installed, and a deselected pack's
+  unedited files are retired to `.harness-retired/<version>/` (an edited one is kept, with a
+  warning). `install.sh` refuses an unknown name or a missing requirement before changing
+  anything. The manifest's `packs` line records what is installed; `install.sh --doctor` prints
+  `packs: installed <list> · project.md <list>`, and `packs changed: run install.sh --update`
+  when the two differ.
+- **Where pack files land.** A pack mirrors `.claude/`: its rules under `rules/packs/<name>/`, its
+  guides under `guides/packs/<name>/` (`eslint-summary.cjs` keeps `scripts/`, the path lint
+  recipes name). They are updated like core files. No core file names a pack file by path: core
+  reaches pack content through the rules' own loading (a pack rule loads like a core rule, by its
+  class) and the pack indexes.
+- **The pack index**, `rules/packs/<name>/index.md`, class 1: a table `Guide | Consumers | Surface |
+  Main session reads it when…` of the pack's guides, then the pack's rules with their classes. A
+  role named in Consumers reads that guide: runner and reviewer read every guide their packs'
+  indexes list for them, and a testing guide is found by its surface.
+- **Surfaces.** A guide with a surface is a **testing guide**: how to drive a scenario on that
+  surface (`browser`, or a name the project chooses, such as `http`). Tester, repro-driver,
+  incident-investigator and planner find a scenario's testing guide by its `surface:` line
+  (absent: `browser`). When there is none, tester reports the scenario `not_run` and repro-driver
+  returns `BLOCKED`, each with `no testing guide for <surface>`; planner lists it under Open
+  Questions. A project that writes its own testing guide adds a `Surface` column to
+  `rules/project/guides-index.md` and fills it for that row; a row with no surface is an ordinary
+  guide, so an index without the column stays valid.
+- **harness-check** runs a pack's checks when the pack is installed, and otherwise prints
+  `SKIP <check> (pack <name> not installed)`.
 
 ## Agents and commands
 

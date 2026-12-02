@@ -2282,6 +2282,61 @@ if [ "$H" = "$ROOT/core" ] && [ -f "$ROOT/install.sh" ]; then
   { ! printf '%s\n' "$O" | grep -q FAIL && printf '%s\n' "$GL" | grep -qxF '  PASS  project guide zz-api.md is in guides-index.md' && printf '%s\n' "$GL" | grep -qxF '  PASS  guide guides/packs/browser/testing.md has a consumer'; } \
     && ok "install: a guides-index.md with no Surface column passes § 5e; the browser testing guide has a consumer" || fail "install: § 5e lints on an install with an old guides-index.md: $(printf '%s\n' "$O" | grep -v PASS)"
   rm -rf "$PK"
+  # Acceptance 2 (design § Acceptance): with "packs": ["node-ts"], no installed file names chrome-devtools, React or
+  # Next.js except the harness's own Chrome use and labelled examples. Allowed: agent tools: lines, designer.md, the
+  # shared Chrome profile (chrome-devtools in multi-session.md, research-lead.md, thoroughness.md's knob reasons,
+  # research-workflow.md, ai-workflow.md's tool-boundary header), CLAUDE.md's prerequisites line, a line labelled
+  # "e.g." or "for example", the pack catalogue (a CLAUDE.md or project.md line naming a pack in backticks),
+  # project.md's browser-automation row, hooks/ (defaults), skills/find-skills/, guides/adversarial-review.md
+  # (examples), and harness-check.sh, which names the terms to look for them.
+  stack_leaks() { # stack_leaks <H>: "<file>:<line>: <text>" per hit outside the allowlist
+    local h="$1" f
+    (cd "$h" && find . -type f | sed 's|^\./||' | sort) | while IFS= read -r f; do
+      case "$f" in hooks/*|skills/find-skills/*|guides/adversarial-review.md|agents/designer.md|scripts/harness-check.sh) continue ;; esac
+      awk -v f="$f" '
+        { t = $0
+          if (f ~ /^agents\// && t ~ /^tools:/) next
+          if (t ~ /e\.g\.|for example/) next
+          if ((f == "CLAUDE.md" || f == "project.md") && t ~ /`(browser|node-ts|react|nextjs)`/) next
+          if (f == "CLAUDE.md" && t ~ /`chrome-devtools-mcp` \(Tester, repro-driver, designer\)/) next
+          if (f == "project.md" && t ~ /^\| Browser automation \(chrome-devtools MCP\) \|/) next
+          if (f ~ /^(rules\/multi-session|agents\/research-lead|guides\/thoroughness|guides\/research-workflow)\.md$/ || (f == "guides/ai-workflow.md" && t ~ /^\| Agent /)) gsub(/chrome-devtools/, "", t)
+          if (t ~ /chrome-devtools|navigate_page|React|Next\.js|nextjs|router\.push|\.next\//) print f ":" FNR ": " substr($0, 1, 100) }' "$h/$f"
+    done
+  }
+  PK=$(mktemp -d); git -C "$PK" init -q; seed_packs "$PK" '["node-ts"]'; bash "$ROOT/install.sh" "$PK" >/dev/null 2>&1
+  SL=$(stack_leaks "$PK/.claude")
+  [ -z "$SL" ] && ok 'Acceptance 2: with "packs": ["node-ts"], no installed file names chrome-devtools, React or Next.js outside the allowlist' || { fail 'Acceptance 2: stack terms leak into a ["node-ts"] install:'; printf '%s\n' "$SL" | sed 's/^/         /'; }
+  printf 'Use React here.\n' >> "$PK/.claude/rules/git.md"; printf 'Call navigate_page.\n' >> "$PK/.claude/agents/tester.md"; printf 'A React row.\n' >> "$PK/.claude/rules/multi-session.md"
+  [ "$(stack_leaks "$PK/.claude" | sed 's/:[0-9]*:.*//' | sort | paste -sd' ')" = 'agents/tester.md rules/git.md rules/multi-session.md' ] && ok "Acceptance 2 positive control: React in a rule, navigate_page in an agent body, React next to the Chrome profile are caught" || fail "Acceptance 2 positive control: got '$(stack_leaks "$PK/.claude" | paste -sd';')'"
+  rm -rf "$PK"
+  # Acceptance 3: every valid combination installs and passes its own harness-check, with a SKIP line per absent pack.
+  # Seven installs and seven runs (in parallel): opt-in.
+  # Acceptance 4 (deselect and reselect round-trips without losing an edited file) is the update fixtures above:
+  # "update: deselecting a pack retires its unedited files, and only those", "update: a deselected pack's edited
+  # file is kept" and "update: reselecting brings the pack back and keeps the edit".
+  if [ "${HARNESS_CHECK_COMBOS:-}" = 1 ]; then
+    COMBOS=('[]' '["browser"]' '["node-ts"]' '["browser","node-ts"]' '["node-ts","react"]' '["browser","node-ts","react"]' '["browser","nextjs","node-ts","react"]')
+    CB=$(mktemp -d)
+    for i in "${!COMBOS[@]}"; do
+      d="$CB/$i"; mkdir -p "$d/src"; git -C "$d" init -q; printf 'export const x = 1\n' > "$d/src/app.tsx"   # path-scoped rules need a file to match
+      seed_packs "$d" "${COMBOS[$i]}"
+      ( cd "$d" && bash "$ROOT/install.sh" "$d" > "$d.install" 2>&1 && CLAUDE_PROJECT_DIR="$d" HARNESS_CHECK_COMBOS= bash "$d/.claude/scripts/harness-check.sh" > "$d.out" 2>&1; echo $? > "$d.rc" ) &
+    done
+    wait
+    for i in "${!COMBOS[@]}"; do
+      sel=${COMBOS[$i]}; d="$CB/$i"; PK_BAD=""
+      for p in browser node-ts react nextjs; do
+        if printf '%s' "$sel" | grep -qF "\"$p\""; then grep -qF "(pack $p not installed)" "$d.out" && PK_BAD="$PK_BAD skips-installed:$p"
+        else grep -qE "^  SKIP  .+ \(pack $p not installed\)\$" "$d.out" || PK_BAD="$PK_BAD no-skip:$p"; fi
+      done
+      { [ "$(cat "$d.rc" 2>/dev/null)" = 0 ] && [ -z "$PK_BAD" ]; } && ok "Acceptance 3: packs $sel installs, its harness-check passes, a SKIP line per absent pack" \
+        || fail "Acceptance 3: packs $sel: rc=$(cat "$d.rc" 2>/dev/null)$PK_BAD $(cat "$d.install" 2>/dev/null | grep '^install:' | head -2) $(grep '^  FAIL' "$d.out" 2>/dev/null | head -5)"
+    done
+    rm -rf "$CB"
+  else
+    echo "  SKIP  pack combinations (set HARNESS_CHECK_COMBOS=1)"
+  fi
 fi
 
 echo "== 6. Spec/plan pair naming =="

@@ -46,14 +46,30 @@ git clone <this repo> ~/claude-code-harness
 bash ~/claude-code-harness/install.sh /path/to/your-repo
 ```
 
-This copies `core/` into `your-repo/.claude/` (refusing to overwrite any file it didn't put there),
-merges the hook registrations into an existing `.claude/settings.json`, and seeds
-`.claude/project.md`.
+This copies `core/` and the stack packs into `your-repo/.claude/` (refusing to overwrite any file
+it didn't put there), merges the hook registrations into an existing `.claude/settings.json`, and
+seeds `.claude/project.md`.
 
 Then **fill in `.claude/project.md`**: owner, stack, commands, dev server, branches, code
 layout, external systems, review checklist additions. It's the only file a project writes; the
 harness never hardcodes those facts. A `TODO` left there reads as "not available": agents skip
 that step and say so.
+
+**Pick your stack packs.** Core is stack-neutral: it says what each role does and why. The how for
+a stack lives in a pack, and a project keeps only the packs it names:
+
+| Pack | For | Requires |
+|---|---|---|
+| `browser` | driving and testing a UI in a real browser | — |
+| `node-ts` | Node and TypeScript conventions, the ESLint lint recipe | — |
+| `react` | React components and hooks | `node-ts` |
+| `nextjs` | Next.js apps | `browser`, `node-ts`, `react` |
+
+The first install puts in every pack. Narrow the list with the `"packs"` key in
+`.claude/project.md` (`null` = every pack, `[]` = core only; e.g. `["node-ts"]` for a headless
+Node service), then run `install.sh --update`. An unknown pack, or a pack without the packs it
+requires, is refused before anything changes. A surface no pack covers (an HTTP API, a queue) gets
+a testing guide the project writes itself: see `.claude/CLAUDE.md` § Packs.
 
 Check the install:
 
@@ -70,11 +86,13 @@ bash ~/claude-code-harness/install.sh --update /path/to/your-repo
 bash ~/claude-code-harness/install.sh --doctor /path/to/your-repo
 ```
 
-`.claude/.harness-manifest` records the hash of every installed file. `--update` replaces only
-files you haven't edited; an edited file is kept and the new version lands next to it as
-`<file>.harness-new` for you to merge. A file that left core is **retired** to `.claude/.harness-retired/<version>/` when unedited
-(an edited one is kept, with a warning), so a moved rule stops loading. `--doctor` lists edited, missing and outdated files and
-runs harness-check.
+`.claude/.harness-manifest` records the hash of every installed file and the installed packs.
+`--update` replaces only files you haven't edited, in core and the selected packs; an edited file is
+kept and the new version lands next to it as `<file>.harness-new` for you to merge. A file that left
+core, or whose pack you deselected, is **retired** to `.claude/.harness-retired/<version>/` when
+unedited (an edited one is kept, with a warning), so a moved rule stops loading. `--doctor` lists
+edited, missing and outdated files, says `packs changed: run install.sh --update` when
+`project.md`'s packs differ from the installed ones, and runs harness-check.
 
 ## Layout
 
@@ -92,6 +110,8 @@ core/                 installed to <repo>/.claude/
   scripts/            harness-check, verify-quote, prune-session
   skills/             bundled skills
   vendor/             js-yaml 4.1.0 (MIT), for the quote gate
+packs/<name>/         stack packs (browser, node-ts, react, nextjs); each mirrors .claude/ and
+                      installs there when project.md selects it; `requires` names the packs it needs
 project-template/     project.md, seeded on install
 install.sh            install / --update / --doctor
 scripts/leak-check.sh this repo's pre-commit gate (see Contributing)
@@ -106,7 +126,8 @@ home-directory paths, and every pattern in a **private denylist kept outside the
 (`~/.config/claude-code-harness/denylist`, one regex per line). Put your organisation's names
 and domains there, so the repo never has to spell out what it forbids.
 
-Run `bash core/scripts/harness-check.sh` after any change to `core/`, and test a changed agent
+Run `bash core/scripts/harness-check.sh` after any change to `core/` or `packs/` (add
+`HARNESS_CHECK_COMBOS=1` to also install and check every valid pack combination), and test a changed agent
 or hook in a fresh `claude -p` session: a running session keeps the agent files it started with.
 
 ## License
