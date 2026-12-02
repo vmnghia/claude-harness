@@ -53,6 +53,12 @@ well-argued root causes, all built on unverified provenance.
 
 - Run a **positive control** on data known to match. A null that tidily confirms the current
   story deserves more scepticism, not less.
+  - The control proves the probe can **see** the target, not merely that it runs: it must be
+    able to fail the way the null could. For a name code may build (interpolation, `nameof`,
+    templates, config keys, concatenation), control on a known-present sibling built the same
+    way and read by the same consumer, or search for the builder and resolve its hits. The
+    same grep's other literal hits are no control. 2026-12-02: a literal grep "ruled out" a
+    header writer built by `nameof`.
 - Scripted input changes what is on screen: record the element's viewport position
   (`getBoundingClientRect` vs `innerHeight`) when you read a lazy-loaded state.
 - An SDK error surfaced via `console.error` is **not thrown**; a try/catch probe misses it.
@@ -109,3 +115,5 @@ For `research-lead` and `incident-investigator` when dispatching a teammate:
 - Include a **context capsule** (`guides/ai-workflow.md`): subagents start cold, so pass the facts
   they need, and never invent ones you don't have.
 - Grep every path and field you name in the brief (§2).
+- A search that may return a null on a key, header, event or field name names its control
+  sibling and the builder pattern (§3).

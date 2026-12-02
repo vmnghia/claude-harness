@@ -69,7 +69,9 @@ start in: every critic covers all seven checks.
       `read` carries a pin; `inferred` and `assumed` are not load-bearing without being named in
       the ledger and the Answer's confidence line.
    3. **Nulls have controls.** Every entry under "Not shown / ruled out" has its positive control
-      (§ 3); a `NOT_FOUND`/`NOT_REPRODUCED` merged without one is a finding.
+      (§ 3); a `NOT_FOUND`/`NOT_REPRODUCED` merged without one is a finding. A control that
+      cannot fail the way the null could (another literal hit of the null's own search, or a
+      literal-written sibling when the target may be built) counts as none.
    4. **Answer follows from Findings; Next follows from Answer.** The Answer's confidence names
       the riskiest ledger row; nothing in Next rests on an `inferred` claim presented as `read`.
    5. **Alternatives not ruled out.** An explanation consistent with the same evidence that the run

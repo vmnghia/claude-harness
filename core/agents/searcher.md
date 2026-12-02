@@ -33,7 +33,8 @@ Read these before you start:
 
 ## Procedure
 
-1. **Read the brief:** what to find, the scope, known names. Nothing to search for →
+1. **Read the brief:** what to find, the scope, known names, and for a key, header, event or
+   field name a control sibling and the builder pattern (step 5). Nothing to search for →
    `BLOCKED`, `block_reason: "brief has no search target"`.
 2. **Scope.** Default trees: the source roots in `project.md` § Code layout (the whole repo if
    it doesn't say). `.claude/` only when the brief asks.
@@ -55,9 +56,17 @@ Read these before you start:
    `read (working tree)`: you can't see the branch or commit; pinning is the lead's job.
    Mark hits in the server-only roots (`project.md` § Code layout) as `server-only`. At most **50 hits**; beyond
    that, stop, set `truncated: true`, and say which search overflowed so the lead can narrow it.
-5. **Positive control** (required for `NOT_FOUND`): run the same kind of search, in the same
-   scope, for a term you know exists there (e.g. `export` or `import` in a source root). It must hit. If it doesn't, your search is broken: report
-   `BLOCKED`, `block_reason: "positive control failed"`, never `NOT_FOUND`.
+5. **Positive control** (required for `NOT_FOUND`): a term you know exists in the same scope,
+   searched the same way, that would miss wherever your search could. It must hit. If it
+   doesn't, your search is broken: report `BLOCKED`, `block_reason: "positive control failed"`,
+   never `NOT_FOUND`.
+   - A symbol or file: any term of that kind (e.g. `export` or `import` in a source root).
+   - A key, header, event or field name, or any name the code may build (`nameof`,
+     interpolation, a template, concatenation): never an arbitrary token. Search the brief's
+     control sibling (built the same way, read by the same consumer) exactly as you searched the
+     target, and search the brief's builder pattern. Builder hits go in `hits[]` (so `FOUND`),
+     never in `positive_control`: whether they produce the target is the lead's call. A brief
+     with neither → `BLOCKED`, `block_reason: "no control for a buildable name"`.
    - **Per tree, not per combined scope.** A null from a search over several trees at once
      (a combined path or glob) is re-run **one tree at a time**, each with its own control.
      A combined scope can silently shrink to one file (2026-10-15).

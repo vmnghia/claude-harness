@@ -39,6 +39,7 @@ enters the main context. The two research agents' procedures are unchanged from 
 Without a lead, the main session applies the lead's routing table itself:
 
 - `searcher` `NOT_FOUND` **without** a `positive_control` is invalid: re-dispatch asking for it.
+  So is one whose control could not fail the way the null could (research-discipline.md §3).
 - `web-reader` `sources[]` are **hook-verified**: `quote-verify-gate.sh` re-fetched each URL raw
   and matched the quote verbatim before the agent could finish or hand back. Cite only from
   `sources[]`.

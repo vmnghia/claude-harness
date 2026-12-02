@@ -127,7 +127,7 @@ variant:     <A/B cohort, feature flag or version to force, and how; cookies to 
 device:      <viewport + userAgent; iPhone UA when behaviour may be UA-conditional>
 steps:       <real user flow, numbered; no router.push>
 reproduced_when: <the exact DOM / console / network observation that counts>
-positive_control: <an observation known to happen, proving the probe ran>
+positive_control: <an observation known to happen on the bug's own path (element, route, variant), proving the probe can see it>
 evidence_dir: <investigation folder>/raw/
 ```
 

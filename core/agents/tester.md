@@ -109,7 +109,7 @@ the step that could not be done as written (a spec defect, not a result). A spec
 no `repro: yes` scenario gets one `not_executable` entry saying so. Status `REPRODUCED` iff there
 is at least one scenario and every one is `reproduced`; anything else is `NOT_REPRODUCED`, and it needs a
 `positive_control`: something on the same page and session that you did observe, showing the
-setup works ([`research-discipline.md`](../rules/research-discipline.md) §3). No `test_iter`
+probe can see where the symptom would appear ([`research-discipline.md`](../rules/research-discipline.md) §3). No `test_iter`
 moves, and you do not ask Coder whether the symptom was a choice.
 
 **Bug or decision.** Before you report a failure, read the run document's `decisions`. A
