@@ -6,7 +6,8 @@ briefs), planner (scenarios). Read it before you drive, reproduce or write a sce
 
 The core roles say **what** each step must establish. This guide says **how**, in a real browser
 through the chrome-devtools MCP tools. The verification standards it follows are in
-[`verification.md`](../../../rules/verification.md); the real-user-flow rule is
+[`verification.md`](../../../rules/verification.md) and, for this surface, the browser pack's
+[`verification.md`](../../../rules/packs/browser/verification.md); the real-user-flow rule is
 [`bug-fixes.md`](../../../rules/bug-fixes.md) § Mimic the real user flow.
 
 ## Before the first scenario
@@ -20,7 +21,7 @@ Both checks come before the page is touched (tester step 2, repro-driver step 2)
   - repro-driver: `AWAITING_HUMAN`, `action: "free the chrome-devtools browser (close the other
     session's use of it), then resume"`.
 - **The certificate.** A certificate interstitial (`ERR_CERT_AUTHORITY_INVALID`) is expected:
-  clear it with `type_text("thisisunsafe")` ([`verification.md`](../../../rules/verification.md)).
+  clear it with `type_text("thisisunsafe")` ([`verification.md`](../../../rules/packs/browser/verification.md)).
 
 ## Driving a scenario (Tester)
 
@@ -30,11 +31,11 @@ For each scenario, execute in this order (per `verification.md`):
 2. `evaluate_script` to set required cookies/localStorage/sessionStorage
    from the scenario's preconditions.
 3. Reload with `navigate_page(type: 'reload', ignoreCache: true)`. A URL navigation with
-   `ignoreCache` still serves chunks from cache ([`verification.md`](../../../rules/verification.md),
+   `ignoreCache` still serves chunks from cache ([`verification.md`](../../../rules/packs/browser/verification.md),
    measured 2026-09-25). Repeat any `initScript` on the reload.
 - **Device:** when the scenario checks behaviour on mobile, `emulate` with an iPhone
   `userAgent` as well as the viewport (375 wide). A viewport alone leaves UA-gated
-  branches (`useAgents()`) dark ([`verification.md`](../../../rules/verification.md)).
+  branches (`useAgents()`) dark ([`verification.md`](../../../rules/packs/browser/verification.md)).
 4. `take_snapshot` and inspect the rendered DOM against the scenario's
    expected DOM checks.
 5. `list_console_messages` to capture warnings/errors. Any console error
@@ -60,7 +61,7 @@ For each scenario, execute in this order (per `verification.md`):
 What incident-investigator writes, and what each field means on this surface:
 
 - `build_mode`: the dev server, or the local production build per
-  [`verification.md`](../../../rules/verification.md).
+  [`verification.md`](../../../rules/packs/browser/verification.md).
 - `variant`: the A/B cohort, feature flag or version to force, and how; the cookies to set.
 - `device`: the viewport **and** the userAgent; an iPhone UA when behaviour may be
   UA-conditional.
@@ -102,6 +103,17 @@ When reproducing a bug or verifying a fix via chrome-devtools MCP, drive the UI 
 - Fill fields; don't drive form submission programmatically (synthetic submits).
 
 Reserve `evaluate_script` for *observing* state (counters, console capture, wrap-chain inspection), not for *driving* navigation or form submission. The only acceptable shortcut is setting cookies/storage to put the page in a starting state the user would otherwise reach via login or previous-session flow.
+
+## Repro conditions on this surface
+
+[`bug-fixes.md`](../../../rules/bug-fixes.md) § Reproduce locally before fixing, on this surface:
+
+- **Widening the repro net:** a different build mode, network throttling, cookie state, an env
+  mirror, device emulation (viewport and userAgent).
+- **A ticket attachment you can't view:** ask for the env (prod / preview / local), browser,
+  device, network, cookie state and build mode.
+- **A bug only in prod:** the project's production build served locally, throttling, real
+  cookies.
 
 ## Writing a browser scenario (Planner)
 

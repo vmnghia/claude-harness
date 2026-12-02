@@ -55,7 +55,7 @@ check_selection() { # check_selection <names>: exit 2 before any write on an unk
   done
   for p in ${names[@]+"${names[@]}"}; do
     [ -f "$SRC/packs/$p/requires" ] || continue
-    while read -r r; do
+    while read -r r || [ -n "$r" ]; do
       [ -n "$r" ] || continue
       case " $1 " in *" $r "*) ;; *) echo "install: pack \"$p\" requires \"$r\": add it to \"packs\" in .claude/project.md" >&2; exit 2;; esac
     done < "$SRC/packs/$p/requires"

@@ -9,9 +9,9 @@ Bug tickets follow a stricter workflow than feature work because "the fix compil
 
 **Do not propose or implement a fix until the bug has been reproduced locally.** A code-level hypothesis from reading the source is not a substitute for seeing the bug.
 
-If you cannot reproduce, the next move is *not* "let's try a fix anyway" — it's to widen the repro net (different build mode, throttling, cookie state, env mirror, device emulation, etc.) until the bug is visible.
+If you cannot reproduce, the next move is *not* "let's try a fix anyway" — it's to widen the repro net (different build mode, throttling, client state, env mirror, the user's device or client, etc.) until the bug is visible. The testing guide for the surface says what each one means there.
 
-When the bug ticket has an attached video/screenshot you can't view, ask the reporter (or the assignee) to describe the exact visible symptom and the conditions: env (prod / preview / local), browser, device, network, cookie state, build mode.
+When the bug ticket has an attached video/screenshot you can't view, ask the reporter (or the assignee) to describe the exact visible symptom and the conditions: env (prod / preview / local), client and device, network, client state, build mode.
 
 ## Workflow
 
@@ -27,7 +27,7 @@ When the bug ticket has an attached video/screenshot you can't view, ask the rep
 ## What this means in practice
 
 - Do not pre-create branches, scaffolding, or "preparation" edits before repro is confirmed — that signals you're about to fix something unverified.
-- A bug that only appears in prod needs a prod-equivalent local setup (the project's production build served locally, throttling, real cookies) — not "I'll deploy and check."
+- A bug that only appears in prod needs a prod-equivalent local setup (the project's production build served locally, throttling, the real client state) — not "I'll deploy and check."
 - If repro genuinely can't be achieved locally, escalate (ask reporter for a reproducible env, request a screen-share, or get access to the failing env) rather than fixing blindly.
 
 ## Mimic the real user flow

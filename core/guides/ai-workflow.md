@@ -592,12 +592,10 @@ forwards. Hunters and the judge never have it.
 
 ## Verification rule (inherited)
 
-Tester drives Chrome DevTools MCP per [verification.md](../rules/verification.md):
-scenario URL from the spec (nothing hardcoded), cookies via
-`evaluate_script`, reload `ignoreCache: true`, pristine SSR via in-page
-`fetch(location.href, {cache:'no-store'})` — never shell `curl`. Respect the
-dev-server restart wait (`project.md` § Dev server). Type-check passing
-≠ verified.
+Tester verifies per [verification.md](../rules/verification.md) and the verification rule
+for the scenario's surface (its pack index lists it), driving each scenario as the testing guide
+for its surface says: scenario URL from the spec (nothing hardcoded). Respect the dev-server
+restart wait (`project.md` § Dev server). Type-check passing ≠ verified.
 
 ## Bug-fix rule (inherited)
 

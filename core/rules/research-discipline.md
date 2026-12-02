@@ -59,9 +59,9 @@ well-argued root causes, all built on unverified provenance.
     way and read by the same consumer, or search for the builder and resolve its hits. The
     same grep's other literal hits are no control. 2026-12-02: a literal grep "ruled out" a
     header writer built by `nameof`.
-- Scripted input changes what is on screen: record the element's viewport position
-  (`getBoundingClientRect` vs `innerHeight`) when you read a lazy-loaded state.
-- An SDK error surfaced via `console.error` is **not thrown**; a try/catch probe misses it.
+- Scripted input changes what is observed: when you read a lazily loaded state, record where
+  the probe looked (the verification rule for the surface says how).
+- An error that is only logged is **not thrown**; a try/catch probe misses it.
 
 ## 4. Reasoning traps
 

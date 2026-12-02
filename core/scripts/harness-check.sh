@@ -670,9 +670,12 @@ else
   ok "no dead Rovo tool names in agents/commands/rules"
 fi
 # Relative links in harness markdown must resolve (project.md may be absent in the harness repo).
-DEAD=$(cd "$H" && find . -name '*.md' -not -path './investigations/*' -not -path './specs/*' -not -path './runs/*' -not -path './.harness-retired/*' | while read -r f; do
-  d=$(dirname "$f"); grep -o -E '\]\((\.{1,2}/[^)#]+)' "$f" | sed 's/](//' | while read -r l; do
-    case "$l" in */project.md) continue;; esac; [ -e "$d/$l" ] || echo "$f -> $l"; done; done)
+dead_links() { # dead_links <dir>: "<file> -> <link>" per relative markdown link under <dir> that does not resolve
+  (cd "$1" && find . -name '*.md' -not -path './investigations/*' -not -path './specs/*' -not -path './runs/*' -not -path './.harness-retired/*' | while read -r f; do
+    d=$(dirname "$f"); grep -o -E '\]\((\.{1,2}/[^)#]+)' "$f" | sed 's/](//' | while read -r l; do
+      case "$l" in */project.md) continue;; esac; [ -e "$d/$l" ] || echo "$f -> $l"; done; done)
+}
+DEAD=$(dead_links "$H")
 [ -z "$DEAD" ] && ok "no dead relative links in harness markdown" || { fail "dead relative links:"; echo "$DEAD" | sed 's/^/         /'; }
 echo "== 5. Contract linter (agent files ↔ ai-workflow.md) =="
 WF="$H/guides/ai-workflow.md"
@@ -1974,6 +1977,35 @@ if pack_on browser; then
 else
   pskip "browser testing guide tokens and index row" browser
 fi
+for a in tester repro-driver planner incident-investigator; do
+  grep -qF '(absent: `browser`)' "$H/agents/$a.md" && ok "$a.md: a scenario with no surface: is browser" || fail "$a.md never says (absent: \`browser\`)"
+done
+# Browser verification (Task 5): core verifies on any surface; the browser "how" is the browser pack's verification rule.
+PK_BAD=$(grep -oE 'chrome-devtools|navigate_page|iPhone|HSTS' "$H/rules/verification.md" | sort -u | paste -sd' ')
+[ -z "$PK_BAD" ] && ok "core verification.md names no browser tool or browser pitfall" || fail "core verification.md still names: $PK_BAD"
+PK_BAD=""
+grep -qE 'getBoundingClientRect|console\.error' "$H/rules/research-discipline.md" && PK_BAD="$PK_BAD research-discipline.md"
+grep -qF 'chrome-devtools' "$H/rules/plugin-skills.md" && PK_BAD="$PK_BAD plugin-skills.md"
+grep -qE 'cookie|device emulation|browser' "$H/rules/bug-fixes.md" && PK_BAD="$PK_BAD bug-fixes.md"
+sed -n '/^## 2\. /,/^## 2b/p' "$H/rules/multi-session.md" | grep -vF 'chrome-devtools MCP Chrome profile' | grep -qE 'Lighthouse|headless Chrome' && PK_BAD="$PK_BAD multi-session.md§2"   # the profile row is the harness's own Chrome: it stays
+sed -n '/^## Verification rule/,/^## /p' "$H/guides/ai-workflow.md" | grep -qE 'Chrome|ignoreCache|evaluate_script|curl' && PK_BAD="$PK_BAD ai-workflow.md§Verification"
+grep -F '[verification.md](./rules/verification.md)' "$H/CLAUDE.md" | grep -qF 'browser' && PK_BAD="$PK_BAD CLAUDE.md(verification.md line)"
+[ -z "$PK_BAD" ] && ok "core rules and guides verify without browser specifics (they are the browser pack's)" || fail "core still carries browser specifics:$PK_BAD"
+if pack_on browser; then
+  BV=$(pf browser rules/packs/browser/verification.md)
+  { [ -f "$BV" ] && paths_of "$BV" | grep -qxF '**/*.{ts,tsx,js,jsx,mjs,cjs,vue,svelte,html,css,scss,sass,less}' && paths_of "$BV" | grep -qxF '**/*.cshtml'; } \
+    && ok "browser verification rule exists with the web paths: globs" || fail "browser verification rule missing, or its paths: lack the web globs"
+  for tok in initScript HSTS iPhone thisisunsafe getBoundingClientRect console.error Lighthouse 'headless Chrome' 'chrome-devtools MCP'; do
+    grep -qF -- "$tok" "$BV" 2>/dev/null && ok "browser verification rule: $tok" || fail "browser verification rule lacks: $tok"
+  done
+  TG=$(pf browser guides/packs/browser/testing.md)
+  for tok in 'cookie state' 'device emulation' 'throttling'; do
+    grep -qF -- "$tok" "$TG" 2>/dev/null && ok "browser testing guide: repro conditions name $tok" || fail "browser testing guide: repro conditions lack $tok"
+  done
+  grep -qF '](./verification.md)' "$(pf browser rules/packs/browser/index.md)" && ok "browser pack index lists its verification rule" || fail "browser pack index does not list its verification rule"
+else
+  pskip "browser verification rule, repro conditions and index line" browser
+fi
 if [ "$H" = "$ROOT/core" ] && [ -f "$ROOT/install.sh" ]; then
   # static checks over packs/
   PK_BAD=""
@@ -2011,6 +2043,12 @@ if [ "$H" = "$ROOT/core" ] && [ -f "$ROOT/install.sh" ]; then
   PK=$(mktemp -d); git -C "$PK" init -q; bash "$ROOT/install.sh" "$PK" >/dev/null 2>&1
   { grep -qxF 'packs browser nextjs node-ts react' "$PK/.claude/.harness-manifest" && [ -f "$PK/.claude/rules/packs/nextjs/index.md" ]; } && ok "install, no project.md: all packs installed" || fail "install, no project.md: all packs not installed"
   { find "$PK/.claude" -name requires | grep -q .; } && fail "install: requires files were installed" || ok "install: requires files are never installed"
+  # pack markdown is link-checked where it lands: § 4's dead_links over an all-packs install, with a positive control
+  DEAD=$(dead_links "$PK/.claude")
+  [ -z "$DEAD" ] && ok "install, all packs: no dead relative links in core or pack markdown" || { fail "install, all packs: dead relative links:"; echo "$DEAD" | sed 's/^/         /'; }
+  printf '\n[x](../../../rules/zz-nope.md)\n' >> "$PK/.claude/guides/packs/browser/testing.md"
+  [ "$(dead_links "$PK/.claude")" = './guides/packs/browser/testing.md -> ../../../rules/zz-nope.md' ] && ok "dead_links fixture: a broken ../../../rules/ link in a pack guide is caught" || fail "dead_links fixture: got '$(dead_links "$PK/.claude")'"
+  CL=$(class_lint "$PK/.claude"); [ -z "$CL" ] && ok "install, all packs: every core and pack rule has exactly one valid class" || { FAILS=$((FAILS + $(printf '%s\n' "$CL" | grep -c FAIL))); printf '%s\n' "$CL"; }
   rm -rf "$PK"
   PK=$(mktemp -d); git -C "$PK" init -q; seed_packs "$PK" '[]'; bash "$ROOT/install.sh" "$PK" >/dev/null 2>&1
   { [ ! -e "$PK/.claude/rules/packs" ] && [ "$(grep '^packs' "$PK/.claude/.harness-manifest")" = packs ]; } && ok 'install with "packs": []: core only' || fail 'install with "packs": []: not core only'
@@ -2024,6 +2062,11 @@ if [ "$H" = "$ROOT/core" ] && [ -f "$ROOT/install.sh" ]; then
   PK=$(mktemp -d); git -C "$PK" init -q; seed_packs "$PK" '["nextjs"]'; O=$(bash "$ROOT/install.sh" "$PK" 2>&1); RC=$?
   { [ "$RC" = 2 ] && printf '%s' "$O" | grep -qxF 'install: pack "nextjs" requires "browser": add it to "packs" in .claude/project.md' && [ "$(find "$PK/.claude" -type f | wc -l)" = 1 ]; } && ok "install refuses a missing requirement" || fail "install did not refuse a missing requirement (rc=$RC): $O"
   rm -rf "$PK"
+  PK=$(mktemp -d); PS=$(mktemp -d); git -C "$PK" init -q; seed_packs "$PK" '["react"]'
+  cp -r "$ROOT/install.sh" "$ROOT/core" "$ROOT/packs" "$ROOT/project-template" "$PS/"; printf 'node-ts' > "$PS/packs/react/requires"   # last line without a newline
+  O=$(bash "$PS/install.sh" "$PK" 2>&1); RC=$?
+  { [ "$RC" = 2 ] && printf '%s' "$O" | grep -qxF 'install: pack "react" requires "node-ts": add it to "packs" in .claude/project.md'; } && ok "install reads a requires last line without a newline" || fail "install missed a requires last line without a newline (rc=$RC): $O"
+  rm -rf "$PK" "$PS"
   PK=$(mktemp -d); git -C "$PK" init -q; seed_packs "$PK" 'null'; sed -i 's|^  "shared_branches"|  "shared_branches" BROKEN|' "$PK/.claude/project.md"; bash "$ROOT/install.sh" "$PK" >/dev/null 2>&1
   grep -qxF 'packs browser nextjs node-ts react' "$PK/.claude/.harness-manifest" 2>/dev/null && ok "install: bad JSON in the harness block → all packs" || fail "install: bad JSON in the harness block did not install all packs"
   rm -rf "$PK"

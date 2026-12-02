@@ -19,7 +19,7 @@ The `superpowers:*` plugin ships ~15 skills. The harness will nudge me to invoke
   and don't propose it as the plan.
 
 ### Already covered elsewhere — don't double up
-- **`superpowers:verification-before-completion`** → use [verification.md](./verification.md) (chrome-devtools MCP for UI, browser repro for bug fixes). That file is canonical.
+- **`superpowers:verification-before-completion`** → use [verification.md](./verification.md) (exercise the running app on its surface; the same repro for bug fixes) and your packs' verification rules. Those are canonical.
 - **`superpowers:receiving-code-review`** → required by [guides/code-review.md](../guides/code-review.md) for every CodeRabbit comment.
 
 ### Situational (no rule needed)
