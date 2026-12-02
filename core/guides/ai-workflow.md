@@ -81,7 +81,7 @@ payload:
 | -------- | ------------------------------------ | --------------------- |
 | Planner  | `SPEC_READY` / `NEEDS_CLARIFICATION` | `spec_path`, `plan_path`, `summary`, `is_bug_spec`, `open_questions[]` |
 | Coder    | `IMPLEMENTED` / `BLOCKED`            | `changed_files[]` (each: `path`, `note`), `notes`, `build_result`, `test_result: pass\|fail\|n/a`, `blockers[]` |
-| Tester   | `PASS` / `BUGS_FOUND`; `REPRODUCED` / `NOT_REPRODUCED` (bug mode's red check) | `scenarios_run[]` (each: name, `pass \| fail \| not_run`, a reason with `not_run`), `failures[]` (each: scenario, expected, actual, evidence path, console); red check: `repro_results[]` (each: scenario, `reproduced \| not_reproduced \| not_executable`, evidence path), `positive_control` |
+| Tester   | `PASS` / `BUGS_FOUND`; `REPRODUCED` / `NOT_REPRODUCED` (bug mode's red check) | `scenarios_run[]` (each: name, `pass \| fail \| not_run`, a reason with `not_run`), `failures[]` (each: scenario, expected, actual, evidence path of any type, relevant console or log lines); red check: `repro_results[]` (each: scenario, `reproduced \| not_reproduced \| not_executable`, evidence path), `positive_control` |
 | Reviewer | `APPROVED` / `CHANGES_REQUESTED`; `SPEC_APPROVED` / `SPEC_CHANGES_REQUESTED` (bug mode's spec review) | `findings[]` (each: severity, file, line, issue, suggestion), `summary` |
 
 Every peer block may also carry `decisions_applied: [D…]` and `questions_asked: [Q…]`
@@ -106,7 +106,7 @@ If it has one:
   not done (`test_result` in payload).
 - **Reviewer** maps the spec's `Unit Test Notes` to actual cases; uncovered
   changed logic is a finding (severity by impact).
-- **Tester** stays browser-only either way.
+- **Tester** only drives the running app, through each scenario's surface, either way.
 
 If absent: Coder reports `test_result: n/a`; Reviewer may note untested
 logic informationally, never as a blocker.

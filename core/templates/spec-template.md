@@ -27,8 +27,9 @@ from `.claude/rules/*`, and risk boundaries (payment, analytics, SEO paths).
      reproduce BEFORE fixing. From a diagnosis (/fix-bug): the investigation's own steps. Steps
      it attempted but did not reproduce are labelled `assumed`; when the owner waived the repro,
      write `waived (D<n>)` and nothing else. -->
-Numbered steps that reliably reproduce the defect locally: env
-(prod/staging/local), browser, device emulation, cookie state, build mode.
+Numbered steps that reliably reproduce the defect locally, with the conditions they need: env
+(prod/staging/local), the client and its state, build mode. The testing guide for the
+scenario's surface names that surface's conditions.
 
 ## Implementation Plan
 Ordered steps. Each step:
@@ -44,14 +45,16 @@ Write exactly `n/a — no test runner` when the project has none.
 
 ## Test Scenarios
 <!-- Consumed by Tester. Each scenario must be executable without reading
-     anything else in this spec. -->
+     anything else in this spec. Word it as the testing guide for its surface
+     says (rules/packs/*/index.md, rules/project/guides-index.md). -->
 For each scenario:
 - name
-- preconditions (cookies, store/slug, version forcing, paygate state)
+- `surface: <name>` (`browser`, or the project's own surface name; absent means `browser`)
+- preconditions (the starting state the scenario needs)
 - URL (full, including port — Tester probes this host, nothing hardcoded)
-- steps (chrome-devtools MCP actions: navigate_page, evaluate_script, click…)
-- expected DOM / console / network outcome
-- evidence to capture (screenshot path, console lines)
+- steps, as the surface's testing guide words them
+- expected outcome, and the console, log or network lines that count
+- evidence to capture
 - bug specs only: `repro: yes` on each scenario that reproduces the bug, and in place of the
   single expected outcome, `expected (unfixed)` (the symptom) and `expected (fixed)`. Tester
   drives these before the fix and again after it, on the same steps.

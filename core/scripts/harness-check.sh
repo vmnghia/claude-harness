@@ -1066,7 +1066,19 @@ paths_of() { fm "$1" | awk '/^paths:/{p=1; sub(/^paths:[ ]*/,"");
     if($0 ~ /^\[/){gsub(/^\[|\][ ]*$/,""); n=split($0,a,","); for(i=1;i<=n;i++){g=a[i]; gsub(/^[ ]*"?|"?[ ]*$/,"",g); if(g!="") print g}; p=0; next}   # flow list
     if($0!=""){gsub(/^"|"$/,""); print}; next}
   p&&/^[ ]*- /{sub(/^[ ]*- [ ]*/,""); gsub(/^"|"$/,""); print; next} p&&/^[^ ]/{p=0}'; }
-guide_consumers() { local b; b=$(basename "$1"); grep -l -F "$b" $(ls "$H"/agents/*.md "$H"/commands/*.md "$H"/skills/*/SKILL.md "$H/CLAUDE.md" "$H/rules/project/guides-index.md" 2>/dev/null) 2>/dev/null | grep -vxF "$1"; }
+guide_consumers() { # guide_consumers <guide> [<H>]: the files that name it (an index row counts: its consumers read the index)
+  local h="${2:-$H}" b; b=$(basename "$1")
+  grep -l -F "$b" $(ls "$h"/agents/*.md "$h"/commands/*.md "$h"/skills/*/SKILL.md "$h/CLAUDE.md" "$h/rules/project/guides-index.md" "$h"/rules/packs/*/index.md 2>/dev/null) 2>/dev/null | grep -vxF "$1"
+}
+guide_lint() { # guide_lint <H>: a PASS/FAIL line per guide (has a consumer) and per project guide (listed in the index)
+  local h="$1" g
+  for g in $(find "$h/guides" -name '*.md' 2>/dev/null | sort); do
+    [ -n "$(guide_consumers "$g" "$h")" ] && echo "  PASS  guide ${g#$h/} has a consumer" || echo "  FAIL  guide ${g#$h/} has no consumer (nothing would ever load it)"
+  done
+  for g in $(find "$h/guides/project" -name '*.md' 2>/dev/null | sort); do
+    grep -qF "$(basename "$g")" "$h/rules/project/guides-index.md" 2>/dev/null && echo "  PASS  project guide $(basename "$g") is in guides-index.md" || echo "  FAIL  project guide $(basename "$g") missing from rules/project/guides-index.md"
+  done
+}
 glob_matches() { # glob_matches <root> <glob>... — prints the number of files under <root> matching any glob (ignores node_modules/.next/.git/.claude)
   node -e '
     const fs=require("fs"),path=require("path"),[root,...globs]=process.argv.slice(1);
@@ -1112,12 +1124,7 @@ paths_lint() { # paths_lint <H> <root>: OK/FAIL per path-scoped rule; globs are 
 for f in rules/autonomy.md rules/git.md rules/multi-session.md; do [ -f "$H/$f" ] || fail "safety rule $f missing"; done
 CL=$(class_lint "$H"); [ -z "$CL" ] && ok "every rule has exactly one valid class; safety rules are load: always only" || { FAILS=$((FAILS + $(printf '%s\n' "$CL" | grep -c FAIL))); printf '%s\n' "$CL"; }
 ST=$(stale_lint "$H"); [ -z "$ST" ] && ok "no reference to any guide by a non-guides/ path (links or prose)" || { FAILS=$((FAILS + $(printf '%s\n' "$ST" | grep -c FAIL))); printf '%s\n' "$ST"; }
-for g in $(find "$H/guides" -name '*.md' 2>/dev/null | sort); do
-  [ -n "$(guide_consumers "$g")" ] && ok "guide ${g#$H/} has a consumer" || fail "guide ${g#$H/} has no consumer (nothing would ever load it)"
-done
-for g in $(find "$H/guides/project" -name '*.md' 2>/dev/null | sort); do
-  grep -qF "$(basename "$g")" "$H/rules/project/guides-index.md" 2>/dev/null && ok "project guide $(basename "$g") is in guides-index.md" || fail "project guide $(basename "$g") missing from rules/project/guides-index.md"
-done
+GL=$(guide_lint "$H"); [ -n "$GL" ] && printf '%s\n' "$GL"; FAILS=$((FAILS + $(printf '%s\n' "$GL" | grep -c '^  FAIL')))
 for a in $(owned_agents); do
   grep -qF 'rules/project/guides-index.md' "$a" && ok "$(basename "$a") is told to read the project guide index" || fail "$(basename "$a") never points at rules/project/guides-index.md"
 done
@@ -1939,8 +1946,34 @@ PM=$(mktemp); printf 'version x\npacks node-ts\n' > "$PM"
 { ( PACK_SRC=0; PACK_MANIFEST="$PM"; pack_on node-ts && ! pack_on browser ) && [ "$( PACK_SRC=0; PACK_MANIFEST="$PM"; pf browser rules/x.md )" = "$H/rules/x.md" ]; } && ok "pack_on / pf follow the manifest's packs line" || fail "pack_on / pf do not follow the manifest's packs line"
 printf 'version x\n' > "$PM"
 ( PACK_SRC=0; PACK_MANIFEST="$PM"; pack_on browser ) && ok "pack_on: no packs line means all packs (pre-packs install)" || fail "pack_on: no packs line did not mean all packs"
+printf 'version x\npacks\n' > "$PM"
+( PACK_SRC=0; PACK_MANIFEST="$PM"; pack_on node-ts ) && fail "pack_on: a bare packs line (none installed) still says node-ts is on" || ok "pack_on: a bare packs line means no pack"
 [ "$(pskip 'x thing' browser)" = '  SKIP  x thing (pack browser not installed)' ] && ok "pskip prints the skip line" || fail "pskip does not print the skip line"
 rm -f "$PM"
+# Surfaces (Task 4): core roles route each scenario to the testing guide for its surface and say what
+# happens when there is none; the browser "how" lives in the browser pack's testing guide.
+for a in tester repro-driver planner incident-investigator; do
+  grep -qF 'testing guide for its surface' "$H/agents/$a.md" && ok "$a.md routes scenarios to the testing guide for its surface" || fail "$a.md never routes to the testing guide for its surface"
+done
+for a in tester repro-driver; do
+  grep -qF 'no testing guide for <surface>' "$H/agents/$a.md" && ok "$a.md: no testing guide → 'no testing guide for <surface>'" || fail "$a.md lacks the no-testing-guide outcome"
+done
+grep -qF 'no testing guide for' "$H/agents/planner.md" && ok "planner.md lists a missing testing guide under Open Questions" || fail "planner.md lacks the missing-testing-guide note"
+grep -qF 'surface:' "$H/templates/spec-template.md" && ok "spec-template.md: each scenario names its surface:" || fail "spec-template.md has no surface: line"
+grep -qF 'surface:' "$H/agents/incident-investigator.md" && ok "incident-investigator.md: the repro brief names its surface:" || fail "incident-investigator.md: the repro brief has no surface:"
+for a in tester repro-driver; do
+  PK_BAD=$(grep -v '^tools:' "$H/agents/$a.md" | grep -oE 'navigate_page|take_snapshot|evaluate_script|emulate|list_pages' | sort -u | paste -sd' ')
+  [ -z "$PK_BAD" ] && ok "$a.md names no browser tool outside its tools: line" || fail "$a.md names browser tools outside tools: $PK_BAD"
+done
+if pack_on browser; then
+  TG=$(pf browser guides/packs/browser/testing.md)
+  for tok in navigate_page ignoreCache getBoundingClientRect thisisunsafe list_pages 'AWAITING_HUMAN'; do
+    grep -qF -- "$tok" "$TG" 2>/dev/null && ok "browser testing guide: $tok" || fail "browser testing guide lacks: $tok"
+  done
+  grep -qE '^\| *\[?`?testing\.md.*\| *`?browser`? *\| *[^|]+\|$' "$(pf browser rules/packs/browser/index.md)" && ok "browser pack index: testing.md row with Surface browser" || fail "browser pack index has no testing.md row with Surface browser"
+else
+  pskip "browser testing guide tokens and index row" browser
+fi
 if [ "$H" = "$ROOT/core" ] && [ -f "$ROOT/install.sh" ]; then
   # static checks over packs/
   PK_BAD=""
@@ -1954,12 +1987,23 @@ if [ "$H" = "$ROOT/core" ] && [ -f "$ROOT/install.sh" ]; then
     n=$(basename "$d"); grep -qF '| Guide | Consumers | Surface | Main session reads it when… |' "$d/rules/packs/$n/index.md" 2>/dev/null || PK_BAD="$PK_BAD $n"
   done
   [ -z "$PK_BAD" ] && ok "every pack index has the Guide | Consumers | Surface table header" || fail "pack index without the table header:$PK_BAD"
-  PK_BAD=""
-  for r in "$ROOT"/packs/*/requires; do
-    [ -e "$r" ] || continue
-    while IFS= read -r q; do [ -z "$q" ] || [ -d "$ROOT/packs/$q" ] || PK_BAD="$PK_BAD $(basename "$(dirname "$r")")->$q"; done < "$r"
-  done
+  requires_lint() { # requires_lint <packs dir>: prints " <pack>-><name>" per requires line naming no pack
+    local r q
+    for r in "$1"/*/requires; do
+      [ -e "$r" ] || continue
+      while IFS= read -r q || [ -n "$q" ]; do [ -z "$q" ] || [ -d "$1/$q" ] || printf ' %s->%s' "$(basename "$(dirname "$r")")" "$q"; done < "$r"
+    done
+  }
+  PK_BAD=$(requires_lint "$ROOT/packs")
   [ -z "$PK_BAD" ] && ok "every requires line names a known pack" || fail "requires names an unknown pack:$PK_BAD"
+  PR=$(mktemp -d); mkdir -p "$PR/a" "$PR/b"; printf 'b\nzz' > "$PR/a/requires"   # last line without a newline
+  [ "$(requires_lint "$PR")" = ' a->zz' ] && ok "requires_lint fixture: a last line without a newline is read" || fail "requires_lint fixture: got '$(requires_lint "$PR")'"
+  rm -rf "$PR"
+  PK_BAD=""
+  for g in $(cd "$ROOT/packs" && find . -path './*/guides/*' -name '*.md' | sort); do
+    n=${g#./}; n=${n%%/*}; grep -qF "$(basename "$g")" "$ROOT/packs/$n/rules/packs/$n/index.md" 2>/dev/null || PK_BAD="$PK_BAD ${g#./}"
+  done
+  [ -z "$PK_BAD" ] && ok "every pack guide is listed in its pack index" || fail "pack guides missing from their pack index:$PK_BAD"
   PK_HIT=$(grep -rlE '(rules|guides|scripts)/packs/(browser|node-ts|react|nextjs)/' "$ROOT/core" 2>/dev/null | grep -vxF "$ROOT/core/scripts/harness-check.sh")
   [ -z "$PK_HIT" ] && ok "no core file names a specific pack's path" || fail "core files name a specific pack's path: $PK_HIT"
   # seed_packs <repo> <json value>: a project.md from the template with "packs" set, before the install
@@ -2008,8 +2052,15 @@ if [ "$H" = "$ROOT/core" ] && [ -f "$ROOT/install.sh" ]; then
   set_packs() { sed -i "s|\"packs\": [^,]*\$|\"packs\": $2|" "$1/.claude/project.md"; }
   PK=$(mktemp -d); git -C "$PK" init -q; bash "$ROOT/install.sh" "$PK" >/dev/null 2>&1
   printf 'my edit\n' >> "$PK/.claude/rules/packs/browser/index.md"; BH=$(sha256sum "$PK/.claude/rules/packs/browser/index.md" | cut -d' ' -f1)
+  RT=$(for p in browser nextjs react; do (cd "$ROOT/packs/$p" && find . -type f ! -path ./requires | sed 's|^\./||'); done | grep -vxF rules/packs/browser/index.md | sort)   # the unedited files of the packs deselected below
   set_packs "$PK" '["node-ts"]'; O=$(bash "$ROOT/install.sh" --update "$PK" 2>&1)
-  { [ ! -e "$PK/.claude/rules/packs/nextjs/index.md" ] && [ -f "$(ls -d "$PK"/.claude/.harness-retired/*/rules/packs/nextjs/index.md 2>/dev/null | head -1)" ] && [ -f "$PK/.claude/rules/packs/node-ts/index.md" ] && [ ! -e "$(ls -d "$PK"/.claude/.harness-retired/*/rules/packs/node-ts 2>/dev/null | head -1)" ] && printf '%s' "$O" | grep -q ', 2 retired$'; } && ok "update: deselecting a pack retires its unedited files, and only those" || fail "update: deselected pack's unedited file not retired: $O"
+  { [ ! -e "$PK/.claude/rules/packs/nextjs/index.md" ] && [ -f "$(ls -d "$PK"/.claude/.harness-retired/*/rules/packs/nextjs/index.md 2>/dev/null | head -1)" ] && [ -f "$PK/.claude/rules/packs/node-ts/index.md" ] && [ ! -e "$(ls -d "$PK"/.claude/.harness-retired/*/rules/packs/node-ts 2>/dev/null | head -1)" ] && printf '%s' "$O" | grep -q ", $(printf '%s\n' "$RT" | grep -c .) retired\$"; } && ok "update: deselecting a pack retires its unedited files, and only those" || fail "update: deselected pack's unedited file not retired: $O"
+  PK_BAD=""   # per file: every unedited file of browser, nextjs, react is retired; every node-ts file stays
+  for f in $RT; do { [ ! -e "$PK/.claude/$f" ] && ls "$PK"/.claude/.harness-retired/*/"$f" >/dev/null 2>&1; } || PK_BAD="$PK_BAD $f"; done
+  for f in $(cd "$ROOT/packs/node-ts" && find . -type f ! -path ./requires | sed 's|^\./||'); do
+    { [ -f "$PK/.claude/$f" ] && ! ls "$PK"/.claude/.harness-retired/*/"$f" >/dev/null 2>&1; } || PK_BAD="$PK_BAD node-ts:$f"
+  done
+  [ -z "$PK_BAD" ] && ok "update: each deselected pack's unedited file is retired, and no node-ts file is" || fail "update: wrong retire set:$PK_BAD"
   { [ -f "$PK/.claude/rules/packs/browser/index.md" ] && printf '%s' "$O" | grep -q 'kept: rules/packs/browser/index.md' && bash "$ROOT/install.sh" --doctor "$PK" 2>&1 | grep -qF 'rules/packs/browser/index.md'; } && ok "update: a deselected pack's edited file is kept" || fail "update: deselected pack's edited file not kept/listed: $O"
   set_packs "$PK" 'null'; O=$(bash "$ROOT/install.sh" --update "$PK" 2>&1)
   { [ -f "$PK/.claude/rules/packs/nextjs/index.md" ] && printf '%s' "$O" | grep -q ', 0 retired$' && [ "$(sha256sum "$PK/.claude/rules/packs/browser/index.md" | cut -d' ' -f1)" = "$BH" ] && [ ! -e "$PK/.claude/rules/packs/browser/index.md.harness-new" ]; } && ok "update: reselecting brings the pack back and keeps the edit" || fail "update: reselecting did not restore the pack or kept no edit: $O"
@@ -2029,6 +2080,14 @@ if [ "$H" = "$ROOT/core" ] && [ -f "$ROOT/install.sh" ]; then
   PK=$(mktemp -d); git -C "$PK" init -q; bash "$ROOT/install.sh" "$PK" >/dev/null 2>&1; MB=$(cat "$PK/.claude/.harness-manifest"); set_packs "$PK" '["nope"]'
   O=$(bash "$ROOT/install.sh" --update "$PK" 2>&1); RC=$?
   { [ "$RC" = 2 ] && printf '%s' "$O" | grep -qxF 'install: unknown pack "nope" (known: browser nextjs node-ts react)' && [ "$(cat "$PK/.claude/.harness-manifest")" = "$MB" ]; } && ok "update refuses an invalid selection before changing anything" || fail "update did not refuse an invalid selection (rc=$RC): $O"
+  rm -rf "$PK"
+  # Review Focus 5: a project guide index with no Surface column (every existing one) stays valid under § 5e's lints
+  PK=$(mktemp -d); git -C "$PK" init -q; bash "$ROOT/install.sh" "$PK" >/dev/null 2>&1; mkdir -p "$PK/.claude/guides/project" "$PK/.claude/rules/project"
+  printf '# API calls\n' > "$PK/.claude/guides/project/zz-api.md"
+  printf -- '---\nload: always\n---\n# Project guides\n\n| Guide | Consumers | Main session reads it when… |\n|---|---|---|\n| [zz-api.md](../../guides/project/zz-api.md) | coder | calling the API |\n' > "$PK/.claude/rules/project/guides-index.md"
+  GL=$(guide_lint "$PK/.claude"); O="$GL$(class_lint "$PK/.claude")$(stale_lint "$PK/.claude")"
+  { ! printf '%s\n' "$O" | grep -q FAIL && printf '%s\n' "$GL" | grep -qxF '  PASS  project guide zz-api.md is in guides-index.md' && printf '%s\n' "$GL" | grep -qxF '  PASS  guide guides/packs/browser/testing.md has a consumer'; } \
+    && ok "install: a guides-index.md with no Surface column passes § 5e; the browser testing guide has a consumer" || fail "install: § 5e lints on an install with an old guides-index.md: $(printf '%s\n' "$O" | grep -v PASS)"
   rm -rf "$PK"
 fi
 

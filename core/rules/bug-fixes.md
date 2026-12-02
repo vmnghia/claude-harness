@@ -32,11 +32,10 @@ When the bug ticket has an attached video/screenshot you can't view, ask the rep
 
 ## Mimic the real user flow
 
-When reproducing a bug or verifying a fix via chrome-devtools MCP, drive the UI the way a real user would.
+When reproducing a bug or verifying a fix, drive the app the way a real user would: through the controls the user has, never a shortcut the user doesn't have. The testing guide for the scenario's surface says how on that surface.
 
 - **Don't** call the router programmatically (e.g. `router.push('/checkout')`) to switch routes.
-- **Do** click through the UI by element uids (choose options, press the real buttons).
 
 A programmatic `router.push` skips analytics events, intermediate component mounts, side-effect timing, and any UI-gated state transitions that the real user trips. The bug might depend on those, and even when it doesn't, the resulting "repro" doesn't prove what the user actually experiences.
 
-Reserve `evaluate_script` for *observing* state (counters, console capture, wrap-chain inspection), not for *driving* navigation or form submission. The only acceptable shortcut is setting cookies/storage to put the page in a starting state the user would otherwise reach via login or previous-session flow.
+Reserve shortcuts for *observing* state, not for *driving* the flow. The only acceptable shortcut that drives is setting the starting state the user would otherwise reach via login or previous-session flow.

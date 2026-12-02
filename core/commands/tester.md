@@ -1,5 +1,5 @@
 ---
-description: Run the Tester subagent to drive the Test Scenarios section of the latest spec in a real browser via Chrome DevTools MCP
+description: Run the Tester subagent to drive the Test Scenarios section of the latest spec against the running app, each scenario on its surface as its testing guide says
 argument-hint: [spec-path]
 ---
 

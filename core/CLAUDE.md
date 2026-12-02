@@ -62,6 +62,14 @@ reads it when the trigger applies.
 | [thoroughness.md](./guides/thoroughness.md) | `/adversarial-review`, `/feature-flow`, `/fix-bug`, `/research`, research-lead, adversarial-reviewer (§ Angles), research-critic (§ Angles) | parsing `--effort` / `--width` / `--dry` / `--max-agents`, or sizing a dispatch |
 | [agent-skills.md](./guides/agent-skills.md) | — | answering "can you do X / is there a skill for X", or recommending skills |
 
+Packs list their guides the same way, each in its `rules/packs/<name>/index.md` (class 1), with a
+`Surface` column. A guide with a surface is a **testing guide**: how to drive a scenario on that
+surface (`browser`, or a name the project chooses, such as `http`). Tester, repro-driver,
+incident-investigator and planner find a scenario's testing guide by its `surface:` line (absent:
+`browser`). A project that writes its own testing guide adds a `Surface` column to
+`rules/project/guides-index.md` and fills it for that row; a row with no surface is an ordinary
+guide, so an index without the column stays valid.
+
 ## Agents and commands
 
 | Team | Agents (`agents/`) | Entry points (`commands/`) |

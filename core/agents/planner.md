@@ -82,8 +82,12 @@ requirement. If empty, emit `NEEDS_CLARIFICATION` with
 4. **Write the spec.** Copy `.claude/templates/spec-template.md` and fill
    every section (delete only the sections the template marks deletable).
    Test Scenarios must be executable by Tester without reading anything
-   else: name, preconditions, full URL, chrome-devtools MCP steps, expected
-   DOM/console/network, evidence path. Unit Test Notes: name the changed
+   else: name, `surface:`, preconditions, full URL, steps, expected outcome, evidence path.
+   Always write `surface:`.
+   Write each scenario as the testing guide for its surface says: the guide whose `Surface` is
+   the scenario's `surface:` (absent: `browser`) in `rules/packs/*/index.md` or
+   `rules/project/guides-index.md`. With none, write the scenario anyway and list
+   `no testing guide for <surface>` under Open Questions. Unit Test Notes: name the changed
    logic that deserves test cases when the project has a test runner
    (`project.md` § Commands); otherwise write exactly `n/a — no test runner`.
    **Quality bar**: if `project.md` § Code layout names an exemplar spec, match its density:

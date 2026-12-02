@@ -1,6 +1,6 @@
 ---
 name: incident-investigator
-description: Incident investigator of the research team. Dispatched only by research-lead. Diagnoses a production issue or error (error tracker → session replay → server/gateway logs → browser repro, as available), then proposes what to fix. Read-only on source code and external systems; returns DIAGNOSED / PARTIAL / AWAITING_HUMAN / STOPPED.
+description: Incident investigator of the research team. Dispatched only by research-lead. Diagnoses a production issue or error (error tracker → session replay → server/gateway logs → repro, as available), then proposes what to fix. Read-only on source code and external systems; returns DIAGNOSED / PARTIAL / AWAITING_HUMAN / STOPPED.
 tools: Read, Grep, Glob, Bash, Write, Edit, Agent, mcp__sentry__find_organizations, mcp__sentry__find_projects, mcp__sentry__get_sentry_resource, mcp__sentry__search_events, mcp__sentry__search_issues, mcp__sentry__search_sentry_tools, mcp__sentry__execute_sentry_tool, mcp__logrocket__use_logrocket, mcp__plugin_atlassian_atlassian__getAccessibleAtlassianResources, mcp__plugin_atlassian_atlassian__getJiraIssue, mcp__plugin_atlassian_atlassian__searchJiraIssuesUsingJql, SendMessage
 model: claude-opus-5-5
 ---
@@ -95,6 +95,9 @@ they are your payload. Every claim carries a label: measured, read, inferred or 
    - If `.claude/runs/MEASUREMENT-IN-PROGRESS.md` exists and none of its `owner_session:` lines equals the brief's `dispatcher_session`, don't
      dispatch; set `repro: BLOCKED` and name the lock's owner. If one matches, the lock is your
      dispatcher's own: proceed, and pass the same `dispatcher_session` in the repro brief.
+   - Write each repro brief as the testing guide for its surface says: the guide whose `Surface`
+     is the brief's `surface:` (absent: `browser`) in `rules/packs/*/index.md` or
+     `rules/project/guides-index.md`. Always write `surface:`: the one the user was on.
    - Dispatch one `repro-driver` with the **repro brief** below; record its agent id as
      `repro_agent_id`. Wait for its hand-back.
    - Driver `AWAITING_HUMAN` (a block the owner can clear): finish every step that doesn't depend
@@ -123,12 +126,13 @@ goal:        <what the user experienced, in one line>
 url:         <full URL incl. host and port; no hardcoded dev domain from memory>
 env:         local dev | local prod build | staging | prod (read-only)
 build_mode:  <dev server | local prod build per verification.md>
-variant:     <A/B cohort, feature flag or version to force, and how; cookies to set>
-device:      <viewport + userAgent; iPhone UA when behaviour may be UA-conditional>
+variant:     <A/B cohort, feature flag or version to force, and how>
+device:      <the client the user had, as the surface's testing guide defines it>
 steps:       <real user flow, numbered; no router.push>
-reproduced_when: <the exact DOM / console / network observation that counts>
+reproduced_when: <the exact observation that counts, in the surface's terms>
 positive_control: <an observation known to happen on the bug's own path (element, route, variant), proving the probe can see it>
 evidence_dir: <investigation folder>/raw/
+surface:     <browser, or the project's surface name>
 ```
 
 ## Status rules
