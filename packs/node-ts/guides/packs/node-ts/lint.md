@@ -8,7 +8,7 @@ when it writes a lint brief or the Lint row of `project.md` § Commands.
 
 ## The recipe
 
-Two steps (also in `project.md` § Commands):
+Two steps; copy them into the Lint row of `project.md` § Commands:
 
 ```
 1. <lint> -f json -o <run_dir>/eslint.json              allowed_exit: [0, 1]   timeout_s: 600
