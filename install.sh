@@ -7,11 +7,11 @@
 #   (no flag)  first install. Refuses to overwrite any existing file it didn't install; merges
 #              hook registrations into an existing .claude/settings.json; seeds .claude/project.md
 #              from project-template/ only if absent.
-#   --update   re-copies core. A file whose hash still matches the manifest (nobody edited it) is
+#   --update   re-copies core and the selected packs. A file whose hash still matches the manifest (nobody edited it) is
 #              replaced; an edited file is kept, and when core changed it since the version last
 #              installed or offered, the new version is written next to it as <file>.harness-new for
 #              you to merge, once: the manifest then records that version as the file's base.
-#              A file that left core is retired (moved) to .claude/.harness-retired/<version>/
+#              A file that left core, or whose pack is no longer selected, is retired (moved) to .claude/.harness-retired/<version>/
 #              when unedited; an edited one is kept, with a warning.
 #   --doctor   reports edited, missing and outdated files against the manifest and this core, then
 #              runs the installed harness-check.
@@ -19,7 +19,7 @@
 # Packs: packs/<name>/ mirrors .claude/ (packs/<name>/<path> installs at .claude/<path>); the
 # project chooses them with the "packs" key of the json harness block in .claude/project.md. Absent
 # or null = every pack, [] = core only. A pack's `requires` file (one pack name per line) is never
-# installed; a selection that names an unknown pack or leaves a requirement out is refused.
+# installed; --update and --doctor follow the selection; one that names an unknown pack or leaves a requirement out is refused.
 #
 # The manifest, .claude/.harness-manifest, records the core version, the resolved packs and one
 # "<sha256>  <path>" line per installed file. Needs: bash, git, node ≥18, sha256sum.
@@ -42,17 +42,18 @@ hash() { sha256sum "$1" | cut -d' ' -f1; }
 case "$SRC" in "$HOME"/*) SRC_DISP="~/${SRC#"$HOME"/}";; *) SRC_DISP="$SRC";; esac
 core_files() { (cd "$CORE" && find . -type f ! -name settings.json | sed 's|^\./||' | sort); }
 known_packs() { [ -d "$SRC/packs" ] && (cd "$SRC/packs" && find . -mindepth 1 -maxdepth 1 -type d | sed 's|^\./||' | sort | tr '\n' ' ' | sed 's/ $//') || true; }
-selected_packs() { # the "packs" key of project.md, resolved: absent/null/bad JSON → every pack, [] → none (2026-12-02)
+selected_packs() { # the "packs" key of project.md, resolved, sorted, de-duplicated: absent/null/bad JSON → every pack, [] → none, a non-list → exit 2 (2026-12-02)
   local v; v=$(CLAUDE_PROJECT_DIR="$TARGET" node "$CORE/hooks/lib/project-config.cjs" packs 2>/dev/null || true)
-  if [ -z "$v" ]; then known_packs
-  else node -e 'const v=JSON.parse(process.argv[1]); console.log((Array.isArray(v)?v:[v]).map(String).sort().join(" "))' "$v" 2>/dev/null || known_packs; fi
+  if [ -z "$v" ]; then known_packs; return; fi
+  case "$v" in "["*) ;; *) echo "install: \"packs\" in .claude/project.md must be a list of pack names" >&2; exit 2;; esac
+  node -e 'console.log([...new Set(JSON.parse(process.argv[1]).map(String))].sort().join(" "))' "$v" 2>/dev/null || known_packs
 }
 check_selection() { # check_selection <names>: exit 2 before any write on an unknown pack or a missing requirement
-  local known p r; known=" $(known_packs) "
-  for p in $1; do
+  local known p r; local -a names; known=" $(known_packs) "; read -ra names <<< "$1"   # an array, so a "*" in a name is never a glob
+  for p in ${names[@]+"${names[@]}"}; do
     case "$known" in *" $p "*) ;; *) echo "install: unknown pack \"$p\" (known: $(known_packs))" >&2; exit 2;; esac
   done
-  for p in $1; do
+  for p in ${names[@]+"${names[@]}"}; do
     [ -f "$SRC/packs/$p/requires" ] || continue
     while read -r r; do
       [ -n "$r" ] || continue
@@ -61,15 +62,17 @@ check_selection() { # check_selection <names>: exit 2 before any write on an unk
   done
 }
 install_set() { # install_set: "<abs source>TAB<rel path>" per file to install: core (minus settings.json), then each selected pack (minus requires). Exits 2 on a path two sources share.
-  local -A owner=(); local f p
+  local -A owner=(); local f p; local -a names; read -ra names <<< "$PACKS"
   while read -r f; do owner[$f]=core; printf '%s\t%s\n' "$CORE/$f" "$f"; done < <(core_files)
-  for p in $PACKS; do
+  for p in ${names[@]+"${names[@]}"}; do
     while read -r f; do
       [ -z "${owner[$f]:-}" ] || { echo "install: $f is in both ${owner[$f]} and $p" >&2; exit 2; }
       owner[$f]=$p; printf '%s\t%s\n' "$SRC/packs/$p/$f" "$f"
     done < <(cd "$SRC/packs/$p" && find . -type f ! -path ./requires | sed 's|^\./||' | sort)
   done
 }
+in_set() { [ -n "${INSET[$1]:-}" ]; }   # in_set <rel>: is it in the current install_set? ${INSET[<rel>]} is its source file
+load_set() { local src f; declare -gA INSET=(); SET=$(install_set); while IFS=$'\t' read -r src f; do INSET[$f]=$src; done <<< "$SET"; }
 man_hash() { [ -f "$MAN" ] && awk -v p="$1" '$2==p {print $1}' "$MAN"; }
 man_entries() { grep -vE '^(#|version |source |packs( |$))' "$MAN"; }   # "<hash>  <path>" lines; header lines by prefix, so a pre-2026-10-19 2-line header parses too
 
@@ -120,7 +123,7 @@ case "$MODE" in
 install)
   [ -f "$MAN" ] && { echo "install: already installed ($MAN). Use --update." >&2; exit 2; }
   PACKS=$(selected_packs); check_selection "$PACKS"
-  SET=$(install_set)   # exits 2 on a path two sources share, before anything is written
+  load_set   # exits 2 on a path two sources share, before anything is written
   CONFLICTS=$(printf '%s\n' "$SET" | while IFS=$'\t' read -r src f; do [ -e "$DEST/$f" ] && echo "$f"; done || true)
   if [ -n "$CONFLICTS" ]; then
     echo "install: these files already exist in $DEST and would be overwritten:" >&2
@@ -145,28 +148,29 @@ update)
   [ -f "$MAN" ] || { echo "update: no manifest at $MAN. Run a plain install first." >&2; exit 2; }
   OLD_SRC=$(sed -n 's/^source //p' "$MAN" | head -1)
   [ -n "$OLD_SRC" ] && [ "$OLD_SRC" != "$SRC_DISP" ] && echo "  source changed: $OLD_SRC → $SRC_DISP (harness edits now belong in the new source)"
-  PACKS=$(sed -n 's/^packs *//p' "$MAN" | head -1)   # Task 2 resolves packs on update; until then keep the recorded line
+  PACKS=$(selected_packs); check_selection "$PACKS"
+  load_set   # nothing is written before the selection is known to be valid
   TMP=$(mktemp); NEW=0; UPD=0; KEPT=0; LOCAL=0
-  while read -r f; do
+  while IFS=$'\t' read -r src f; do
     if [ ! -e "$DEST/$f" ]; then
-      mkdir -p "$DEST/$(dirname "$f")"; cp -p "$CORE/$f" "$DEST/$f"; NEW=$((NEW+1))
-    elif [ "$(hash "$DEST/$f")" = "$(hash "$CORE/$f")" ]; then :
+      mkdir -p "$DEST/$(dirname "$f")"; cp -p "$src" "$DEST/$f"; NEW=$((NEW+1))
+    elif [ "$(hash "$DEST/$f")" = "$(hash "$src")" ]; then :
     elif [ "$(hash "$DEST/$f")" = "$(man_hash "$f")" ]; then
-      cp -p "$CORE/$f" "$DEST/$f"; UPD=$((UPD+1))
-    elif [ "$(hash "$CORE/$f")" = "$(man_hash "$f")" ]; then
+      cp -p "$src" "$DEST/$f"; UPD=$((UPD+1))
+    elif [ "$(hash "$src")" = "$(man_hash "$f")" ]; then
       LOCAL=$((LOCAL+1)); echo "$(man_hash "$f")  $f" >> "$TMP"; continue   # edited locally, core unchanged since its base: nothing to merge
     else
       # Edited locally and changed in core: offer the new version once. The manifest records it as the
       # file's new base, so the next run offers nothing until core changes it again (2026-11-06: every
       # run rewrote every edited file's .harness-new, even at the same version).
-      cp -p "$CORE/$f" "$DEST/$f.harness-new"; KEPT=$((KEPT+1)); echo "  edited locally, kept: $f (core changed it: merge $f.harness-new, then delete it)"
-      echo "$(hash "$CORE/$f")  $f" >> "$TMP"; continue
+      cp -p "$src" "$DEST/$f.harness-new"; KEPT=$((KEPT+1)); echo "  edited locally, kept: $f (core changed it: merge $f.harness-new, then delete it)"
+      echo "$(hash "$src")  $f" >> "$TMP"; continue
     fi
     echo "$(hash "$DEST/$f")  $f" >> "$TMP"
-  done < <(core_files)
-  RET=0   # files that left core: retire unedited ones (a move, reversible), keep edited ones (2026-10-21)
+  done <<< "$SET"
+  RET=0   # files that left core or whose pack is no longer selected: retire unedited ones (a move, reversible), keep edited ones (2026-10-21)
   while read -r h f; do
-    [ -e "$CORE/$f" ] && continue
+    in_set "$f" && continue
     [ -e "$DEST/$f" ] || continue
     if [ "$(hash "$DEST/$f")" = "$h" ]; then
       RT="$DEST/.harness-retired/$VERSION/$f"; k=1; while [ -e "$RT" ]; do RT="$DEST/.harness-retired/$VERSION/$f.$k"; k=$((k+1)); done   # never overwrite an earlier retired copy
@@ -186,14 +190,19 @@ update)
 doctor)
   [ -f "$MAN" ] || { echo "doctor: not installed (no $MAN)" >&2; exit 2; }
   echo "installed: $(sed -n 's/^version //p' "$MAN") · this core: $VERSION · source: $(sed -n 's/^source //p' "$MAN" | grep . || echo unrecorded)"
+  PACKS=$(selected_packs); check_selection "$PACKS"; load_set
+  if grep -q '^packs\( \|$\)' "$MAN"; then INST=$(sed -n 's/^packs *//p' "$MAN" | head -1); INST_CMP=$INST
+  else INST=all; INST_CMP=$(known_packs); fi   # a pre-packs manifest has no packs line: it installed everything
+  echo "  packs: installed $INST · project.md $PACKS"
+  [ "$INST_CMP" = "$PACKS" ] || echo "  packs changed: run install.sh --update"
   ISSUES=0
   while read -r h f; do
     if [ ! -e "$DEST/$f" ]; then echo "  missing: $f"; ISSUES=$((ISSUES+1))
     elif [ "$(hash "$DEST/$f")" != "$h" ]; then echo "  edited locally: $f"; ISSUES=$((ISSUES+1)); fi
-    if [ -e "$DEST/$f" ] && [ ! -e "$CORE/$f" ]; then echo "  left core (edited locally, kept): $f — move or delete it"; ISSUES=$((ISSUES+1)); fi
-    if [ -e "$CORE/$f" ] && [ "$h" != "$(hash "$CORE/$f")" ]; then echo "  outdated (core changed): $f"; fi
+    if [ -e "$DEST/$f" ] && ! in_set "$f"; then echo "  left core (edited locally, kept): $f — move or delete it"; ISSUES=$((ISSUES+1)); fi
+    if in_set "$f" && [ "$h" != "$(hash "${INSET[$f]}")" ]; then echo "  outdated (core changed): $f"; fi
   done < <(man_entries)
-  core_files | while read -r f; do man_hash "$f" | grep -q . || echo "  new in core, not installed: $f"; done
+  printf '%s\n' "${!INSET[@]}" | sort | while read -r f; do man_hash "$f" | grep -q . || echo "  new in core, not installed: $f"; done
   find "$DEST" -name '*.harness-new' | sed "s|$DEST/|  unmerged update: |"
   [ "$ISSUES" -eq 0 ] && echo "  manifest: all installed files match"
   echo "--- harness-check:"

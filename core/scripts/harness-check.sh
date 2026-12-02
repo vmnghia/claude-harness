@@ -1947,6 +1947,48 @@ if [ "$H" = "$ROOT/core" ] && [ -f "$ROOT/install.sh" ]; then
   O=$(bash "$PS/install.sh" "$PK" 2>&1); RC=$?
   { [ "$RC" = 2 ] && printf '%s' "$O" | grep -qF 'install: rules/packs/node-ts/index.md is in both node-ts and react' && [ ! -e "$PK/.claude/.harness-manifest" ]; } && ok "install refuses a path two packs share" || fail "install did not refuse a shared pack path (rc=$RC): $O"
   rm -rf "$PK" "$PS"
+  # R4 (review of install_set/selected_packs): null and a missing key mean all; a non-list is refused; duplicates collapse; no glob
+  PK=$(mktemp -d); git -C "$PK" init -q; seed_packs "$PK" 'null'; bash "$ROOT/install.sh" "$PK" >/dev/null 2>&1
+  grep -qxF 'packs browser nextjs node-ts react' "$PK/.claude/.harness-manifest" 2>/dev/null && ok 'install with "packs": null in valid JSON: all packs' || fail 'install with "packs": null in valid JSON: not all packs'
+  rm -rf "$PK"
+  PK=$(mktemp -d); git -C "$PK" init -q; seed_packs "$PK" null; sed -i 's/"packs": null/"zz": 1/' "$PK/.claude/project.md"; bash "$ROOT/install.sh" "$PK" >/dev/null 2>&1
+  grep -qxF 'packs browser nextjs node-ts react' "$PK/.claude/.harness-manifest" 2>/dev/null && ok 'install with no "packs" key in the block: all packs' || fail 'install with no "packs" key in the block: not all packs'
+  rm -rf "$PK"
+  PK=$(mktemp -d); git -C "$PK" init -q; seed_packs "$PK" '"react"'; O=$(bash "$ROOT/install.sh" "$PK" 2>&1); RC=$?
+  { [ "$RC" = 2 ] && printf '%s' "$O" | grep -qxF 'install: "packs" in .claude/project.md must be a list of pack names' && [ "$(find "$PK/.claude" -type f | wc -l)" = 1 ]; } && ok 'install refuses a "packs" that is not a list' || fail "install did not refuse a non-list packs (rc=$RC): $O"
+  rm -rf "$PK"
+  PK=$(mktemp -d); git -C "$PK" init -q; seed_packs "$PK" '["node-ts","react","react"]'; O=$(bash "$ROOT/install.sh" "$PK" 2>&1); RC=$?
+  { [ "$RC" = 0 ] && grep -qxF 'packs node-ts react' "$PK/.claude/.harness-manifest"; } && ok "install: duplicate pack names collapse" || fail "install: duplicate pack names not collapsed (rc=$RC): $O"
+  rm -rf "$PK"
+  PK=$(mktemp -d); git -C "$PK" init -q; seed_packs "$PK" '["*"]'; O=$(bash "$ROOT/install.sh" "$PK" 2>&1); RC=$?
+  { [ "$RC" = 2 ] && printf '%s' "$O" | grep -qxF 'install: unknown pack "*" (known: browser nextjs node-ts react)'; } && ok 'install: a "*" pack name is not glob-expanded' || fail "install: a * pack name was expanded (rc=$RC): $O"
+  rm -rf "$PK"
+  # update / doctor follow the selection
+  set_packs() { sed -i "s|\"packs\": [^,]*\$|\"packs\": $2|" "$1/.claude/project.md"; }
+  PK=$(mktemp -d); git -C "$PK" init -q; bash "$ROOT/install.sh" "$PK" >/dev/null 2>&1
+  printf 'my edit\n' >> "$PK/.claude/rules/packs/browser/index.md"; BH=$(sha256sum "$PK/.claude/rules/packs/browser/index.md" | cut -d' ' -f1)
+  set_packs "$PK" '["node-ts"]'; O=$(bash "$ROOT/install.sh" --update "$PK" 2>&1)
+  { [ ! -e "$PK/.claude/rules/packs/nextjs/index.md" ] && [ -f "$(ls -d "$PK"/.claude/.harness-retired/*/rules/packs/nextjs/index.md 2>/dev/null | head -1)" ]; } && ok "update: deselecting a pack retires its unedited files" || fail "update: deselected pack's unedited file not retired: $O"
+  { [ -f "$PK/.claude/rules/packs/browser/index.md" ] && printf '%s' "$O" | grep -q 'kept: rules/packs/browser/index.md' && bash "$ROOT/install.sh" --doctor "$PK" 2>&1 | grep -qF 'rules/packs/browser/index.md'; } && ok "update: a deselected pack's edited file is kept" || fail "update: deselected pack's edited file not kept/listed: $O"
+  set_packs "$PK" 'null'; O=$(bash "$ROOT/install.sh" --update "$PK" 2>&1)
+  { [ -f "$PK/.claude/rules/packs/nextjs/index.md" ] && [ "$(sha256sum "$PK/.claude/rules/packs/browser/index.md" | cut -d' ' -f1)" = "$BH" ] && [ ! -e "$PK/.claude/rules/packs/browser/index.md.harness-new" ]; } && ok "update: reselecting brings the pack back and keeps the edit" || fail "update: reselecting did not restore the pack or kept no edit: $O"
+  rm -rf "$PK"
+  PK=$(mktemp -d); git -C "$PK" init -q; bash "$ROOT/install.sh" "$PK" >/dev/null 2>&1
+  sed -i '/^packs/d' "$PK/.claude/.harness-manifest"; O=$(bash "$ROOT/install.sh" --update "$PK" 2>&1); D=$(bash "$ROOT/install.sh" --doctor "$PK" 2>&1)
+  { printf '%s' "$O" | grep -q ' 0 retired' && ! printf '%s' "$D" | grep -q 'new in core, not installed' && ! printf '%s' "$D" | grep -q 'packs changed'; } && ok "update: a pre-packs install changes nothing" || fail "update: a pre-packs install was changed: $O / $D"
+  rm -rf "$PK"
+  PK=$(mktemp -d); git -C "$PK" init -q; bash "$ROOT/install.sh" "$PK" >/dev/null 2>&1; set_packs "$PK" '["node-ts"]'
+  D=$(bash "$ROOT/install.sh" --doctor "$PK" 2>&1)
+  { printf '%s\n' "$D" | grep -qxF '  packs: installed browser nextjs node-ts react · project.md node-ts' && printf '%s\n' "$D" | grep -qxF '  packs changed: run install.sh --update'; } && ok "doctor: reports a packs mismatch" || fail "doctor: no packs mismatch lines: $D"
+  rm -rf "$PK"
+  PK=$(mktemp -d); git -C "$PK" init -q; seed_packs "$PK" '["node-ts"]'; bash "$ROOT/install.sh" "$PK" >/dev/null 2>&1
+  D=$(bash "$ROOT/install.sh" --doctor "$PK" 2>&1)
+  { printf '%s\n' "$D" | grep -qxF '  packs: installed node-ts · project.md node-ts' && ! printf '%s' "$D" | grep -q 'new in core, not installed'; } && ok 'doctor: an unselected pack'"'"'s files are not "new in core, not installed"' || fail "doctor: reported an unselected pack's files: $D"
+  rm -rf "$PK"
+  PK=$(mktemp -d); git -C "$PK" init -q; bash "$ROOT/install.sh" "$PK" >/dev/null 2>&1; MB=$(cat "$PK/.claude/.harness-manifest"); set_packs "$PK" '["nope"]'
+  O=$(bash "$ROOT/install.sh" --update "$PK" 2>&1); RC=$?
+  { [ "$RC" = 2 ] && printf '%s' "$O" | grep -qxF 'install: unknown pack "nope" (known: browser nextjs node-ts react)' && [ "$(cat "$PK/.claude/.harness-manifest")" = "$MB" ]; } && ok "update refuses an invalid selection before changing anything" || fail "update did not refuse an invalid selection (rc=$RC): $O"
+  rm -rf "$PK"
 fi
 
 echo "== 6. Spec/plan pair naming =="
