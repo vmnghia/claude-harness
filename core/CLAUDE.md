@@ -43,8 +43,8 @@ class 1, so every agent sees which ones its role reads.
 - [bug-fixes.md](./rules/bug-fixes.md) — (1) reproduce locally before fixing
 - [plugin-skills.md](./rules/plugin-skills.md) — (1) when to use which plugin skill
 - [verification.md](./rules/verification.md) — (3, code files) **type-check ≠ verified: exercise the running app on its surface** before claiming done; fixtures that can break, tests, restart waits, measuring, object shape. Read it before verifying anything, even when no source file is open.
-- Pack rules — under `rules/packs/<name>/`, each listed in its pack's index (`rules/packs/<name>/index.md`, class 1). For example, the browser pack's verification rule (3, web files) is how to verify in a real browser: the tool, device emulation, measurement pitfalls.
-- [code-conventions.md](./rules/code-conventions.md) — (3, code files) icons as components, JSDoc on exported helpers, generic helpers in generic files
+- Pack rules — under `rules/packs/<name>/`, each listed in its pack's index (`rules/packs/<name>/index.md`, class 1). For example, the browser pack's verification rule (3, web files) is how to verify in a real browser: the tool, device emulation, measurement pitfalls; the node-ts pack's conventions rule (3, TS/JS files) holds the Node and TypeScript code conventions.
+- [code-conventions.md](./rules/code-conventions.md) — (3, code files) icons as components, generic helpers in generic files
 
 When adding a convention, prefer extending an existing rule file. Add a new file only when the
 topic doesn't fit, then index it here **with its class**.

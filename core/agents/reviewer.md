@@ -82,8 +82,8 @@ Spec path (+ optionally a plan path and `--base=<ref>`). Fallback: newest
    - **Scope**: creep beyond the plan; regression risk in untouched-but-affected paths.
 5. **Shape-change tripwire.** If the diff builds, merges, or persists an
    object whose shape flows downstream — localStorage, context/store,
-   request body, another component's props — remember this codebase is
-   `any`-heavy: passing tsc proves nothing
+   request body, another component's props — remember that loose types and
+   casts hide shapes: passing the project's type-check proves nothing
    ([`verification.md`](../rules/verification.md)). Require runtime-shape
    evidence (Coder notes or Tester capture). None cited → finding at
    `major` with suggestion "capture before/after key-set diff per

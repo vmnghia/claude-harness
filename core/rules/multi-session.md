@@ -34,7 +34,7 @@ others.
 | Ports (`project.md` `dev_ports`, plus any debugging Chrome) | dev server, prod server, measurement Chrome | Check `ss -ltnp` before binding. Never kill another session's listener. |
 | CPU (shared with the host OS in a VM/WSL) | a heavy job skews a peer's measurements (e.g. a benchmark's CPU score, a timing metric) | No builds or other heavy jobs during a peer's measurement session. Your surface's verification rule names its heavy tools. |
 | Deployed dev / staging instances | concurrent batches on the same few replicas skew server timing | One measurement batch at a time per environment. |
-| `node_modules`, `.env` | symlinked into every export, arm tree and worktree | A dependency install, a package change or an `.env` edit changes **every** peer's arms at once. Announce it to `busy` peers first (§1), and never do it during a peer's measurement. |
+| Installed dependencies, `.env` | symlinked into every export, arm tree and worktree | A dependency install, a package change or an `.env` edit changes **every** peer's arms at once. Announce it to `busy` peers first (§1), and never do it during a peer's measurement. |
 | Pushes to the branch that deploys a shared dev environment; dev test fixtures | the dev environment and its data are shared by everyone (QA included) | Announce a push that changes dev behaviour. Guard a fixture so only requests asking for it see it (e.g. `?fixture=` / cookie), and record how and when it gets reverted. |
 | Shared measurement output folders | label collisions | Prefix labels with your ticket (`abc123-*`). Never delete a peer's labels. |
 | `.claude/settings.json`, `.claude/hooks/` | a hook change applies to every session | Message **`busy`** peers (§1) **before** registering or changing a hook, stating exactly what it can block. |
@@ -44,7 +44,7 @@ others.
 ## 2b. Own your processes
 
 - **Before you end a task, list what you started** (`ss -ltnp`, `ps -eo pid,ppid,etime,args`) and stop it.
-- **Kill the whole chain**, not only the listener. On 2026-09-28 a `nodemon` parent survived after its node
+- **Kill the whole chain**, not only the listener. On 2026-09-28 a file-watcher parent survived after its
   child was killed, then respawned the dev server hours later when a branch switch touched watched files.
   It held the dev ports unnoticed.
 - **A script that crashes leaves its Chrome behind.** Check for your own `--remote-debugging-port` after any

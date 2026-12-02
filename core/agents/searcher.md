@@ -38,8 +38,8 @@ Read these before you start:
    `BLOCKED`, `block_reason: "brief has no search target"`.
 2. **Scope.** Default trees: the source roots in `project.md` § Code layout (the whole repo if
    it doesn't say). `.claude/` only when the brief asks.
-   Always skip: dependency folders (`node_modules/`, `vendor/`, virtualenvs) unless the brief
-   names a package path (e.g. `node_modules/<pkg>/dist/`: search only that, for installed-version
+   Always skip: dependency folders (the package manager's install folder, `vendor/`,
+   virtualenvs) unless the brief names a package path (search only that, for installed-version
    checks); build output (`.next/`, `dist/`, `build/`); `.claude/runs/`,
    `.claude/investigations/*/raw/`; large `*.log` / `*.csv` dumps.
    - **Grep finds nothing under `.claude/` when given a directory**, including subdirectories:
@@ -49,7 +49,7 @@ Read these before you start:
      `.claude/` scope, Glob the files first, then Grep each file.
 3. **Search every name variant**, one search each:
    - the exact name, then camelCase / PascalCase / kebab-case / snake_case / UPPER_SNAKE_CASE;
-   - the import-alias spelling, using the aliases in `project.md` § Code layout;
+   - the spelling an import uses, with any path alias in `project.md` § Code layout;
    - the file name (Glob), when the target could be a module.
    Record every search in `searches[]` (pattern, path, file filter).
 4. **Report hits.** `path:line` + the line itself, trimmed to one line. Label each

@@ -63,19 +63,14 @@ The brief shape is in [`agents/runner.md`](../agents/runner.md):
 Split anything longer than 10 minutes into steps.
 
 - **Lint is report-only** (2026-10-19): never `--fix`, never a command `project.md` § Commands
-  marks `Writes files: yes`. The runner refuses both. Recipe (also in `project.md` § Commands):
-  ```
-  1. <lint> -f json -o <run_dir>/eslint.json              allowed_exit: [0, 1]   timeout_s: 600
-  2. node .claude/scripts/eslint-summary.cjs <run_dir>/eslint.json $(git diff --name-only <base>) $(git ls-files --others --exclude-standard)
-  ```
-  `eslint-summary.cjs` is an optional helper for ESLint projects. Step 2 prints the following, and
-  the runner copies the lines verbatim:
-  - `TOTAL …`
-  - the top `RULE` lines
-  - `ERROR_FILE` lines
-  - `CHANGED` / `CHANGED_ERROR` lines for the changed paths
-  - `CHANGED_NOT_LINTED` for paths the linter never saw
-  `CHANGED_ERROR` lines are the ones to act on. The rest is pre-existing debt. The untracked
+  marks `Writes files: yes`. The runner refuses both. Recipe: the lint guide your packs or project
+  index name (`rules/packs/<name>/index.md`, `rules/project/guides-index.md`), also in
+  `project.md` § Commands. It has two steps:
+  1. the linter writes its report to the run folder, with `allowed_exit: [0, 1]`;
+  2. a summary command prints fixed-format lines for the whole report and for the changed paths,
+     and the runner copies them verbatim.
+  The changed paths are `$(git diff --name-only <base>) $(git ls-files --others --exclude-standard)`.
+  The errors in changed paths are the ones to act on. The rest is pre-existing debt. The untracked
   list matters: agents never commit, so a file the Coder created is untracked, and `git diff`
   alone would leave its errors in the "debt" lines.
 - **Reading the result:**

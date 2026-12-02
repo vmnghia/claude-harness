@@ -31,6 +31,9 @@ pf() { # pf <name> <rel>: path of a pack file
   if [ "$PACK_SRC" = 1 ]; then printf '%s' "$ROOT/packs/$1/$2"; else printf '%s' "$H/$2"; fi
 }
 pskip() { echo "  SKIP  $1 (pack $2 not installed)"; } # pskip <desc> <name>
+# eslint-summary.cjs is the node-ts pack's (2026-12-02) and installs at .claude/scripts/. It takes the
+# project root from its own place (scripts/../..), so its fixtures put their files under that root, ESR.
+ES=$(pf node-ts scripts/eslint-summary.cjs); ESR=$(cd "$(dirname "$ES")/../.." 2>/dev/null && pwd -P)
 # Milliseconds on a monotonic clock. Timing checks must not use $SECONDS or date: WSL2 steps the
 # wall clock forward to resync, and a 2.06 s hook run read as 5.3 s wall time (measured 2026-10-27,
 # 2 of 30 runs), which failed the session-context check below with nothing slow.
@@ -295,24 +298,28 @@ rm -rf "$WT"
 
 echo "== 2g. Review minors, round 2 (2026-10-21) =="
 # runner M6: rule labels + one fact per line
+if pack_on node-ts; then
 EST=$(mktemp -d); cat > "$EST/r.json" <<JSON
-[{"filePath":"$ROOT/src/w.ts","errorCount":1,"warningCount":1,"messages":[
+[{"filePath":"$ESR/src/w.ts","errorCount":1,"warningCount":1,"messages":[
   {"ruleId":null,"severity":1,"message":"File ignored because of a matching ignore pattern","line":0,"column":0},
   {"ruleId":"no-undef","severity":2,"message":"first line\nsecond line","line":2,"column":1}]}]
 JSON
-EO=$(node "$H/scripts/eslint-summary.cjs" "$EST/r.json" src/w.ts 2>&1); rm -rf "$EST"
+EO=$(node "$ES" "$EST/r.json" src/w.ts 2>&1); rm -rf "$EST"
 printf '%s\n' "$EO" | grep -qxF 'RULE (no rule) errors=0 warnings=1' && ok "eslint-summary: a null-rule warning is '(no rule)', not '(parse error)'" || fail "eslint-summary null-rule label: $EO"
 printf '%s\n' "$EO" | grep -qxF 'CHANGED_ERROR src/w.ts:2:1 no-undef first line second line' && ok "eslint-summary: multi-line message collapsed to one line" || fail "eslint-summary multi-line message"
 # 2026-11-06: a repo reached through a symlink. The script's root is physical (Node realpaths the
 # main module); a report or a caller using the symlinked path must still match. The file need not
 # exist (a deleted file can still be in a report), so only its existing ancestors are resolved.
-SLD=$(mktemp -d); ln -s "$(cd "$ROOT" && pwd -P)" "$SLD/r"
+SLD=$(mktemp -d); ln -s "$ESR" "$SLD/r"
 cat > "$SLD/r.json" <<JSON
 [{"filePath":"$SLD/r/src/zz-gone.ts","errorCount":1,"warningCount":0,"messages":[{"ruleId":"no-undef","severity":2,"message":"m","line":3,"column":1}]}]
 JSON
-EO=$(node "$H/scripts/eslint-summary.cjs" "$SLD/r.json" src/zz-gone.ts 2>&1); rm -rf "$SLD"
+EO=$(node "$ES" "$SLD/r.json" src/zz-gone.ts 2>&1); rm -rf "$SLD"
 { printf '%s\n' "$EO" | grep -qxF 'CHANGED_ERROR src/zz-gone.ts:3:1 no-undef m' && ! printf '%s\n' "$EO" | grep -q '^CHANGED_NOT_LINTED'; } \
   && ok "eslint-summary: a report path through a symlink to the root matches the changed file" || fail "eslint-summary through a symlink: $(printf '%s' "$EO" | grep -E 'ERROR_FILE|CHANGED' | tr '\n' ' ')"
+else
+  pskip "eslint-summary: null-rule label, multi-line message, symlinked root" node-ts
+fi
 # runner M10: lint opt-out is a json key, not a Commands row
 if [ "$H" = "$ROOT/core" ]; then
   grep -qF '"lint_on_request_only"' "$ROOT/project-template/project.md" && ok "template json has lint_on_request_only" || fail "template json lacks lint_on_request_only"
@@ -956,15 +963,15 @@ check "autonomy.md names the lint_on_request_only opt-out" grep -qF 'lint_on_req
 check "CLAUDE.md documents rules/project/" grep -qF 'rules/project/' "$H/CLAUDE.md"
 check "CLAUDE.md documents paths: frontmatter" grep -qF 'paths:' "$H/CLAUDE.md"
 grep -qF 'not** auto-loaded' "$H/CLAUDE.md" && fail "CLAUDE.md still claims rules are not auto-loaded (measured false 2026-10-19)" || ok "CLAUDE.md no longer claims rules aren't auto-loaded"
-ES="$H/scripts/eslint-summary.cjs"   # optional helper for ESLint projects (2026-10-19)
+if pack_on node-ts; then   # ES, ESR: the node-ts pack's optional helper for ESLint projects (2026-10-19), and its root
 check "eslint-summary.cjs exists+executable" test -x "$ES"
 check "eslint-summary.cjs syntax" node --check "$ES"
 ET=$(mktemp -d)
 cat > "$ET/r.json" <<JSON
-[{"filePath":"$ROOT/src/a.ts","errorCount":1,"warningCount":1,"messages":[
+[{"filePath":"$ESR/src/a.ts","errorCount":1,"warningCount":1,"messages":[
    {"ruleId":"no-unused-vars","severity":2,"message":"x unused","line":3,"column":5},
    {"ruleId":"semi","severity":1,"message":"Missing semicolon","line":4,"column":1}]},
- {"filePath":"$ROOT/src/b.ts","errorCount":2,"warningCount":0,"messages":[
+ {"filePath":"$ESR/src/b.ts","errorCount":2,"warningCount":0,"messages":[
    {"ruleId":"no-unused-vars","severity":2,"message":"y unused","line":7,"column":2},
    {"ruleId":null,"severity":2,"fatal":true,"message":"Parsing error","line":1,"column":1}]}]
 JSON
@@ -989,12 +996,15 @@ if [ -n "$MC" ] && node -e '
   process.exit(t.every(([r,a,e])=>matchesChanged(r,a)===e)?0:1)' "$ROOT" 2>/dev/null
 then ok "eslint-summary: matchesChanged edge cases (./, dir/, boundary, root, outside)"
 else fail "eslint-summary: matchesChanged edge cases"; fi
-node -e 'const fs=require("fs"),[f,root]=process.argv.slice(1);fs.writeFileSync(f,JSON.stringify([{filePath:root+"/src/c.ts",errorCount:25,warningCount:0,messages:Array.from({length:25},(_,i)=>({ruleId:"r",severity:2,message:"m"+i,line:i+1,column:1}))}]))' "$ET/cap.json" "$ROOT"
+node -e 'const fs=require("fs"),[f,root]=process.argv.slice(1);fs.writeFileSync(f,JSON.stringify([{filePath:root+"/src/c.ts",errorCount:25,warningCount:0,messages:Array.from({length:25},(_,i)=>({ruleId:"r",severity:2,message:"m"+i,line:i+1,column:1}))}]))' "$ET/cap.json" "$ESR"
 COUT=$(node "$ES" "$ET/cap.json" src/c.ts $(for i in $(seq 1 25); do printf 'x%s.md ' "$i"; done) 2>&1)
 [ "$(printf '%s\n' "$COUT" | grep -c '^CHANGED_ERROR src/c.ts')" = 20 ] && ok "eslint-summary: CHANGED_ERROR capped at 20 per file" || fail "eslint-summary: CHANGED_ERROR not capped at 20"
 printf '%s\n' "$COUT" | grep -qxF 'CHANGED_ERROR_MORE src/c.ts 5' && ok "eslint-summary: CHANGED_ERROR_MORE line" || fail "eslint-summary: no CHANGED_ERROR_MORE src/c.ts 5"
 [ "$(printf '%s\n' "$COUT" | grep -c '^CHANGED_NOT_LINTED ')" = 20 ] && printf '%s\n' "$COUT" | grep -qxF 'CHANGED_NOT_LINTED_MORE 5' && ok "eslint-summary: CHANGED_NOT_LINTED capped at 20 + _MORE" || fail "eslint-summary: CHANGED_NOT_LINTED not capped"
 rm -rf "$ET"
+else
+  pskip "eslint-summary.cjs: exists, syntax, summary lines, exits, matchesChanged, caps" node-ts
+fi
 
 if [ "$H" = "$ROOT/core" ] && [ -f "$ROOT/install.sh" ]; then   # the harness source repo only: never an adopter's own install.sh (2026-10-19)
   IT=$(mktemp -d); git -C "$IT" init -q
@@ -1787,22 +1797,27 @@ node -e "require('$EH/.claude/vendor/js-yaml.min.cjs').load('a: 1')" >/dev/null 
   && ok "ESM host: vendored js-yaml loads" || fail "ESM host: vendored js-yaml does not load (the quote gate would deny every web-reader)"
 [ "$(CLAUDE_PROJECT_DIR="$EH" node "$EH/.claude/hooks/lib/project-config.cjs" thoroughness.preset 2>/dev/null)" = thorough ] \
   && ok "ESM host: project-config reads project.md" || fail "ESM host: project-config reads nothing (hooks fall back to defaults)"
-echo '[]' > "$EH/eslint.json"
-node "$EH/.claude/scripts/eslint-summary.cjs" "$EH/eslint.json" >/dev/null 2>&1 \
-  && ok "ESM host: eslint-summary runs" || fail "ESM host: eslint-summary does not run"
+if pack_on node-ts; then   # in the repo the script is the pack's, not core's: copy it where it installs
+  [ -f "$EH/.claude/scripts/eslint-summary.cjs" ] || cp -p "$ES" "$EH/.claude/scripts/" 2>/dev/null
+  echo '[]' > "$EH/eslint.json"
+  node "$EH/.claude/scripts/eslint-summary.cjs" "$EH/eslint.json" >/dev/null 2>&1 \
+    && ok "ESM host: eslint-summary runs" || fail "ESM host: eslint-summary does not run"
+else
+  pskip "ESM host: eslint-summary runs" node-ts
+fi
 rm -rf "$EH"
 # project.md is project-owned and the installer never rewrites it, so a harness file it names
 # (the lint recipe names .claude/scripts/eslint-summary.cjs) must still exist after an update.
-stale_paths() { # stale_paths <project.md> <harness dir>: harness paths it names that do not exist
+stale_paths() { # stale_paths <project.md> <harness dir>: harness paths it names that do not exist (in the repo: in core or a pack)
   grep -oE '\.claude/(hooks|scripts|vendor)/[A-Za-z0-9_./-]+' "$1" 2>/dev/null | sort -u | while read -r p; do
-    [ -e "$2/${p#.claude/}" ] || printf '%s ' "$p"; done
+    [ -e "$2/${p#.claude/}" ] || { [ "$PACK_SRC" = 1 ] && ls "$ROOT"/packs/*/"${p#.claude/}" >/dev/null 2>&1; } || printf '%s ' "$p"; done
 }
 SPF=$(mktemp -d); printf '| Lint | x | then `node .claude/scripts/eslint-summary.js r.json` |\n' > "$SPF/project.md"
 [ -n "$(stale_paths "$SPF/project.md" "$H")" ] && ok "stale-path check catches a renamed harness file in project.md" || fail "stale-path check misses .claude/scripts/eslint-summary.js"
 rm -rf "$SPF"
 PMD="$H/project.md"; [ "$H" = "$ROOT/core" ] && PMD="$ROOT/project-template/project.md"
 SP_STALE=$(stale_paths "$PMD" "$H")
-[ -z "$SP_STALE" ] && ok "project.md names only harness files that exist" || fail "project.md names harness files that no longer exist (update its commands): $SP_STALE"
+[ -z "$SP_STALE" ] && ok "project.md names only harness files that exist" || fail "project.md names harness files that are not installed (update its commands, or select the pack that ships them): $SP_STALE"
 
 echo "== 5k. Bug mode: /fix-bug (2026-11-11) =="
 WF="$H/guides/ai-workflow.md"
@@ -2006,6 +2021,38 @@ if pack_on browser; then
 else
   pskip "browser verification rule, repro conditions and index line" browser
 fi
+# node-ts (Task 6): core lints, documents and kills processes in neutral words; the Node and TypeScript
+# specifics (the ESLint recipe and eslint-summary.cjs, JSDoc, import aliases, nodemon, node_modules) are the node-ts pack's.
+PK_BAD=""
+grep -qE 'JSDoc|string\.ts|plain `node`|import aliases' "$H/rules/code-conventions.md" && PK_BAD="$PK_BAD code-conventions.md"
+grep -qiE 'eslint' "$H/rules/delegation.md" && PK_BAD="$PK_BAD delegation.md"
+grep -qiE 'eslint' "$H/agents/runner.md" && PK_BAD="$PK_BAD runner.md"
+grep -qwF 'tsc' "$H/agents/reviewer.md" && PK_BAD="$PK_BAD reviewer.md"
+grep -qE 'JSDoc|import aliases' "$H/agents/coder.md" && PK_BAD="$PK_BAD coder.md"
+grep -qE 'node_modules|import-alias' "$H/agents/searcher.md" && PK_BAD="$PK_BAD searcher.md"
+grep -qE 'node_modules|nodemon' "$H/rules/multi-session.md" && PK_BAD="$PK_BAD multi-session.md"
+grep -qF 'nodemon' "$H/agents/tester.md" && PK_BAD="$PK_BAD tester.md"
+grep -F '[code-conventions.md](./rules/code-conventions.md)' "$H/CLAUDE.md" | grep -qF 'JSDoc' && PK_BAD="$PK_BAD CLAUDE.md(code-conventions.md line)"
+[ -z "$PK_BAD" ] && ok "core rules and agents carry no Node/TypeScript specifics (they are the node-ts pack's)" || fail "core still carries Node/TypeScript specifics:$PK_BAD"
+if pack_on node-ts; then
+  NTC=$(pf node-ts rules/packs/node-ts/conventions.md); NL=$(pf node-ts guides/packs/node-ts/lint.md); NI=$(pf node-ts rules/packs/node-ts/index.md)
+  { [ -f "$NTC" ] && [ "$(paths_of "$NTC")" = '**/*.{ts,tsx,js,jsx,mjs,cjs}' ]; } && ok "node-ts conventions rule exists with the TS/JS paths: glob" || fail "node-ts conventions rule missing, or its paths: are not the TS/JS glob"
+  for tok in JSDoc 'import aliases' string.ts 'plain `node`' nodemon node_modules 'as any' tsc; do
+    grep -qF -- "$tok" "$NTC" 2>/dev/null && ok "node-ts conventions rule: $tok" || fail "node-ts conventions rule lacks: $tok"
+  done
+  for tok in '-f json' 'node .claude/scripts/eslint-summary.cjs' TOTAL RULE ERROR_FILE CHANGED_ERROR CHANGED_NOT_LINTED 'git ls-files --others --exclude-standard' 'yarn run' 'pnpm run' 'npm run'; do
+    grep -qF -- "$tok" "$NL" 2>/dev/null && ok "node-ts lint guide: $tok" || fail "node-ts lint guide lacks: $tok"
+  done
+  grep -qE '^\| *\[lint\.md\]\([^)]*\) *\|[^|]*runner[^|]*\|[^|]*\|[^|]+\|$' "$NI" && ok "node-ts pack index: lint.md row, read by runner" || fail "node-ts pack index has no lint.md row read by runner"
+  grep -qF '](./conventions.md)' "$NI" && ok "node-ts pack index lists its conventions rule" || fail "node-ts pack index does not list its conventions rule"
+else
+  pskip "node-ts conventions rule, lint guide and index" node-ts
+fi
+if pack_on browser; then
+  grep -qE 'as any|\btsc\b' "$(pf browser rules/packs/browser/verification.md)" && fail "browser verification rule still has TypeScript specifics (as any, tsc): they are node-ts's" || ok "browser verification rule has no TypeScript specifics"
+else
+  pskip "browser verification rule has no TypeScript specifics" browser
+fi
 if [ "$H" = "$ROOT/core" ] && [ -f "$ROOT/install.sh" ]; then
   # static checks over packs/
   PK_BAD=""
@@ -2038,6 +2085,8 @@ if [ "$H" = "$ROOT/core" ] && [ -f "$ROOT/install.sh" ]; then
   [ -z "$PK_BAD" ] && ok "every pack guide is listed in its pack index" || fail "pack guides missing from their pack index:$PK_BAD"
   PK_HIT=$(grep -rlE '(rules|guides|scripts)/packs/(browser|node-ts|react|nextjs)/' "$ROOT/core" 2>/dev/null | grep -vxF "$ROOT/core/scripts/harness-check.sh")
   [ -z "$PK_HIT" ] && ok "no core file names a specific pack's path" || fail "core files name a specific pack's path: $PK_HIT"
+  PK_HIT=$(grep -rlF 'eslint-summary' "$ROOT/core" 2>/dev/null | grep -vxF -e "$ROOT/core/scripts/harness-check.sh" -e "$ROOT/core/CLAUDE.md")
+  [ -z "$PK_HIT" ] && ok "core names eslint-summary nowhere but CLAUDE.md and harness-check (the script is node-ts's)" || fail "core files name eslint-summary: $PK_HIT"
   # seed_packs <repo> <json value>: a project.md from the template with "packs" set, before the install
   seed_packs() { mkdir -p "$1/.claude"; sed "s|\"packs\": null|\"packs\": $2|" "$ROOT/project-template/project.md" > "$1/.claude/project.md"; }
   PK=$(mktemp -d); git -C "$PK" init -q; bash "$ROOT/install.sh" "$PK" >/dev/null 2>&1
@@ -2052,9 +2101,11 @@ if [ "$H" = "$ROOT/core" ] && [ -f "$ROOT/install.sh" ]; then
   rm -rf "$PK"
   PK=$(mktemp -d); git -C "$PK" init -q; seed_packs "$PK" '[]'; bash "$ROOT/install.sh" "$PK" >/dev/null 2>&1
   { [ ! -e "$PK/.claude/rules/packs" ] && [ "$(grep '^packs' "$PK/.claude/.harness-manifest")" = packs ]; } && ok 'install with "packs": []: core only' || fail 'install with "packs": []: not core only'
+  [ ! -e "$PK/.claude/scripts/eslint-summary.cjs" ] && ok 'install with "packs": []: no eslint-summary.cjs' || fail 'install with "packs": []: eslint-summary.cjs installed without node-ts'
   rm -rf "$PK"
   PK=$(mktemp -d); git -C "$PK" init -q; seed_packs "$PK" '["node-ts"]'; bash "$ROOT/install.sh" "$PK" >/dev/null 2>&1
   { [ -f "$PK/.claude/rules/packs/node-ts/index.md" ] && [ ! -e "$PK/.claude/rules/packs/browser" ]; } && ok 'install with "packs": ["node-ts"]: only node-ts' || fail 'install with "packs": ["node-ts"]: wrong pack set'
+  [ -x "$PK/.claude/scripts/eslint-summary.cjs" ] && ok 'install with "packs": ["node-ts"]: eslint-summary.cjs at .claude/scripts/, executable' || fail 'install with "packs": ["node-ts"]: no executable .claude/scripts/eslint-summary.cjs'
   rm -rf "$PK"
   PK=$(mktemp -d); git -C "$PK" init -q; seed_packs "$PK" '["nope"]'; O=$(bash "$ROOT/install.sh" "$PK" 2>&1); RC=$?
   { [ "$RC" = 2 ] && printf '%s' "$O" | grep -qxF 'install: unknown pack "nope" (known: browser nextjs node-ts react)' && [ "$(find "$PK/.claude" -type f | wc -l)" = 1 ]; } && ok "install refuses an unknown pack" || fail "install did not refuse an unknown pack (rc=$RC): $O"

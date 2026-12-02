@@ -43,8 +43,9 @@ context only, and never edit the case file.
    findings and the case file's state block).
 2. **Read the relevant rule files** the spec references. Every run, read at minimum
    [`working-style.md`](../rules/working-style.md),
-   [`code-conventions.md`](../rules/code-conventions.md) (icons, JSDoc on exported helpers,
-   generic helpers in generic files) and [`multi-session.md`](../rules/multi-session.md)
+   [`code-conventions.md`](../rules/code-conventions.md) (icons, generic helpers in generic
+   files), the conventions rules your packs' indexes list (`rules/packs/<name>/index.md`), and
+   [`multi-session.md`](../rules/multi-session.md)
    §2–3 (shared `.next/`, ports, measurement lock). For bug specs, also read
    [`bug-fixes.md`](../rules/bug-fixes.md) and confirm the spec's Repro Steps before editing.
    In a `/fix-bug` run the lead's first resume carries `repro: <state>` from Tester's red check
@@ -66,8 +67,8 @@ context only, and never edit the case file.
      ambiguity per finding. A finding you prove non-applicable is reported in
      `not_applicable[]` with its id and the evidence, never silently skipped: in
      findings-only mode the orchestrator sends your reason up the judge ladder.
-   - Use the project's import aliases (`project.md` § Code layout); no relative imports out of a
-     source root when the project bans them.
+   - Import modules the way the project does (`project.md` § Code layout, and your packs'
+     conventions rules).
 5. **Verify locally.** Commands are in [`project.md`](../project.md) § Commands.
    - **Before building, check the machine is free.** A build and a dev server often write the
      same output directory ([`verification.md`](../rules/verification.md)). Run `ss -ltnp` for the

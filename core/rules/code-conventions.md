@@ -5,9 +5,10 @@ paths:
 # Code conventions
 
 Source-level conventions the owner enforces in review. Check this file before writing a component
-or a helper. Where things live (icon folder, helper folders, import aliases, reference files) is
-in [`project.md`](../project.md) § Code layout; the project's own naming and component rules are
-in its root `CLAUDE.md` or contributing guide.
+or a helper. Where things live (icon folder, helper folders, module path aliases, reference files)
+is in [`project.md`](../project.md) § Code layout; the project's own naming and component rules
+are in its root `CLAUDE.md` or contributing guide. A language's own conventions (doc comments,
+imports) are in its pack's conventions rule, listed in `rules/packs/<name>/index.md`.
 
 ## Icons: one component per icon, never inline
 
@@ -28,24 +29,12 @@ Caught twice in review (two chevron icons, 2026-10-06).
   - a short comment saying what the icon is for and, if it's mirrored or rotated for another
     direction, how.
 
-## Helper docs: JSDoc, so the comment shows on hover
-
-Set 2026-10-06. A `//` comment above an export is invisible at the call site; `/** … */` shows in
-the editor's hover everywhere the helper is used.
-
-- Every exported helper (function, hook, shared constant or type) gets a `/** … */` doc directly
-  above it. Lead with what it returns or does, then the non-obvious *why* (spec reference, a
-  measured fact, an invariant).
-- Keep it short: 1–4 lines. Long derivations, worked examples and probe evidence go in the spec,
-  or in a `//` comment inside the body.
-- Module-private helpers may keep `//` comments.
-
 ## Generic helpers go in a generic file
 
 - Before writing a helper, search the project's helper folders for an existing one.
 - A helper that isn't feature-specific (string, number, date…) goes in the matching generic file
-  with a generic name: `capitalizeWords` in `string.ts`, not `capitalizeVariantText` in the
-  feature's file. Re-export it from the helpers index if the project has one.
-- A pure module that must stay runnable under plain `node` (a script, a test without the
-  framework) imports a dependency-free file by relative path, not an index that pulls in framework
+  with a generic name, not in the feature's file under a feature-specific name. Re-export it from
+  the helpers index if the project has one.
+- A pure module that must stay runnable without the framework (a script, a test without the
+  framework) imports a dependency-free file directly, not an index that pulls in framework
   modules.

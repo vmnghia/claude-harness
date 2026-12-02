@@ -52,7 +52,7 @@ If none exists, emit `BUGS_FOUND` with a single synthetic failure indicating
      verifications.
    - **If you started the dev server, stop it when the run ends** (2026-10-16). Coder's
      next build may write the same output directory. Kill your own process tree, never by
-     pattern: take the descendants of the PID you launched, including any file-watcher parent (e.g. `nodemon`)
+     pattern: take the descendants of the PID you launched, including any file-watcher parent
      ([`multi-session.md`](../rules/multi-session.md) §2b). A server you found already
      running is not yours: leave it.
 3. **For each scenario**, run its testing guide's steps in the guide's order (per

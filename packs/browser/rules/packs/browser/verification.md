@@ -60,14 +60,12 @@ every UA-conditional branch stays dark. Pass `userAgent` too when **behaviour** 
 
 Worked example (2026-09-18): an effect gated on an iOS UA threw `forEach is not a function` on
 every iOS visit for two years. `getElementsByClassName` returns an `HTMLCollection` (no
-`forEach`), and an `as any` cast hid it from `tsc`. A session of viewport-only runs missed it; one
+`forEach`), and a cast hid it from the type-check. A session of viewport-only runs missed it; one
 iPhone-UA run found it.
 
 - Do one behavioural pass with an iPhone UA (and Android when a branch exists). Keep it apart
   from layout-shift measurement: `touch` in the viewport string sets `hadRecentInput` and
   suppresses shifts.
-- **`as any` on a DOM collection is a smell**: `HTMLCollection` vs `NodeList` is exactly what it
-  erases.
 
 ## Measuring layout shift
 
