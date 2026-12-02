@@ -1080,8 +1080,11 @@ paths_of() { fm "$1" | awk '/^paths:/{p=1; sub(/^paths:[ ]*/,"");
     if($0!=""){gsub(/^"|"$/,""); print}; next}
   p&&/^[ ]*- /{sub(/^[ ]*- [ ]*/,""); gsub(/^"|"$/,""); print; next} p&&/^[^ ]/{p=0}'; }
 guide_consumers() { # guide_consumers <guide> [<H>]: the files that name it (an index row counts: its consumers read the index)
-  # a whole file name only: review.md (the react pack's) must not match code-review.md (2026-12-02)
-  local h="${2:-$H}" b; b=$(basename "$1" | sed 's/\./\\./g')
+  # a whole file name only: review.md (the react pack's) must not match code-review.md (2026-12-02). A pack
+  # guide by its path from packs/ on: two packs may ship a review.md, and each needs its own index row.
+  local h="${2:-$H}" b; b=$(basename "$1")
+  case "${1#"$h"/}" in guides/packs/*/*) b=${1#"$h"/guides/} ;; esac
+  b=$(printf '%s' "$b" | sed 's/\./\\./g')
   grep -l -E "(^|[^[:alnum:]_-])$b" $(ls "$h"/agents/*.md "$h"/commands/*.md "$h"/skills/*/SKILL.md "$h/CLAUDE.md" "$h/rules/project/guides-index.md" "$h"/rules/packs/*/index.md 2>/dev/null) 2>/dev/null | grep -vxF "$1"
 }
 guide_lint() { # guide_lint <H>: a PASS/FAIL line per guide (has a consumer) and per project guide (listed in the index)
@@ -2066,7 +2069,11 @@ PK_BAD=$(core_files | grep -vE '^(hooks/|skills/find-skills/|guides/adversarial-
 [ -z "$PK_BAD" ] && ok "core names no router.push, window.next, __REACT_DEVTOOLS_GLOBAL_HOOK__, nextjs.org or FC<SVGProps> (they are the react and nextjs packs')" || fail "core still names React/Next.js APIs:$PK_BAD"
 PK_BAD=$(core_files | grep -E '^rules/' | while IFS= read -r f; do [ -f "$H/$f" ] && grep -qwE 'React|Next\.js' "$H/$f" && printf ' %s' "$f"; done)
 [ -z "$PK_BAD" ] && ok "core rules say React and Next.js nowhere" || fail "core rules still say React or Next.js:$PK_BAD"
-grep -qiE 'icon' "$H/rules/code-conventions.md" && fail "core code-conventions.md still has the icon rule (it is the react pack's)" || ok "core code-conventions.md has no icon rule"
+icon_rule_in() { grep -qE '^#+ Icons?\b|FC<SVGProps|<[A-Z][A-Za-z0-9]*Icon\b' "$1"; } # icon_rule_in <file>: does it carry the react pack's icon rule?
+icon_rule_in "$H/rules/code-conventions.md" && fail "core code-conventions.md still has the icon rule (it is the react pack's)" || ok "core code-conventions.md has no icon rule"
+PI=$(mktemp -d); printf 'A favicon, a lexicon, iconography.\n' > "$PI/n.md"; printf '## Icons\n\nUse `<CloseIcon />`.\n' > "$PI/y.md"
+{ ! icon_rule_in "$PI/n.md" && icon_rule_in "$PI/y.md"; } && ok "icon_rule_in fixture: favicon/lexicon are not the icon rule; ## Icons is" || fail "icon_rule_in fixture: favicon/lexicon flagged, or ## Icons missed"
+rm -rf "$PI"
 if pack_on react; then
   RC_=$(pf react rules/packs/react/conventions.md); RV=$(pf react rules/packs/react/verification.md); RR=$(pf react guides/packs/react/review.md); RI=$(pf react rules/packs/react/index.md)
   for f in "$RC_" "$RV"; do
@@ -2107,15 +2114,26 @@ fi
 for a in runner reviewer; do
   grep -qF "every guide your packs' indexes" "$H/agents/$a.md" && ok "$a.md reads the guides its packs' indexes list for it" || fail "$a.md never reads the guides its packs' indexes list for it"
 done
-PGR=$(for n in browser node-ts react nextjs; do
-  pack_on "$n" || continue
-  awk -F'|' '/^\| *\[/{ s=$4; gsub(/^ +| +$/,"",s); k=split($3,a,","); for(i=1;i<=k;i++){ r=a[i]; gsub(/^ +| +$|`/,"",r); print r, (s==""?"-":s) } }' "$(pf "$n" "rules/packs/$n/index.md")" 2>/dev/null
-done | sort -u | while read -r r s; do
-  [ -f "$H/agents/$r.md" ] || continue
-  if [ "$s" != - ]; then grep -qF 'testing guide for its surface' "$H/agents/$r.md" && echo "  PASS  pack index consumer $r finds its testing guide by surface" || echo "  FAIL  pack index consumer $r never finds its testing guide by surface"
-  else grep -qF "every guide your packs' indexes" "$H/agents/$r.md" && echo "  PASS  pack index consumer $r reads the guides its packs' indexes list for it" || echo "  FAIL  pack index consumer $r is never told to read its pack guides"; fi
-done)
+pack_consumer_lint() { # pack_consumer_lint <H> <index>...: a PASS/FAIL line per consumer the pack indexes name
+  local h="$1"; shift
+  awk -F'|' -v OFS='\t' '/^\| *\[/{ s=$4; gsub(/^ +| +$/,"",s); k=split($3,a,","); for(i=1;i<=k;i++){ r=a[i]; gsub(/^ +| +$|`/,"",r); print r, (s==""?"-":s) } }' "$@" 2>/dev/null \
+    | sort -u | while IFS=$'\t' read -r r s; do
+    if [ ! -f "$h/agents/$r.md" ]; then   # a command or the main session reads its index rows itself; any other name is a typo
+      if [ "$r" = "main session" ] || { [ "${r#/}" != "$r" ] && [ -f "$h/commands/${r#/}.md" ]; }; then echo "  PASS  pack index consumer $r is a known non-agent consumer"
+      else echo "  FAIL  pack index consumer $r is neither an agent, a command nor the main session"; fi
+      continue
+    fi
+    if [ "$s" != - ]; then grep -qF 'testing guide for its surface' "$h/agents/$r.md" && echo "  PASS  pack index consumer $r finds its testing guide by surface" || echo "  FAIL  pack index consumer $r never finds its testing guide by surface"
+    else grep -qF "every guide your packs' indexes" "$h/agents/$r.md" && echo "  PASS  pack index consumer $r reads the guides its packs' indexes list for it" || echo "  FAIL  pack index consumer $r is never told to read its pack guides"; fi
+  done
+}
+PGR=$(for n in browser node-ts react nextjs; do pack_on "$n" && pf "$n" "rules/packs/$n/index.md" && echo; done | { mapfile -t IX; [ "${#IX[@]}" -gt 0 ] && pack_consumer_lint "$H" "${IX[@]}"; })
 [ -n "$PGR" ] && printf '%s\n' "$PGR"; FAILS=$((FAILS + $(printf '%s\n' "$PGR" | grep -c '^  FAIL')))
+PI=$(mktemp -d); printf '| Guide | Consumers | Surface | Main session reads it when… |\n|---|---|---|---|\n| [x.md](x.md) | reviewer, zz-nobody, main session, /research | | x |\n' > "$PI/index.md"
+PC=$(pack_consumer_lint "$H" "$PI/index.md")
+{ printf '%s\n' "$PC" | grep -qxF '  FAIL  pack index consumer zz-nobody is neither an agent, a command nor the main session' && [ "$(printf '%s\n' "$PC" | grep -c '^  FAIL')" = 1 ]; } \
+  && ok "pack_consumer_lint fixture: an unknown consumer fails; an agent, a command and the main session pass" || fail "pack_consumer_lint fixture: got: $(printf '%s' "$PC" | tr '\n' ';')"
+rm -rf "$PI"
 if [ "$H" = "$ROOT/core" ] && [ -f "$ROOT/install.sh" ]; then
   # static checks over packs/
   PK_BAD=""
@@ -2164,6 +2182,10 @@ if [ "$H" = "$ROOT/core" ] && [ -f "$ROOT/install.sh" ]; then
   # § 5e's guide lints where pack guides land; a guide named review.md must not count code-review.md as its consumer
   ST=$(stale_lint "$PK/.claude"); [ -z "$ST" ] && ok "install, all packs: no reference to any guide by a non-guides/ path" || { FAILS=$((FAILS + $(printf '%s\n' "$ST" | grep -c FAIL))); printf '%s\n' "$ST"; }
   GL=$(guide_lint "$PK/.claude"); printf '%s\n' "$GL" | grep -q '^  FAIL' && { FAILS=$((FAILS + $(printf '%s\n' "$GL" | grep -c '^  FAIL'))); printf '%s\n' "$GL" | grep '^  FAIL'; } || ok "install, all packs: every guide has a consumer"
+  # two packs ship a same-named guide: the one without a row in its own pack's index has no consumer
+  printf '# Review guide: node-ts\n' > "$PK/.claude/guides/packs/node-ts/review.md"
+  guide_lint "$PK/.claude" | grep -qxF '  FAIL  guide guides/packs/node-ts/review.md has no consumer (nothing would ever load it)' && ok "guide_lint fixture: a pack guide named like another pack's (review.md) needs its own index row" || fail "guide_lint fixture: node-ts's review.md counted react's review.md row as its consumer"
+  rm -f "$PK/.claude/guides/packs/node-ts/review.md"
   sed -i '/^| \[review\.md\]/d' "$PK/.claude/rules/packs/react/index.md"
   guide_lint "$PK/.claude" | grep -qxF '  FAIL  guide guides/packs/react/review.md has no consumer (nothing would ever load it)' && ok "guide_lint fixture: review.md without its index row has no consumer (code-review.md is not a match)" || fail "guide_lint fixture: review.md without its index row still counted a consumer"
   rm -rf "$PK"
