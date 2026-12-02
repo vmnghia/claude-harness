@@ -10,7 +10,8 @@ Next.js applications: routing, rendering and server/client boundary conventions.
 
 - **Pin the docs version** ([`research-discipline.md`](../../research-discipline.md) §2): Next.js
   docs: `https://nextjs.org/docs/15/pages/…`. Unversioned URLs serve 16.x and mix in App Router
-  examples.
+  examples. Condensed, like that rule, from the owner's memory
+  `nextjs-docs-use-versioned-pages-urls`.
 
 Rules. They load on their own when a matching file is touched; read them before writing,
 reviewing, verifying or reproducing anything in a Next.js app, even when no matching file is open:

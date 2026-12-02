@@ -12,10 +12,10 @@ other rule.
 > Condensed on 2026-10-14 from the owner's personal memories, which keep the full incident detail:
 > `investigation-discipline`, `verify-means-check-the-basis`, `suspect-the-instrument`,
 > `stop-triggers-for-delegated-work`, `verify-data-flow-claims-before-dispatching`,
-> `verify-ticket-diagnosis`, `nextjs-docs-use-versioned-pages-urls`,
-> `pin-confluence-source-revision-in-specs`, `check-decisions-table-before-flagging-open`,
-> `user-input-is-authoritative`. Both copies are kept on purpose. If this file and a memory
-> disagree, stop and ask the owner; don't pick one.
+> `verify-ticket-diagnosis`, `pin-confluence-source-revision-in-specs`,
+> `check-decisions-table-before-flagging-open`, `user-input-is-authoritative`, and the versioned-docs
+> memory (§2), which its pack's index names. Both copies are kept on purpose. If this file and a
+> memory disagree, stop and ask the owner; don't pick one.
 
 The common failure: wrong inference feels identical to right inference from the inside, so
 confidence is not a usable signal. The 2026-09-15 outage investigation produced six successive,
