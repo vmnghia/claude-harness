@@ -30,7 +30,7 @@ others.
 | Resource | Why it collides | Rule |
 |---|---|---|
 | Working tree (source directories) | a peer's build, measurement or `git add` picks up your uncommitted edits | Don't edit shared source while a peer builds or serves **from the main tree**. A peer building from its own `git archive <sha>` export is immune: one session edited source during another's measurement, safely, this way. ⚠️ A helper script that `cd`s into the main tree (a local-build or start script) makes you a main-tree builder, whatever directory you ran it from. |
-| Build output directory (e.g. `.next/`, `dist/`) | the dev server and the build often both write it | One writer at a time. Prefer per-arm exports with their own output directory. |
+| Build output directory (e.g. `dist/`, `build/`; a framework pack's rule names its own) | the dev server and the build often both write it | One writer at a time. Prefer per-arm exports with their own output directory. |
 | Ports (`project.md` `dev_ports`, plus any debugging Chrome) | dev server, prod server, measurement Chrome | Check `ss -ltnp` before binding. Never kill another session's listener. |
 | CPU (shared with the host OS in a VM/WSL) | a heavy job skews a peer's measurements (e.g. a benchmark's CPU score, a timing metric) | No builds or other heavy jobs during a peer's measurement session. Your surface's verification rule names its heavy tools. |
 | Deployed dev / staging instances | concurrent batches on the same few replicas skew server timing | One measurement batch at a time per environment. |

@@ -34,8 +34,10 @@ When the bug ticket has an attached video/screenshot you can't view, ask the rep
 
 When reproducing a bug or verifying a fix, drive the app the way a real user would: through the controls the user has, never a shortcut the user doesn't have. The testing guide for the scenario's surface says how on that surface.
 
-- **Don't** call the router programmatically (e.g. `router.push('/checkout')`) to switch routes.
+- **Don't** switch routes programmatically (calling the app's router from a script).
 
-A programmatic `router.push` skips analytics events, intermediate component mounts, side-effect timing, and any UI-gated state transitions that the real user trips. The bug might depend on those, and even when it doesn't, the resulting "repro" doesn't prove what the user actually experiences.
+A programmatic route change skips analytics events, intermediate component mounts, side-effect timing, and any UI-gated state transitions that the real user trips. The bug might depend on those, and even when it doesn't, the resulting "repro" doesn't prove what the user actually experiences.
 
 Reserve shortcuts for *observing* state, not for *driving* the flow. The only acceptable shortcut that drives is setting the starting state the user would otherwise reach via login or previous-session flow.
+
+A framework pack's rule names the framework's own shortcuts (its router call), listed in `rules/packs/<name>/index.md`.

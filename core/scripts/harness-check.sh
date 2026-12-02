@@ -1080,8 +1080,9 @@ paths_of() { fm "$1" | awk '/^paths:/{p=1; sub(/^paths:[ ]*/,"");
     if($0!=""){gsub(/^"|"$/,""); print}; next}
   p&&/^[ ]*- /{sub(/^[ ]*- [ ]*/,""); gsub(/^"|"$/,""); print; next} p&&/^[^ ]/{p=0}'; }
 guide_consumers() { # guide_consumers <guide> [<H>]: the files that name it (an index row counts: its consumers read the index)
-  local h="${2:-$H}" b; b=$(basename "$1")
-  grep -l -F "$b" $(ls "$h"/agents/*.md "$h"/commands/*.md "$h"/skills/*/SKILL.md "$h/CLAUDE.md" "$h/rules/project/guides-index.md" "$h"/rules/packs/*/index.md 2>/dev/null) 2>/dev/null | grep -vxF "$1"
+  # a whole file name only: review.md (the react pack's) must not match code-review.md (2026-12-02)
+  local h="${2:-$H}" b; b=$(basename "$1" | sed 's/\./\\./g')
+  grep -l -E "(^|[^[:alnum:]_-])$b" $(ls "$h"/agents/*.md "$h"/commands/*.md "$h"/skills/*/SKILL.md "$h/CLAUDE.md" "$h/rules/project/guides-index.md" "$h"/rules/packs/*/index.md 2>/dev/null) 2>/dev/null | grep -vxF "$1"
 }
 guide_lint() { # guide_lint <H>: a PASS/FAIL line per guide (has a consumer) and per project guide (listed in the index)
   local h="$1" g
@@ -2053,6 +2054,68 @@ if pack_on browser; then
 else
   pskip "browser verification rule has no TypeScript specifics" browser
 fi
+# react and nextjs (Task 7): core names no React or Next.js API; the specifics are the react and nextjs packs'.
+# Exempt: hook defaults (hooks/) and the labelled examples (skills/find-skills/, guides/adversarial-review.md).
+core_files() { # the harness-owned core files: the repo's core/, or an install's manifest entries outside the packs
+  if [ "$H" = "$ROOT/core" ]; then (cd "$H" && find . -type f | sed 's|^\./||')
+  else grep -vE '^(#|version |source |packs( |$))' "$PACK_MANIFEST" 2>/dev/null | awk '{print $2}'; fi \
+    | grep -vE '^((rules|guides|scripts)/packs/|scripts/eslint-summary\.cjs$)'
+}
+PK_BAD=$(core_files | grep -vE '^(hooks/|skills/find-skills/|guides/adversarial-review\.md$|scripts/harness-check\.sh$)' \
+  | while IFS= read -r f; do [ -f "$H/$f" ] && grep -qE 'router\.push|window\.next|__REACT_DEVTOOLS_GLOBAL_HOOK__|nextjs\.org|FC<SVGProps' "$H/$f" && printf ' %s' "$f"; done)
+[ -z "$PK_BAD" ] && ok "core names no router.push, window.next, __REACT_DEVTOOLS_GLOBAL_HOOK__, nextjs.org or FC<SVGProps> (they are the react and nextjs packs')" || fail "core still names React/Next.js APIs:$PK_BAD"
+PK_BAD=$(core_files | grep -E '^rules/' | while IFS= read -r f; do [ -f "$H/$f" ] && grep -qwE 'React|Next\.js' "$H/$f" && printf ' %s' "$f"; done)
+[ -z "$PK_BAD" ] && ok "core rules say React and Next.js nowhere" || fail "core rules still say React or Next.js:$PK_BAD"
+grep -qiE 'icon' "$H/rules/code-conventions.md" && fail "core code-conventions.md still has the icon rule (it is the react pack's)" || ok "core code-conventions.md has no icon rule"
+if pack_on react; then
+  RC_=$(pf react rules/packs/react/conventions.md); RV=$(pf react rules/packs/react/verification.md); RR=$(pf react guides/packs/react/review.md); RI=$(pf react rules/packs/react/index.md)
+  for f in "$RC_" "$RV"; do
+    { [ -f "$f" ] && [ "$(paths_of "$f")" = '**/*.{tsx,jsx}' ]; } && ok "react rule $(basename "$f") exists with the paths: glob **/*.{tsx,jsx}" || fail "react rule $(basename "$f") missing, or its paths: are not **/*.{tsx,jsx}"
+  done
+  for tok in 'FC<SVGProps<SVGSVGElement>>' 'currentColor' 'aria-hidden="true" focusable="false"' '{...props}' 'text glyph' 'reference icon'; do
+    grep -qF -- "$tok" "$RC_" 2>/dev/null && ok "react conventions rule: $tok" || fail "react conventions rule lacks: $tok"
+  done
+  for tok in '__REACT_DEVTOOLS_GLOBAL_HOOK__' 'el.__ssr = 1' '#418' 'React 19.2' 'positive control' 'duplicate keys' 'duplicate-key error' 'useAgents()'; do
+    grep -qF -- "$tok" "$RV" 2>/dev/null && ok "react verification rule: $tok" || fail "react verification rule lacks: $tok"
+  done
+  for tok in 'Re-render traps' 'dependency arrays' 'State discipline' 'Global CSS collisions' '`.icon`' 'Hydration safety' 'Third-party scripts' 'Heavy imports'; do
+    grep -qF -- "$tok" "$RR" 2>/dev/null && ok "react review guide: $tok" || fail "react review guide lacks: $tok"
+  done
+  grep -qE '^\| *\[review\.md\]\([^)]*\) *\|[^|]*reviewer[^|]*\|[^|]*\|[^|]+\|$' "$RI" && ok "react pack index: review.md row, read by reviewer" || fail "react pack index has no review.md row read by reviewer"
+  { grep -qF '](./conventions.md)' "$RI" && grep -qF '](./verification.md)' "$RI"; } && ok "react pack index lists its conventions and verification rules" || fail "react pack index does not list its conventions and verification rules"
+else
+  pskip "react conventions and verification rules, review guide and index" react
+fi
+if pack_on nextjs; then
+  NX=$(pf nextjs rules/packs/nextjs/nextjs.md); NXI=$(pf nextjs rules/packs/nextjs/index.md)
+  { [ -f "$NX" ] && paths_of "$NX" | grep -qxF '**/*.{ts,tsx,js,jsx}' && paths_of "$NX" | grep -qxF 'next.config.*'; } && ok "nextjs rule exists with the paths: globs **/*.{ts,tsx,js,jsx} and next.config.*" || fail "nextjs rule missing, or its paths: lack **/*.{ts,tsx,js,jsx} / next.config.*"
+  for tok in '`.next/`' "typeof window.next !== 'undefined'" "router.push('/checkout')" 'Data fetching placement' 'version precedence' 'Pristine SSR'; do
+    grep -qF -- "$tok" "$NX" 2>/dev/null && ok "nextjs rule: $tok" || fail "nextjs rule lacks: $tok"
+  done
+  sed -n '/^---$/,/^---$/p' "$NXI" | grep -qxF 'load: always' && grep -qF 'https://nextjs.org/docs/15/pages/' "$NXI" && ok "nextjs pack index (load: always) carries the versioned docs URL" || fail "nextjs pack index lacks the versioned docs URL"
+  grep -qF '](./nextjs.md)' "$NXI" && ok "nextjs pack index lists its rule" || fail "nextjs pack index does not list its rule"
+else
+  pskip "nextjs rule and index" nextjs
+fi
+if pack_on browser; then
+  PK_BAD=$(grep -lwiE 'react|next\.js|useAgents|window\.next|router\.push' "$(pf browser rules/packs/browser/verification.md)" "$(pf browser guides/packs/browser/testing.md)" 2>/dev/null | xargs -r -n1 basename | paste -sd' ')
+  [ -z "$PK_BAD" ] && ok "the browser pack names no React or Next.js specifics" || fail "the browser pack still names React or Next.js specifics: $PK_BAD"
+else
+  pskip "the browser pack names no React or Next.js specifics" browser
+fi
+# Pack guides need a reader: a role a pack index names as a consumer is told to read it (a testing guide is found by surface).
+for a in runner reviewer; do
+  grep -qF "every guide your packs' indexes" "$H/agents/$a.md" && ok "$a.md reads the guides its packs' indexes list for it" || fail "$a.md never reads the guides its packs' indexes list for it"
+done
+PGR=$(for n in browser node-ts react nextjs; do
+  pack_on "$n" || continue
+  awk -F'|' '/^\| *\[/{ s=$4; gsub(/^ +| +$/,"",s); k=split($3,a,","); for(i=1;i<=k;i++){ r=a[i]; gsub(/^ +| +$|`/,"",r); print r, (s==""?"-":s) } }' "$(pf "$n" "rules/packs/$n/index.md")" 2>/dev/null
+done | sort -u | while read -r r s; do
+  [ -f "$H/agents/$r.md" ] || continue
+  if [ "$s" != - ]; then grep -qF 'testing guide for its surface' "$H/agents/$r.md" && echo "  PASS  pack index consumer $r finds its testing guide by surface" || echo "  FAIL  pack index consumer $r never finds its testing guide by surface"
+  else grep -qF "every guide your packs' indexes" "$H/agents/$r.md" && echo "  PASS  pack index consumer $r reads the guides its packs' indexes list for it" || echo "  FAIL  pack index consumer $r is never told to read its pack guides"; fi
+done)
+[ -n "$PGR" ] && printf '%s\n' "$PGR"; FAILS=$((FAILS + $(printf '%s\n' "$PGR" | grep -c '^  FAIL')))
 if [ "$H" = "$ROOT/core" ] && [ -f "$ROOT/install.sh" ]; then
   # static checks over packs/
   PK_BAD=""
@@ -2098,6 +2161,11 @@ if [ "$H" = "$ROOT/core" ] && [ -f "$ROOT/install.sh" ]; then
   printf '\n[x](../../../rules/zz-nope.md)\n' >> "$PK/.claude/guides/packs/browser/testing.md"
   [ "$(dead_links "$PK/.claude")" = './guides/packs/browser/testing.md -> ../../../rules/zz-nope.md' ] && ok "dead_links fixture: a broken ../../../rules/ link in a pack guide is caught" || fail "dead_links fixture: got '$(dead_links "$PK/.claude")'"
   CL=$(class_lint "$PK/.claude"); [ -z "$CL" ] && ok "install, all packs: every core and pack rule has exactly one valid class" || { FAILS=$((FAILS + $(printf '%s\n' "$CL" | grep -c FAIL))); printf '%s\n' "$CL"; }
+  # § 5e's guide lints where pack guides land; a guide named review.md must not count code-review.md as its consumer
+  ST=$(stale_lint "$PK/.claude"); [ -z "$ST" ] && ok "install, all packs: no reference to any guide by a non-guides/ path" || { FAILS=$((FAILS + $(printf '%s\n' "$ST" | grep -c FAIL))); printf '%s\n' "$ST"; }
+  GL=$(guide_lint "$PK/.claude"); printf '%s\n' "$GL" | grep -q '^  FAIL' && { FAILS=$((FAILS + $(printf '%s\n' "$GL" | grep -c '^  FAIL'))); printf '%s\n' "$GL" | grep '^  FAIL'; } || ok "install, all packs: every guide has a consumer"
+  sed -i '/^| \[review\.md\]/d' "$PK/.claude/rules/packs/react/index.md"
+  guide_lint "$PK/.claude" | grep -qxF '  FAIL  guide guides/packs/react/review.md has no consumer (nothing would ever load it)' && ok "guide_lint fixture: review.md without its index row has no consumer (code-review.md is not a match)" || fail "guide_lint fixture: review.md without its index row still counted a consumer"
   rm -rf "$PK"
   PK=$(mktemp -d); git -C "$PK" init -q; seed_packs "$PK" '[]'; bash "$ROOT/install.sh" "$PK" >/dev/null 2>&1
   { [ ! -e "$PK/.claude/rules/packs" ] && [ "$(grep '^packs' "$PK/.claude/.harness-manifest")" = packs ]; } && ok 'install with "packs": []: core only' || fail 'install with "packs": []: not core only'

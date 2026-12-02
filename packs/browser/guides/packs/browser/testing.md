@@ -35,7 +35,7 @@ For each scenario, execute in this order (per `verification.md`):
    measured 2026-09-25). Repeat any `initScript` on the reload.
 - **Device:** when the scenario checks behaviour on mobile, `emulate` with an iPhone
   `userAgent` as well as the viewport (375 wide). A viewport alone leaves UA-gated
-  branches (`useAgents()`) dark ([`verification.md`](../../../rules/packs/browser/verification.md)).
+  branches dark ([`verification.md`](../../../rules/packs/browser/verification.md)).
 4. `take_snapshot` and inspect the rendered DOM against the scenario's
    expected DOM checks.
 5. `list_console_messages` to capture warnings/errors. Any console error

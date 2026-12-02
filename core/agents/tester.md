@@ -156,7 +156,7 @@ Without a roster in your capsule, this section does not apply and you work as be
   `open_questions` style note in the status block — but still pass/fail on
   the scenarios that ARE specified.
 - Do not drive navigation or form submission programmatically
-  (`router.push`, synthetic submits). Mimic the real user flow per
+  (a programmatic route change, synthetic submits). Mimic the real user flow per
   [`bug-fixes.md`](../rules/bug-fixes.md) and your testing guide: use a
   shortcut only to observe state or set the starting preconditions.
 

@@ -22,8 +22,8 @@ drive the **chrome-devtools MCP**. Don't claim a UI fix verified from type-check
 4. Reload with `navigate_page(type: 'reload', ignoreCache: true)`. A URL navigation with
    `ignoreCache` still serves chunks from cache (measured 2026-09-25). Repeat any `initScript` on
    the reload.
-5. Inspect the DOM, then `list_console_messages`, **even when the page looks fine**: a React
-   duplicate-key error once named a bug's exact cause and had been firing all along.
+5. Inspect the DOM, then `list_console_messages`, **even when the page looks fine**: a framework
+   error that had been firing all along once named a bug's exact cause.
 
 ### Pristine SSR HTML
 
@@ -97,7 +97,7 @@ runs and medians, killing servers by PID) are in [`verification.md`](../../verif
   look correct and old code broken, entirely falsely. Check in-page:
   ```js
   () => ({
-    hydrated: /* your framework's "app is live" flag */ true,
+    hydrated: /* your framework's "app is live" flag; its pack's rule names it */ true,
     chunk404s: performance.getEntriesByType('resource')
       .filter(r => /\.js(\?|$)/.test(r.name) && r.responseStatus >= 400).length
   })

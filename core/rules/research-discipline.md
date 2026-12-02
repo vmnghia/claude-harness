@@ -35,8 +35,8 @@ well-argued root causes, all built on unverified provenance.
 - **Pin the version of every source.**
   - Code: what ran, not the working tree. `git rev-list -1 --before="<time>" origin/stable`,
     then `git show <sha>:<path>`.
-  - Next.js docs: `https://nextjs.org/docs/15/pages/…`. Unversioned URLs serve 16.x and mix in
-    App Router examples.
+  - Docs: pin versioned docs URLs; an unversioned URL serves the latest major. Your packs name
+    the stack's (`rules/packs/<name>/index.md`).
   - Confluence: the API version number, never the page's hand-edited "Last updated" field.
 - **Know what your instrument measures:** sampling interval, aggregation window, units.
   `rate()` at a step finer than the scrape interval fabricates a smooth curve.

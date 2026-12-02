@@ -67,7 +67,8 @@ live). Pin every source against it.
 4. **Quote.** For each source: URL, version or publication date, `read_at` (today), a verbatim
    quote, the claim it bears on, and `version_match: yes | no | unknown` against the table above.
    Quote the **mechanism**, not the headline: a "supports X" announcement can mean a pre-filter
-   while the real work happens elsewhere (React Compiler's "SWC support" was Babel underneath).
+   while the real work happens elsewhere (for example, React Compiler's "SWC support" was Babel
+   underneath).
 5. **Two sources** for any claim the brief marks load-bearing, from independent publishers.
    Otherwise mark it `single_source: true`.
 6. **A library as the answer:** report its technique (the mechanism, what owning it would cost),

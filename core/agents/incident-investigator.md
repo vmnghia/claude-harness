@@ -128,7 +128,7 @@ env:         local dev | local prod build | staging | prod (read-only)
 build_mode:  <dev server | local prod build per verification.md>
 variant:     <A/B cohort, feature flag or version to force, and how>
 device:      <the client the user had, as the surface's testing guide defines it>
-steps:       <real user flow, numbered; no router.push>
+steps:       <real user flow, numbered; no programmatic navigation>
 reproduced_when: <the exact observation that counts, in the surface's terms>
 positive_control: <an observation known to happen on the bug's own path (element, route, variant), proving the probe can see it>
 evidence_dir: <investigation folder>/raw/

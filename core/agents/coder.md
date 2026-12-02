@@ -43,10 +43,10 @@ context only, and never edit the case file.
    findings and the case file's state block).
 2. **Read the relevant rule files** the spec references. Every run, read at minimum
    [`working-style.md`](../rules/working-style.md),
-   [`code-conventions.md`](../rules/code-conventions.md) (icons, generic helpers in generic
-   files), the conventions rules your packs' indexes list (`rules/packs/<name>/index.md`), and
+   [`code-conventions.md`](../rules/code-conventions.md) (generic helpers in generic files), the
+   conventions rules your packs' indexes list (`rules/packs/<name>/index.md`), and
    [`multi-session.md`](../rules/multi-session.md)
-   §2–3 (shared `.next/`, ports, measurement lock). For bug specs, also read
+   §2–3 (shared build output, ports, measurement lock). For bug specs, also read
    [`bug-fixes.md`](../rules/bug-fixes.md) and confirm the spec's Repro Steps before editing.
    In a `/fix-bug` run the lead's first resume carries `repro: <state>` from Tester's red check
    (or the owner's waiver): that is the confirmation, and Coder does not reproduce again.

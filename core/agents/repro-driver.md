@@ -33,7 +33,7 @@ Read these before you start, every run (including after a resume):
 - **Bash: `ss -ltnp` and `ps` only.** You never start a server (dev or production) and
   never kill a process. ([multi-session.md](../rules/multi-session.md) §2, §2b.)
 - **Real user flow** ([bug-fixes.md](../rules/bug-fixes.md)): through the controls the user has;
-  no `router.push`. A shortcut only observes state or sets the starting state.
+  no programmatic route change. A shortcut only observes state or sets the starting state.
 - **Prod is read-only.** Never submit a payment, place an order, or enter real personal data.
   If reproducing needs one of those, stop at the step before it.
 - Its `tools:` list matches `tester.md`'s (both use `take_heapsnapshot`, the current MCP name).

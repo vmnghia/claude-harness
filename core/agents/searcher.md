@@ -40,8 +40,8 @@ Read these before you start:
    it doesn't say). `.claude/` only when the brief asks.
    Always skip: dependency folders (the package manager's install folder, `vendor/`,
    virtualenvs) unless the brief names a package path (search only that, for installed-version
-   checks); build output (`.next/`, `dist/`, `build/`); `.claude/runs/`,
-   `.claude/investigations/*/raw/`; large `*.log` / `*.csv` dumps.
+   checks); build output (`dist/`, `build/`, and the framework's own that your packs' indexes
+   name); `.claude/runs/`, `.claude/investigations/*/raw/`; large `*.log` / `*.csv` dumps.
    - **Grep finds nothing under `.claude/` when given a directory**, including subdirectories:
      `path: .claude/rules` returned "No files found" for a term in `guides/research-workflow.md`
      (measured 2026-10-15). `.claude/` is gitignored, which is the likely cause (inferred).

@@ -30,8 +30,9 @@ Read these before you start:
   guarantees and health or performance claims come only from the brief. Sale and promo numbers
   come only from values the brief gives you, with their source. Anything missing stays a marked
   gap (`[PRICE?]`), never a plausible number.
-- **No glyph icons.** Don't use `›`, `‹`, `×`, `→` and similar as icons inside copy: icons are
-  components (`.claude/rules/code-conventions.md`).
+- **No glyph icons.** Don't use `›`, `‹`, `×`, `→` and similar as icons inside copy: a glyph takes
+  its shape from the inherited font, and icons are the project's own (its packs' conventions
+  rules, `rules/packs/<name>/index.md`).
 
 ## Procedure
 

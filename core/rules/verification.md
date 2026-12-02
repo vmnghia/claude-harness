@@ -21,8 +21,7 @@ shapes**, and a well-stocked fixture is immune to them by construction.
 Worked example (2026-09-07): selecting a variant moved the thumbnails but left the main image
 stale. It didn't reproduce on galleries of 14 or 19 images. It needed one with **exactly 2**: a
 three-slot `[prev, active, next]` strip collapses to `[1, 0, 1]` at length 2, so two slots
-derived the same identity and the update that followed was undefined (in React, an example:
-duplicate keys and undefined reconciliation).
+derived the same identity, and the update that followed was undefined.
 
 When a bug reproduces for QA but not for you, **suspect your fixture's shape before the report.**
 Check boundary counts (0, 1, 2 items; single-option axes) and whether derived indices can collide.
@@ -56,21 +55,6 @@ window: poll every 15–20 s. Premature probing has produced false-negative veri
 - **Kill servers by the PID listening on your port** (`ss -ltnp`), never `pgrep -f <pattern>`:
   a pattern also matches your own shell. Never build while a dev server writes the same output
   directory.
-
-## React and Next.js specifics
-
-Browser-surface specifics that stay here until the react and nextjs packs take them; they go
-with the browser pack's verification rule.
-
-- **Hydration-safety probe (React):** an inline script after the app root tags SSR nodes with an
-  expando (`el.__ssr = 1`). If React discards and re-creates the server DOM, the tags vanish; this
-  works in production builds, where React stays silent. Count commits with an `initScript` stub
-  of `__REACT_DEVTOOLS_GLOBAL_HOOK__.onCommitFiberRoot`. Include a **positive control** (a
-  deliberate pre-hydration text change → error #418 and 0 surviving tags), or a clean result
-  means nothing. Measured on React 19.2: production hydration compares text children, never
-  attributes.
-- **Next.js:** the "app is live" flag in a local production build's hydration check is
-  `typeof window.next !== 'undefined'`.
 
 ## Verify object shape after a shape-changing fix
 

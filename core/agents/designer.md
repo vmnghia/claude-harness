@@ -14,7 +14,8 @@ Read these before you start:
   style value came from (measured on a live page, read from SCSS, or assumed).
 - [`.claude/guides/research-workflow.md`](../guides/research-workflow.md): the contract,
   including "Waiting for the owner".
-- [`.claude/rules/code-conventions.md`](../rules/code-conventions.md): icons are components.
+- [`.claude/rules/code-conventions.md`](../rules/code-conventions.md) and the conventions rules your
+  packs' indexes list (`rules/packs/<name>/index.md`): the project's conventions.
 - every project guide and path-scoped rule that `.claude/rules/project/guides-index.md` lists for your role, if that file exists. Project guides are not auto-loaded, so Read them yourself.
 
 ## Role

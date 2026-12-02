@@ -42,11 +42,11 @@ subagent's only memory — its quality bounds the spec's quality):
 - the roster and the run-document path, when known (§ Team protocol)
 - current branch + dirty-file summary (from the session-context hook line)
 - test-runner presence (the session hook's `tests=` value)
-- QA access facts: store slug(s), version-forcing steps, test cookies
+- QA access facts: store slug(s), version-forcing steps, the testing guide's preconditions
 - one-line constraints from related tickets / the program the ticket
   belongs to
-- known gotchas that affect Test Scenarios (SSR version precedence,
-  restart wait, cookie resets)
+- known gotchas that affect Test Scenarios (restart wait, cookie resets,
+  and the ones your packs' rules name)
 
 Omit what is genuinely unknown — never invent capsule facts.
 
@@ -602,7 +602,7 @@ restart wait (`project.md` § Dev server). Type-check passing ≠ verified.
 `/fix-bug` runs [bug-fixes.md](../rules/bug-fixes.md) as § Bug mode: Tester proves the bug red
 before the fix and green after, on the same steps. In a `/feature-flow` run on a bug spec, Coder
 still follows it: reproduce locally first, implement, re-verify against the same repro. Tester
-mimics the real user flow in both: no `router.push` shortcuts.
+mimics the real user flow in both: no programmatic navigation shortcuts.
 
 ## Run log
 
