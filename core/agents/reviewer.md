@@ -64,6 +64,8 @@ Spec path (+ optionally a plan path and `--base=<ref>`). Fallback: newest
      - **Never flag a hook or API just for being new** to the codebase.
    - **Heavy imports**: rarely used modals and SDKs are code-split and loaded on intent, not
      imported statically at the top level.
+   - **Global CSS collisions**: when the project loads global CSS (a CSS framework, resets), a new
+     global class name must be prefixed/BEM; flag bare generic names (`.icon`, `.label`, `.card`).
    - **Security smells**: XSS sinks (raw HTML from unsanitized input), secrets in committed files,
      CORS loosening, unvalidated user input in server routes.
    - **Scope**: creep beyond the plan; regression risk in untouched-but-affected paths.
@@ -73,8 +75,8 @@ Spec path (+ optionally a plan path and `--base=<ref>`). Fallback: newest
    casts hide shapes: passing the project's type-check proves nothing
    ([`verification.md`](../rules/verification.md)). Require runtime-shape
    evidence (Coder notes or Tester capture). None cited → finding at
-   `major` with suggestion "capture before/after key-set diff per
-   verification.md".
+   `major` with suggestion "capture before/after key-set diff
+   (verification.md § Verify object shape)".
 6. **Unit tests.** If the project has no test runner (`project.md` § Commands), expect
    `test_result: n/a` from Coder and `n/a — no test runner` in the spec's Unit Test Notes;
    neither is a finding, and never suggest adding a test without saying where the runner would

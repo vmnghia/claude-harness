@@ -1128,14 +1128,18 @@ stale_lint() { # stale_lint <H>: prints a FAIL line per reference to a guide by 
   grep -rnE "\b($names)\.md" "$h/agents" "$h/commands" "$h/templates" "$h/rules" "$h/skills" "$h/CLAUDE.md" "$h/project.md" 2>/dev/null \
     | grep -v 'guides/' | grep -vE '^[^:]+:[0-9]+:### From ' | sed "s|^$h/|  FAIL  stale guide path: |" | cut -c1-170
 }
-paths_lint() { # paths_lint <H> <root>: OK/FAIL per path-scoped rule; globs are passed as an array, never shell-expanded
-  local h="$1" root="$2" f n GLA
+paths_lint() { # paths_lint <H> <root>: PASS/FAIL per path-scoped rule (SKIP for a pack's); globs are passed as an array, never shell-expanded
+  local h="$1" root="$2" f n pk GLA
   for f in $(find "$h/rules" -name '*.md' 2>/dev/null | sort); do
     fm_has "$f" paths || continue
     mapfile -t GLA < <(paths_of "$f")
     [ "${#GLA[@]}" -gt 0 ] || { echo "  FAIL  ${f#$h/}: paths: has no globs"; continue; }
     n=$(glob_matches "$root" "${GLA[@]}")
-    [ "$n" -gt 0 ] && echo "  PASS  ${f#$h/}: paths: match $n file(s)" || echo "  FAIL  ${f#$h/}: paths: match no file"
+    if [ "$n" -gt 0 ]; then echo "  PASS  ${f#$h/}: paths: match $n file(s)"; continue; fi
+    case "${f#$h/}" in   # a pack rule matching nothing says the pack may not fit this repo: no "packs" key = every pack (Decision 7)
+      rules/packs/*/*) pk=${f#$h/rules/packs/}; pk=${pk%%/*}; echo "  SKIP  ${f#$h/}: paths: match no file (pack $pk may not apply here: narrow \"packs\" in .claude/project.md)" ;;
+      *) echo "  FAIL  ${f#$h/}: paths: match no file" ;;
+    esac
   done
 }
 for f in rules/autonomy.md rules/git.md rules/multi-session.md; do [ -f "$H/$f" ] || fail "safety rule $f missing"; done
@@ -1167,10 +1171,13 @@ printf -- '---\npaths:\n  - "node_modules/**"\n---\n' > "$FX/.claude/rules/nm.md
 printf -- '---\nload: always\npaths:\n  - "src/**"\n---\n' > "$FX/.claude/rules/git.md"
 FXC=$(class_lint "$FX/.claude")
 [ "$(printf '%s\n' "$FXC" | grep -c FAIL)" = 4 ] && ok "class_lint fixture: both-keys, load: never, and safety-with-paths caught (4 FAILs)" || { fail "class_lint fixture: expected 4 FAILs"; printf '%s\n' "$FXC"; }
+mkdir -p "$FX/.claude/rules/packs/zz"; printf -- '---\npaths:\n  - "**/*.zz"\n---\n' > "$FX/.claude/rules/packs/zz/p.md"   # a pack rule whose stack this repo lacks
 FXP=$( cd "$FX" && paths_lint "$FX/.claude" "$FX" )
 printf '%s\n' "$FXP" | grep -q 'ok3.md: paths: match 1 file' && ok "paths_lint from a cwd with src/ subdirs: globs not shell-expanded" || { fail "paths_lint expanded globs in the shell"; printf '%s\n' "$FXP"; }
 printf '%s\n' "$FXP" | grep -q 'flow.md: paths: match 1 file' && ok "paths_lint parses a flow-style list (paths: [\"a\", \"b\"])" || fail "paths_lint can't parse a flow-style paths list"
 printf '%s\n' "$FXP" | grep -q 'nm.md: paths: match no file' && ok "paths_lint: a node_modules-only glob fails" || fail "paths_lint counted node_modules"
+{ printf '%s\n' "$FXP" | grep -qxF '  SKIP  rules/packs/zz/p.md: paths: match no file (pack zz may not apply here: narrow "packs" in .claude/project.md)' && ! printf '%s\n' "$FXP" | grep -q 'FAIL  rules/packs/zz/' && printf '%s\n' "$FXP" | grep -qxF '  FAIL  rules/nm.md: paths: match no file'; } \
+  && ok "paths_lint: a pack rule that matches no file is a SKIP naming the pack and the remedy; a core rule still fails" || { fail "paths_lint: a pack rule that matches no file is not a SKIP naming the pack"; printf '%s\n' "$FXP"; }
 mkdir -p "$FX/.claude/guides/project" "$FX/.claude/templates"; echo x > "$FX/.claude/guides/project/ext-sys.md"
 echo 'see .claude/rules/ext-sys.md' > "$FX/.claude/templates/t.md"; echo '### From `rules/ext-sys.md` (provenance)' > "$FX/.claude/rules/prov.md"
 FXS=$(stale_lint "$FX/.claude")
@@ -2071,10 +2078,18 @@ PK_BAD=$(core_files | grep -E '^rules/' | while IFS= read -r f; do [ -f "$H/$f" 
 [ -z "$PK_BAD" ] && ok "core rules say React and Next.js nowhere" || fail "core rules still say React or Next.js:$PK_BAD"
 # R11 (2026-12-02): heavy imports apply to any web bundle, so the item is the core reviewer's generic checklist
 sed -n '/^4\. \*\*Checklist/,/^5\. /p' "$H/agents/reviewer.md" | grep -qF '**Heavy imports**: rarely used modals and SDKs are code-split' && ok "reviewer.md generic checklist: Heavy imports" || fail "reviewer.md generic checklist lacks Heavy imports"
+# R12 (2026-12-02): global CSS collisions apply to any project that loads global CSS, so the item is core reviewer's too
+sed -n '/^4\. \*\*Checklist/,/^5\. /p' "$H/agents/reviewer.md" | grep -qF '**Global CSS collisions**: when the project loads global CSS' && ok "reviewer.md generic checklist: Global CSS collisions" || fail "reviewer.md generic checklist lacks Global CSS collisions"
 # Neutral wording (2026-12-02): two verification rules can apply now, so "per verification.md" names which; § 3's
 # Lighthouse is an example or the gate's default, not the only measurement there is.
-PK_BAD=$( { grep -rlE 'per `?verification\.md`?' "$H/agents" "$H/rules" "$H/guides" "$H/templates" "$H/commands" 2>/dev/null; pack_on browser && grep -lE 'per `?verification\.md`?' "$(pf browser guides/packs/browser/testing.md)"; } | xargs -r -n1 basename | paste -sd' ')
+bare_per_verification() { # bare_per_verification <file>...: the basename of each that says "per verification.md", a line wrap included
+  local f; for f in "$@"; do [ -f "$f" ] && tr '\n' ' ' < "$f" | grep -qE '(^|[^[:alnum:]])per[[:space:]]+`?verification\.md`?' && basename "$f"; done; return 0
+}
+PK_BAD=$( { bare_per_verification $(find "$H/agents" "$H/rules" "$H/guides" "$H/templates" "$H/commands" -type f 2>/dev/null); pack_on browser && bare_per_verification "$(pf browser guides/packs/browser/testing.md)"; } | paste -sd' ')
 [ -z "$PK_BAD" ] && ok "no bare 'per verification.md' (it names the surface's or the browser rule)" || fail "bare 'per verification.md' in: $PK_BAD"
+PI=$(mktemp -d); printf 'steps in order (per\n   `verification.md`). Then\n' > "$PI/w.md"; printf 'the build per\n  [`verification.md`](../x/verification.md).\n' > "$PI/l.md"
+[ "$(bare_per_verification "$PI/w.md" "$PI/l.md")" = w.md ] && ok "bare_per_verification fixture: a 'per' wrapped onto the next line is caught; a linked rule is not" || fail "bare_per_verification fixture: got '$(bare_per_verification "$PI/w.md" "$PI/l.md" | paste -sd' ')'"
+rm -rf "$PI"
 PK_BAD=$(sed -n '/^## 3\. /,/^## 4\. /p' "$H/rules/multi-session.md" | grep -F Lighthouse | grep -vE 'e\.g\.|default')
 [ -z "$PK_BAD" ] && ok "multi-session.md § 3 names Lighthouse only as an example or the gate's default" || fail "multi-session.md § 3 names Lighthouse unlabelled: $PK_BAD"
 icon_rule_in() { grep -qE '^#+ Icons?\b|FC<SVGProps|<[A-Z][A-Za-z0-9]*Icon\b' "$1"; } # icon_rule_in <file>: does it carry the react pack's icon rule?
@@ -2093,10 +2108,12 @@ if pack_on react; then
   for tok in '__REACT_DEVTOOLS_GLOBAL_HOOK__' 'el.__ssr = 1' '#418' 'React 19.2' 'positive control' 'duplicate keys' 'duplicate-key error' 'useAgents()'; do
     grep -qF -- "$tok" "$RV" 2>/dev/null && ok "react verification rule: $tok" || fail "react verification rule lacks: $tok"
   done
-  for tok in 'Re-render traps' 'dependency arrays' 'State discipline' 'Global CSS collisions' '`.icon`' 'Hydration safety' 'Third-party scripts'; do
+  for tok in 'Re-render traps' 'dependency arrays' 'State discipline' 'Hydration safety' 'Third-party scripts'; do
     grep -qF -- "$tok" "$RR" 2>/dev/null && ok "react review guide: $tok" || fail "react review guide lacks: $tok"
   done
-  grep -qF 'Heavy imports' "$RR" && fail "react review guide still has Heavy imports (it is core reviewer's: any web bundle)" || ok "react review guide leaves Heavy imports to the core reviewer"
+  for tok in 'Heavy imports' 'Global CSS collisions'; do
+    grep -qF "$tok" "$RR" && fail "react review guide still has $tok (it is core reviewer's: not React-specific)" || ok "react review guide leaves $tok to the core reviewer"
+  done
   grep -qE '^\| *\[review\.md\]\([^)]*\) *\|[^|]*reviewer[^|]*\|[^|]*\|[^|]+\|$' "$RI" && ok "react pack index: review.md row, read by reviewer" || fail "react pack index has no review.md row read by reviewer"
   { grep -qF '](./conventions.md)' "$RI" && grep -qF '](./verification.md)' "$RI"; } && ok "react pack index lists its conventions and verification rules" || fail "react pack index does not list its conventions and verification rules"
 else
@@ -2108,6 +2125,9 @@ if pack_on nextjs; then
   for tok in '`.next/`' "typeof window.next !== 'undefined'" "router.push('/checkout')" 'Data fetching placement' 'version precedence' 'Pristine SSR'; do
     grep -qF -- "$tok" "$NX" 2>/dev/null && ok "nextjs rule: $tok" || fail "nextjs rule lacks: $tok"
   done
+  # R13 (2026-12-02): the source (the old repro-driver step 4) says a server-side setting *can override* the cookie, not that it wins
+  NXT=$(tr -s '\n ' '  ' < "$NX")   # one line, single spaces: a phrase may wrap
+  { printf '%s' "$NXT" | grep -qF 'can override the one a cookie forces' && ! printf '%s' "$NXT" | grep -qF 'wins over the cookie'; } && ok "nextjs rule: the server's setting can override the cookie's (as sourced), not 'wins over' it" || fail "nextjs rule overstates SSR version precedence ('wins over the cookie') or lacks 'can override the one a cookie forces'"
   sed -n '/^---$/,/^---$/p' "$NXI" | grep -qxF 'load: always' && grep -qF 'https://nextjs.org/docs/15/pages/' "$NXI" && ok "nextjs pack index (load: always) carries the versioned docs URL" || fail "nextjs pack index lacks the versioned docs URL"
   grep -qF '](./nextjs.md)' "$NXI" && ok "nextjs pack index lists its rule" || fail "nextjs pack index does not list its rule"
 else
@@ -2139,7 +2159,8 @@ pack_consumer_lint() { # pack_consumer_lint <H> <index>...: a PASS/FAIL line per
 PGR=$(for n in browser node-ts react nextjs; do pack_on "$n" && pf "$n" "rules/packs/$n/index.md" && echo; done | { mapfile -t IX; [ "${#IX[@]}" -gt 0 ] && pack_consumer_lint "$H" "${IX[@]}"; })
 [ -n "$PGR" ] && printf '%s\n' "$PGR"; FAILS=$((FAILS + $(printf '%s\n' "$PGR" | grep -c '^  FAIL')))
 PI=$(mktemp -d); printf '| Guide | Consumers | Surface | Main session reads it when… |\n|---|---|---|---|\n| [x.md](x.md) | reviewer, zz-nobody, main session, /research | | x |\n' > "$PI/index.md"
-PC=$(pack_consumer_lint "$H" "$PI/index.md")
+mkdir -p "$PI/h/agents" "$PI/h/commands"; printf "Read every guide your packs' indexes list for you.\n" > "$PI/h/agents/reviewer.md"; : > "$PI/h/commands/research.md"   # its own tree: a local edit to the real reviewer.md must not fail the fixture
+PC=$(pack_consumer_lint "$PI/h" "$PI/index.md")
 { printf '%s\n' "$PC" | grep -qxF '  FAIL  pack index consumer zz-nobody is neither an agent, a command nor the main session' && [ "$(printf '%s\n' "$PC" | grep -c '^  FAIL')" = 1 ]; } \
   && ok "pack_consumer_lint fixture: an unknown consumer fails; an agent, a command and the main session pass" || fail "pack_consumer_lint fixture: got: $(printf '%s' "$PC" | tr '\n' ';')"
 rm -rf "$PI"
@@ -2177,6 +2198,8 @@ if [ "$H" = "$ROOT/core" ] && [ -f "$ROOT/install.sh" ]; then
   [ -z "$PK_HIT" ] && ok "no core file names a specific pack's path" || fail "core files name a specific pack's path: $PK_HIT"
   PK_HIT=$(grep -rlF 'eslint-summary' "$ROOT/core" 2>/dev/null | grep -vxF -e "$ROOT/core/scripts/harness-check.sh" -e "$ROOT/core/CLAUDE.md")
   [ -z "$PK_HIT" ] && ok "core names eslint-summary nowhere but CLAUDE.md and harness-check (the script is node-ts's)" || fail "core files name eslint-summary: $PK_HIT"
+  # pack lists are compared across bash and node (doctor: known_packs vs selected_packs), so bash sorts them by byte, as JS does
+  grep -E '^known_packs\(\)' "$ROOT/install.sh" | grep -qF '| LC_ALL=C sort |' && ok "install.sh known_packs sorts with LC_ALL=C sort (byte order, like selected_packs' JS sort)" || fail "install.sh known_packs sorts with the locale's sort, selected_packs with JS's: doctor compares them"
   # seed_packs <repo> <json value>: a project.md from the template with "packs" set, before the install
   seed_packs() { mkdir -p "$1/.claude"; sed "s|\"packs\": null|\"packs\": $2|" "$ROOT/project-template/project.md" > "$1/.claude/project.md"; }
   PK=$(mktemp -d); git -C "$PK" init -q; bash "$ROOT/install.sh" "$PK" >/dev/null 2>&1
@@ -2201,6 +2224,7 @@ if [ "$H" = "$ROOT/core" ] && [ -f "$ROOT/install.sh" ]; then
   PK=$(mktemp -d); git -C "$PK" init -q; seed_packs "$PK" '[]'; bash "$ROOT/install.sh" "$PK" >/dev/null 2>&1
   { [ ! -e "$PK/.claude/rules/packs" ] && [ "$(grep '^packs' "$PK/.claude/.harness-manifest")" = packs ]; } && ok 'install with "packs": []: core only' || fail 'install with "packs": []: not core only'
   [ ! -e "$PK/.claude/scripts/eslint-summary.cjs" ] && ok 'install with "packs": []: no eslint-summary.cjs' || fail 'install with "packs": []: eslint-summary.cjs installed without node-ts'
+  bash "$ROOT/install.sh" --doctor "$PK" 2>&1 | grep -qxF '  packs: installed none · project.md none' && ok 'doctor with "packs": []: an empty selection prints none on both sides' || fail "doctor with \"packs\": []: no 'installed none · project.md none' line"   # grep -q ends doctor before its harness-check
   rm -rf "$PK"
   PK=$(mktemp -d); git -C "$PK" init -q; seed_packs "$PK" '["node-ts"]'; bash "$ROOT/install.sh" "$PK" >/dev/null 2>&1
   { [ -f "$PK/.claude/rules/packs/node-ts/index.md" ] && [ ! -e "$PK/.claude/rules/packs/browser" ]; } && ok 'install with "packs": ["node-ts"]: only node-ts' || fail 'install with "packs": ["node-ts"]: wrong pack set'
@@ -2217,8 +2241,14 @@ if [ "$H" = "$ROOT/core" ] && [ -f "$ROOT/install.sh" ]; then
   O=$(bash "$PS/install.sh" "$PK" 2>&1); RC=$?
   { [ "$RC" = 2 ] && printf '%s' "$O" | grep -qxF 'install: pack "react" requires "node-ts": add it to "packs" in .claude/project.md'; } && ok "install reads a requires last line without a newline" || fail "install missed a requires last line without a newline (rc=$RC): $O"
   rm -rf "$PK" "$PS"
-  PK=$(mktemp -d); git -C "$PK" init -q; seed_packs "$PK" 'null'; sed -i 's|^  "shared_branches"|  "shared_branches" BROKEN|' "$PK/.claude/project.md"; bash "$ROOT/install.sh" "$PK" >/dev/null 2>&1
+  PK=$(mktemp -d); git -C "$PK" init -q; seed_packs "$PK" 'null'; sed -i 's|^  "shared_branches"|  "shared_branches" BROKEN|' "$PK/.claude/project.md"; O=$(bash "$ROOT/install.sh" "$PK" 2>&1)
   grep -qxF 'packs browser nextjs node-ts react' "$PK/.claude/.harness-manifest" 2>/dev/null && ok "install: bad JSON in the harness block → all packs" || fail "install: bad JSON in the harness block did not install all packs"
+  PK_NP='  packs: the harness block in .claude/project.md did not parse → every pack'
+  { printf '%s\n' "$O" | grep -qxF "$PK_NP" && bash "$ROOT/install.sh" --update "$PK" 2>&1 | grep -qxF "$PK_NP" && bash "$ROOT/install.sh" --doctor "$PK" 2>&1 | grep -qxF "$PK_NP"; } \
+    && ok "install, --update and --doctor say when the harness block does not parse (→ every pack)" || fail "a harness block that does not parse is not reported in every mode: $(printf '%s\n' "$O" | grep 'packs:')"
+  rm -rf "$PK"
+  PK=$(mktemp -d); git -C "$PK" init -q; O=$(bash "$ROOT/install.sh" "$PK" 2>&1)
+  printf '%s\n' "$O" | grep -qF 'did not parse' && fail "install: no project.md was reported as a harness block that did not parse" || ok "install: no project.md is not reported as a block that did not parse"
   rm -rf "$PK"
   PK=$(mktemp -d); PS=$(mktemp -d); git -C "$PK" init -q
   cp -r "$ROOT/install.sh" "$ROOT/core" "$ROOT/packs" "$ROOT/project-template" "$PS/"; mkdir -p "$PS/packs/react/rules/packs/node-ts"; : > "$PS/packs/react/rules/packs/node-ts/index.md"
@@ -2229,8 +2259,9 @@ if [ "$H" = "$ROOT/core" ] && [ -f "$ROOT/install.sh" ]; then
   PK=$(mktemp -d); git -C "$PK" init -q; seed_packs "$PK" 'null'; bash "$ROOT/install.sh" "$PK" >/dev/null 2>&1
   grep -qxF 'packs browser nextjs node-ts react' "$PK/.claude/.harness-manifest" 2>/dev/null && ok 'install with "packs": null in valid JSON: all packs' || fail 'install with "packs": null in valid JSON: not all packs'
   rm -rf "$PK"
-  PK=$(mktemp -d); git -C "$PK" init -q; seed_packs "$PK" null; sed -i 's/"packs": null/"zz": 1/' "$PK/.claude/project.md"; bash "$ROOT/install.sh" "$PK" >/dev/null 2>&1
+  PK=$(mktemp -d); git -C "$PK" init -q; seed_packs "$PK" null; sed -i 's/"packs": null/"zz": 1/' "$PK/.claude/project.md"; O=$(bash "$ROOT/install.sh" "$PK" 2>&1)
   grep -qxF 'packs browser nextjs node-ts react' "$PK/.claude/.harness-manifest" 2>/dev/null && ok 'install with no "packs" key in the block: all packs' || fail 'install with no "packs" key in the block: not all packs'
+  printf '%s\n' "$O" | grep -qF 'did not parse' && fail 'install with no "packs" key: reported as a block that did not parse' || ok 'install with no "packs" key: not reported as a block that did not parse'
   rm -rf "$PK"
   PK=$(mktemp -d); git -C "$PK" init -q; seed_packs "$PK" '"react"'; O=$(bash "$ROOT/install.sh" "$PK" 2>&1); RC=$?
   { [ "$RC" = 2 ] && printf '%s' "$O" | grep -qxF 'install: "packs" in .claude/project.md must be a list of pack names' && [ "$(find "$PK/.claude" -type f | wc -l)" = 1 ]; } && ok 'install refuses a "packs" that is not a list' || fail "install did not refuse a non-list packs (rc=$RC): $O"
@@ -2327,7 +2358,19 @@ if [ "$H" = "$ROOT/core" ] && [ -f "$ROOT/install.sh" ]; then
       seed_packs "$d" "${COMBOS[$i]}"
       ( cd "$d" && bash "$ROOT/install.sh" "$d" > "$d.install" 2>&1 && CLAUDE_PROJECT_DIR="$d" HARNESS_CHECK_COMBOS= bash "$d/.claude/scripts/harness-check.sh" > "$d.out" 2>&1; echo $? > "$d.rc" ) &
     done
+    # a TS-only repo (src/a.ts, no .tsx/.jsx) with no "packs" key, so every pack (Decision 7): the react rules match
+    # no file, which must leave the default install green and name the pack and the remedy (2026-12-02 review)
+    d="$CB/ts-only"; mkdir -p "$d/src"; git -C "$d" init -q; printf 'export const x = 1\n' > "$d/src/a.ts"
+    seed_packs "$d" null; sed -i 's/"packs": null/"zz": 1/' "$d/.claude/project.md"
+    ( cd "$d" && bash "$ROOT/install.sh" "$d" > "$d.install" 2>&1 && CLAUDE_PROJECT_DIR="$d" HARNESS_CHECK_COMBOS= bash "$d/.claude/scripts/harness-check.sh" > "$d.out" 2>&1; echo $? > "$d.rc" ) &
     wait
+    d="$CB/ts-only"; PK_BAD=""
+    for f in conventions verification; do
+      grep -qxF "  SKIP  rules/packs/react/$f.md: paths: match no file (pack react may not apply here: narrow \"packs\" in .claude/project.md)" "$d.out" || PK_BAD="$PK_BAD no-skip:react/$f.md"
+    done
+    { [ "$(cat "$d.rc" 2>/dev/null)" = 0 ] && grep -qxF 'packs browser nextjs node-ts react' "$d/.claude/.harness-manifest" && [ -z "$PK_BAD" ]; } \
+      && ok "Acceptance 3: a TS-only repo with no \"packs\" key installs every pack, its harness-check passes, the react rules' no-match names the pack" \
+      || fail "Acceptance 3: TS-only repo, every pack: rc=$(cat "$d.rc" 2>/dev/null)$PK_BAD $(grep '^  FAIL' "$d.out" 2>/dev/null | head -5)"
     for i in "${!COMBOS[@]}"; do
       sel=${COMBOS[$i]}; d="$CB/$i"; PK_BAD=""
       for p in browser node-ts react nextjs; do

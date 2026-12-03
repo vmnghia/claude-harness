@@ -73,7 +73,7 @@ goal · url · env · build_mode · variant · device · steps · reproduced_whe
 4. **Fresh load.** Load the brief's `url` fresh, with nothing served from a cache the user would
    not have. Confirm the brief's `variant` actually served (from the app's own data, not the
    setting you made: a server-side setting can override it), and that the app is ready when the
-   bug can depend on it (`verification.md`). A wrong variant → `AWAITING_HUMAN`,
+   bug can depend on it (the surface's verification rule). A wrong variant → `AWAITING_HUMAN`,
    `action: "force variant <x> (<how the brief says>)"`.
 5. **Positive control first.** Check the brief's `positive_control`. If it doesn't show, the
    probe is broken: `AWAITING_HUMAN` (if the owner can fix the precondition) or `BLOCKED`, with

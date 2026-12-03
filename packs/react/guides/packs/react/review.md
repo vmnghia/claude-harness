@@ -13,8 +13,6 @@ can't apply to the diff.
   listener, subscription and observer.
 - **State discipline**: no direct mutation of state; no network calls during render (only in
   effects, handlers or server-side data functions).
-- **Global CSS collisions**: when the project loads global CSS (a CSS framework, resets), a new
-  global class name must be prefixed/BEM; flag bare generic names (`.icon`, `.label`, `.card`).
 - **Hydration safety** (server-rendered apps): no clock, random, cookie or `typeof window` reads
   in a render body or memo; one owner per cookie, value passed down. A server/client mismatch can
   make React discard the server DOM.

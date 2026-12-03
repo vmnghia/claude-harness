@@ -37,10 +37,10 @@ experiences.
 - **The "app is live" flag** in a local production build's hydration check (the browser pack's
   verification rule, § Measuring a local production build) is
   `typeof window.next !== 'undefined'`.
-- **SSR version precedence:** a version, variant or cohort the server picks while rendering wins
-  over the cookie a scenario sets in the browser. Confirm which one actually served from the
-  page's own data, not from the cookie. A planner capsule lists it among the known gotchas that
-  affect Test Scenarios (`guides/ai-workflow.md`).
+- **SSR version precedence:** a version, variant or cohort setting on the server can override the
+  one a cookie forces. Confirm which one actually served from the page's own data, not from the
+  cookie. A planner capsule lists it among the known gotchas that affect Test Scenarios
+  (`guides/ai-workflow.md`).
 
 ## Review: the SSR items
 

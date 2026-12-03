@@ -65,10 +65,10 @@ a stack lives in a pack, and a project keeps only the packs it names:
 | `react` | React components and hooks | `node-ts` |
 | `nextjs` | Next.js apps | `browser`, `node-ts`, `react` |
 
-The first install puts in every pack. Narrow the list with the `"packs"` key in
-`.claude/project.md` (`null` = every pack, `[]` = core only; e.g. `["node-ts"]` for a headless
-Node service), then run `install.sh --update`. An unknown pack, or a pack without the packs it
-requires, is refused before anything changes. A surface no pack covers (an HTTP API, a queue) gets
+With no `packs` selection (the template's `null`), install puts in every pack. Narrow the list
+with the `"packs"` key in `.claude/project.md` (`null` = every pack, `[]` = core only; e.g.
+`["node-ts"]` for a headless Node service), then run `install.sh --update`. An unknown pack, or a
+pack without the packs it requires, is refused before anything changes. A surface no pack covers (an HTTP API, a queue) gets
 a testing guide the project writes itself: see `.claude/CLAUDE.md` § Packs.
 
 Check the install:
@@ -76,6 +76,10 @@ Check the install:
 ```bash
 bash .claude/scripts/harness-check.sh      # expect: harness-check: ALL GREEN
 ```
+
+A pack rule that matches no file in your repo (e.g. the react rules in a repo without `.tsx` or
+`.jsx` files) prints a `SKIP` line naming the pack, not a failure: if that pack doesn't apply,
+narrow `"packs"` and run `install.sh --update`.
 
 Agent files load when a Claude Code session starts: start a new session after installing.
 

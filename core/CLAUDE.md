@@ -104,7 +104,8 @@ one stack, and a project installs only the packs it selects.
   `rules/project/guides-index.md` and fills it for that row; a row with no surface is an ordinary
   guide, so an index without the column stays valid.
 - **harness-check** runs a pack's checks when the pack is installed, and otherwise prints
-  `SKIP <check> (pack <name> not installed)`.
+  `SKIP <check> (pack <name> not installed)`. An installed pack rule whose `paths:` match no file
+  in the repo prints `SKIP … (pack <name> may not apply here: narrow "packs" …)`, not a failure.
 
 ## Agents and commands
 

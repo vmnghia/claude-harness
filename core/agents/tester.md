@@ -55,8 +55,8 @@ If none exists, emit `BUGS_FOUND` with a single synthetic failure indicating
      pattern: take the descendants of the PID you launched, including any file-watcher parent
      ([`multi-session.md`](../rules/multi-session.md) §2b). A server you found already
      running is not yours: leave it.
-3. **For each scenario**, run its testing guide's steps in the guide's order (per
-   `verification.md`). Whatever the surface, they:
+3. **For each scenario**, run its testing guide's steps in the guide's order (per the
+   surface's verification rule). Whatever the surface, they:
    1. reach the scenario's URL or entry point with its preconditions set;
    2. load it fresh, with nothing served from a cache the user would not have;
    3. put on the device or client the scenario names;

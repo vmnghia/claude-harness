@@ -18,8 +18,10 @@
 #
 # Packs: packs/<name>/ mirrors .claude/ (packs/<name>/<path> installs at .claude/<path>); the
 # project chooses them with the "packs" key of the json harness block in .claude/project.md. Absent
-# or null = every pack, [] = core only. A pack's `requires` file (one pack name per line) is never
-# installed; --update and --doctor follow the selection; one that names an unknown pack or leaves a requirement out is refused.
+# or null = every pack (so does a harness block that does not parse, with a warning), [] = core
+# only. A pack's `requires` file (one pack name per line) is never installed; --update and
+# --doctor follow the selection; one that names an unknown pack or leaves a requirement out is
+# refused.
 #
 # The manifest, .claude/.harness-manifest, records the core version, the resolved packs and one
 # "<sha256>  <path>" line per installed file. Needs: bash, git, node ≥18, sha256sum.
@@ -41,10 +43,18 @@ hash() { sha256sum "$1" | cut -d' ' -f1; }
 # one developer's absolute home path (2026-10-21).
 case "$SRC" in "$HOME"/*) SRC_DISP="~/${SRC#"$HOME"/}";; *) SRC_DISP="$SRC";; esac
 core_files() { (cd "$CORE" && find . -type f ! -name settings.json | sed 's|^\./||' | sort); }
-known_packs() { [ -d "$SRC/packs" ] && (cd "$SRC/packs" && find . -mindepth 1 -maxdepth 1 -type d | sed 's|^\./||' | sort | tr '\n' ' ' | sed 's/ $//') || true; }
+known_packs() { [ -d "$SRC/packs" ] && (cd "$SRC/packs" && find . -mindepth 1 -maxdepth 1 -type d | sed 's|^\./||' | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//') || true; }   # byte order, as selected_packs' JS sort: doctor compares them
+harness_block_unparsed() { # is there a json harness block in .claude/project.md that JSON.parse rejects? (project-config.cjs prints nothing for that and for a missing file, block or key alike)
+  node -e 'const fs=require("fs"); let md; try { md=fs.readFileSync(process.argv[1],"utf8") } catch { process.exit(1) }
+    const m=md.match(/```json harness\s*\n([\s\S]*?)\n```/); if (!m) process.exit(1)
+    try { JSON.parse(m[1]); process.exit(1) } catch { process.exit(0) }' "$TARGET/.claude/project.md" 2>/dev/null
+}
 selected_packs() { # the "packs" key of project.md, resolved, sorted, de-duplicated: absent/null/bad JSON → every pack, [] → none, a non-list → exit 2 (2026-12-02)
   local v; v=$(CLAUDE_PROJECT_DIR="$TARGET" node "$CORE/hooks/lib/project-config.cjs" packs 2>/dev/null || true)
-  if [ -z "$v" ]; then known_packs; return; fi
+  if [ -z "$v" ]; then
+    harness_block_unparsed && echo "  packs: the harness block in .claude/project.md did not parse → every pack" >&2
+    known_packs; return
+  fi
   case "$v" in "["*) ;; *) echo "install: \"packs\" in .claude/project.md must be a list of pack names" >&2; exit 2;; esac
   node -e 'console.log([...new Set(JSON.parse(process.argv[1]).map(String))].sort().join(" "))' "$v" 2>/dev/null || known_packs
 }
@@ -193,7 +203,7 @@ doctor)
   PACKS=$(selected_packs); check_selection "$PACKS"; load_set
   if grep -q '^packs\( \|$\)' "$MAN"; then INST=$(sed -n 's/^packs *//p' "$MAN" | head -1); INST_CMP=$INST
   else INST=all; INST_CMP=$(known_packs); fi   # a pre-packs manifest has no packs line: it installed everything
-  echo "  packs: installed $INST · project.md $PACKS"
+  echo "  packs: installed ${INST:-none} · project.md ${PACKS:-none}"
   [ "$INST_CMP" = "$PACKS" ] || echo "  packs changed: run install.sh --update"
   ISSUES=0
   while read -r h f; do
