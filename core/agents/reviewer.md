@@ -66,6 +66,8 @@ Spec path (+ optionally a plan path and `--base=<ref>`). Fallback: newest
      imported statically at the top level.
    - **Global CSS collisions**: when the project loads global CSS (a CSS framework, resets), a new
      global class name must be prefixed/BEM; flag bare generic names (`.icon`, `.label`, `.card`).
+   - **Third-party scripts**: every script tag carries an explicit loading strategy; trackers load
+     after interactivity unless the project documents an exception.
    - **Security smells**: XSS sinks (raw HTML from unsanitized input), secrets in committed files,
      CORS loosening, unvalidated user input in server routes.
    - **Scope**: creep beyond the plan; regression risk in untouched-but-affected paths.

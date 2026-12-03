@@ -45,7 +45,7 @@ class 1, so every agent sees which ones its role reads.
 - [plugin-skills.md](./rules/plugin-skills.md) — (1) when to use which plugin skill
 - [verification.md](./rules/verification.md) — (3, code files) **type-check ≠ verified: exercise the running app on its surface** before claiming done; fixtures that can break, tests, restart waits, measuring, object shape. Read it before verifying anything, even when no source file is open.
 - Pack rules — under `rules/packs/<name>/`, each listed in its pack's index (class 1). The stack parts of verification.md, code-conventions.md, bug-fixes.md, research-discipline.md, multi-session.md and plugin-skills.md moved there: see [Packs](#packs) for which went where.
-- [code-conventions.md](./rules/code-conventions.md) — (3, code files) generic helpers in generic files
+- [code-conventions.md](./rules/code-conventions.md) — (3, code files) generic helpers in generic files, a doc comment on exported helpers
 
 When adding a convention, prefer extending an existing rule file. Add a new file only when the
 topic doesn't fit, then index it here **with its class**.

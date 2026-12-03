@@ -16,5 +16,3 @@ can't apply to the diff.
 - **Hydration safety** (server-rendered apps): no clock, random, cookie or `typeof window` reads
   in a render body or memo; one owner per cookie, value passed down. A server/client mismatch can
   make React discard the server DOM.
-- **Third-party scripts**: every script tag carries an explicit loading strategy; trackers load
-  after interactivity unless the project documents an exception.
