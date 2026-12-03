@@ -30,7 +30,7 @@ set -euo pipefail
 SRC="$(cd "$(dirname "$0")" && pwd)"
 CORE="$SRC/core"
 MODE=install
-case "${1:-}" in --update) MODE=update; shift;; --doctor) MODE=doctor; shift;; -h|--help) sed -n 2,24p "$0"; exit 0;; esac
+case "${1:-}" in --update) MODE=update; shift;; --doctor) MODE=doctor; shift;; -h|--help) sed -n '2,/^[^#]/p' "$0" | grep '^#'; exit 0;; esac
 [ $# -eq 1 ] || { echo "usage: install.sh [--update | --doctor] <target-repo>" >&2; exit 64; }
 TARGET="$(cd "$1" && pwd)"
 DEST="$TARGET/.claude"

@@ -287,6 +287,8 @@ if [ "$H" = "$ROOT/core" ]; then
   grep -qF 'not auto-loaded' "$ROOT/README.md" && fail "README still says rules are not auto-loaded" || ok "README no longer says rules aren't auto-loaded"
   for tok in 'guides/' 'retire' 'lock-gate.sh' 'load: always'; do grep -qF -- "$tok" "$ROOT/README.md" && ok "README documents '$tok'" || fail "README lacks '$tok'"; done
   sed -n 2,25p "$ROOT/install.sh" | grep -qi 'retire' && ok "install.sh header describes retiring" || fail "install.sh header lacks retiring"
+  # 2026-12-03: --help printed a fixed line range and lost the header's last paragraph when the header grew
+  [ "$(bash "$ROOT/install.sh" --help | tail -1)" = "$(sed -n '2,/^[^#]/p' "$ROOT/install.sh" | grep '^#' | tail -1)" ] && ok "install.sh --help prints the whole header comment" || fail "install.sh --help cuts the header short: ends at '$(bash "$ROOT/install.sh" --help | tail -1)'"
 fi
 WT=$(mktemp -d); WRAP=$(awk '/^## Running a step/{f=1} f&&/^```bash$/{g=1;next} g&&/^```$/{exit} g' "$H/agents/runner.md")
 CMDX='read -r x; echo "got:[$x]" # a trailing comment'
@@ -2078,8 +2080,10 @@ PK_BAD=$(core_files | grep -E '^rules/' | while IFS= read -r f; do [ -f "$H/$f" 
 [ -z "$PK_BAD" ] && ok "core rules say React and Next.js nowhere" || fail "core rules still say React or Next.js:$PK_BAD"
 # R11 (2026-12-02): heavy imports apply to any web bundle, so the item is the core reviewer's generic checklist
 sed -n '/^4\. \*\*Checklist/,/^5\. /p' "$H/agents/reviewer.md" | grep -qF '**Heavy imports**: rarely used modals and SDKs are code-split' && ok "reviewer.md generic checklist: Heavy imports" || fail "reviewer.md generic checklist lacks Heavy imports"
+grep -qF '## Exported helpers get a doc comment' "$H/rules/code-conventions.md" && ok "code-conventions.md: neutral doc-comment rule (owner, 2026-12-03)" || fail "code-conventions.md lacks the neutral doc-comment rule"
 # R12 (2026-12-02): global CSS collisions apply to any project that loads global CSS, so the item is core reviewer's too
 sed -n '/^4\. \*\*Checklist/,/^5\. /p' "$H/agents/reviewer.md" | grep -qF '**Global CSS collisions**: when the project loads global CSS' && ok "reviewer.md generic checklist: Global CSS collisions" || fail "reviewer.md generic checklist lacks Global CSS collisions"
+sed -n '/^4\. \*\*Checklist/,/^5\. /p' "$H/agents/reviewer.md" | grep -qF '**Third-party scripts**: every script tag carries an explicit loading strategy' && ok "reviewer.md generic checklist: Third-party scripts (owner, 2026-12-03)" || fail "reviewer.md generic checklist lacks Third-party scripts"
 # Neutral wording (2026-12-02): two verification rules can apply now, so "per verification.md" names which; § 3's
 # Lighthouse is an example or the gate's default, not the only measurement there is.
 bare_per_verification() { # bare_per_verification <file>...: the basename of each that says "per verification.md", a line wrap included
@@ -2108,10 +2112,10 @@ if pack_on react; then
   for tok in '__REACT_DEVTOOLS_GLOBAL_HOOK__' 'el.__ssr = 1' '#418' 'React 19.2' 'positive control' 'duplicate keys' 'duplicate-key error' 'useAgents()'; do
     grep -qF -- "$tok" "$RV" 2>/dev/null && ok "react verification rule: $tok" || fail "react verification rule lacks: $tok"
   done
-  for tok in 'Re-render traps' 'dependency arrays' 'State discipline' 'Hydration safety' 'Third-party scripts'; do
+  for tok in 'Re-render traps' 'dependency arrays' 'State discipline' 'Hydration safety'; do
     grep -qF -- "$tok" "$RR" 2>/dev/null && ok "react review guide: $tok" || fail "react review guide lacks: $tok"
   done
-  for tok in 'Heavy imports' 'Global CSS collisions'; do
+  for tok in 'Heavy imports' 'Global CSS collisions' 'Third-party scripts'; do
     grep -qF "$tok" "$RR" && fail "react review guide still has $tok (it is core reviewer's: not React-specific)" || ok "react review guide leaves $tok to the core reviewer"
   done
   grep -qE '^\| *\[review\.md\]\([^)]*\) *\|[^|]*reviewer[^|]*\|[^|]*\|[^|]+\|$' "$RI" && ok "react pack index: review.md row, read by reviewer" || fail "react pack index has no review.md row read by reviewer"
@@ -2375,6 +2379,11 @@ if [ "$H" = "$ROOT/core" ] && [ -f "$ROOT/install.sh" ]; then
       sel=${COMBOS[$i]}; d="$CB/$i"; PK_BAD=""
       for p in browser node-ts react nextjs; do
         if printf '%s' "$sel" | grep -qF "\"$p\""; then grep -qF "(pack $p not installed)" "$d.out" && PK_BAD="$PK_BAD skips-installed:$p"
+          # src/app.tsx matches every pack glob: a selected pack's path-scoped rule that matches nothing is a broken
+          # glob, not a pack that doesn't apply (2026-12-03, final review)
+          for r in $(grep -l '^paths:' "$d/.claude/rules/packs/$p/"*.md 2>/dev/null); do
+            grep -qF "  PASS  ${r#$d/.claude/}: paths: match" "$d.out" || PK_BAD="$PK_BAD no-match:${r#$d/.claude/}"
+          done
         else grep -qE "^  SKIP  .+ \(pack $p not installed\)\$" "$d.out" || PK_BAD="$PK_BAD no-skip:$p"; fi
       done
       { [ "$(cat "$d.rc" 2>/dev/null)" = 0 ] && [ -z "$PK_BAD" ]; } && ok "Acceptance 3: packs $sel installs, its harness-check passes, a SKIP line per absent pack" \
