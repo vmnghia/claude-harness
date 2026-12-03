@@ -1,6 +1,6 @@
 # Stack packs: a stack-neutral core plus combinable packs
 
-Status: approved by the owner 2026-12-02 (builder check done); not yet implemented. Paths are relative to `core/` unless they
+Status: approved by the owner 2026-12-02 (builder check done); implemented on `feat/stack-packs` and merged to `main` 2026-12-03 (`b11fc74`); roll-out (plan Tasks 9–10) pending the owner's go. Paths are relative to `core/` unless they
 start with `docs/`, `packs/`, `project-template/` or `install.sh`.
 
 ## Intent
