@@ -9,7 +9,8 @@
 //   harness <path>   a harness-owned bare .js (in .harness-manifest; every file when there is none, as in core/)
 //   esm <path>       a project-owned .js whose nearest package.json says "type": "module"
 // A project-owned .js under a CommonJS host is the project's business and is not reported.
-// Skips runs/, investigations/, .harness-retired/, node_modules/, .git/ (output and retired copies).
+// Skips runs/, investigations/, .harness-retired/, node_modules/, .git/ (output and retired copies), and
+// worktrees/ at the top of the dir: Claude Code's worktrees are whole checkouts of the repo (2026-12-03).
 const fs = require("fs"), path = require("path");
 const dir = path.resolve(process.argv[2] || ".claude");
 const SKIP = new Set(["runs", "investigations", ".harness-retired", "node_modules", ".git"]);
@@ -17,7 +18,7 @@ const SKIP = new Set(["runs", "investigations", ".harness-retired", "node_module
 let owned = null;   // null = no manifest: everything is harness-owned
 try {
   owned = new Set(fs.readFileSync(path.join(dir, ".harness-manifest"), "utf8").split("\n")
-    .filter((l) => l && !/^(#|version |source )/.test(l)).map((l) => l.replace(/^\S+\s+/, "")));
+    .filter((l) => l && !/^(#|version |source |packs( |$))/.test(l)).map((l) => l.replace(/^\S+\s+/, "")));
 } catch (e) { /* no manifest */ }
 
 const typeCache = new Map();
@@ -37,7 +38,7 @@ if (typeOf(dir) === "module") out.push("type module");
   let ents; try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch (e) { return; }
   for (const e of ents) {
     const p = path.join(d, e.name);
-    if (e.isDirectory()) { if (!SKIP.has(e.name)) walk(p); continue; }
+    if (e.isDirectory()) { if (!SKIP.has(e.name) && !(d === dir && e.name === "worktrees")) walk(p); continue; }
     if (!e.isFile() || !e.name.endsWith(".js")) continue;
     const rel = path.relative(dir, p).split(path.sep).join("/");
     if (!owned || owned.has(rel)) out.push("harness " + rel);

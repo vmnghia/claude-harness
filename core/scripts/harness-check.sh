@@ -379,6 +379,12 @@ if [ "$H" = "$ROOT/core" ] && [ -f "$ROOT/install.sh" ]; then
   rm -rf "$IT11"
   IT10=$(mktemp -d); git -C "$IT10" init -q; bash "$ROOT/install.sh" "$IT10" >/dev/null 2>&1; bash "$ROOT/install.sh" --update "$IT10" >/dev/null 2>&1
   [ "$(grep -cxF '.claude/runs/' "$IT10/.gitignore")" = 1 ] && ok "install + --update: .claude/runs/ appended exactly once" || fail "install + --update: .claude/runs/ appended $(grep -cxF '.claude/runs/' "$IT10/.gitignore") times"
+  # 2026-12-03: every --update rewrote settings.json with 2-space indentation even when it added nothing,
+  # so a project that formats it with tabs got a 100-line whitespace diff on each update
+  node -e 'const fs=require("fs"),p=process.argv[1];fs.writeFileSync(p,JSON.stringify(JSON.parse(fs.readFileSync(p,"utf8")),null,"\t")+"\n")' "$IT10/.claude/settings.json"
+  SB=$(sha256sum < "$IT10/.claude/settings.json"); UO=$(bash "$ROOT/install.sh" --update "$IT10" 2>&1)
+  { [ "$(sha256sum < "$IT10/.claude/settings.json")" = "$SB" ] && printf '%s' "$UO" | grep -q 'settings.json: 0 hook registration(s) added'; } \
+    && ok "install --update: settings.json untouched when no hook registration is added" || fail "install --update rewrote settings.json with nothing to add"
   rm -rf "$IT10"
   IT7=$(mktemp -d); git -C "$IT7" init -q; mkdir -p "$IT7/.claude/hooks/project"; : > "$IT7/.claude/hooks/project/p.js"
   bash "$ROOT/install.sh" "$IT7" 2>&1 | grep -q 'notice:' && fail "install in a CommonJS host printed the ESM notice" || ok "install in a CommonJS host: no ESM notice"
@@ -680,11 +686,17 @@ else
 fi
 # Relative links in harness markdown must resolve (project.md may be absent in the harness repo).
 dead_links() { # dead_links <dir>: "<file> -> <link>" per relative markdown link under <dir> that does not resolve
-  (cd "$1" && find . -name '*.md' -not -path './investigations/*' -not -path './specs/*' -not -path './runs/*' -not -path './.harness-retired/*' | while read -r f; do
+  (cd "$1" && find . -name '*.md' -not -path './investigations/*' -not -path './specs/*' -not -path './runs/*' -not -path './.harness-retired/*' -not -path './worktrees/*' | while read -r f; do
     d=$(dirname "$f"); grep -o -E '\]\((\.{1,2}/[^)#]+)' "$f" | sed 's/](//' | while read -r l; do
       case "$l" in */project.md) continue;; esac; [ -e "$d/$l" ] || echo "$f -> $l"; done; done)
 }
 DEAD=$(dead_links "$H")
+# 2026-12-03: a Claude Code worktree under .claude/worktrees/ is a whole checkout of the repo; its own
+# .claude/ was linted as if it were this harness's, and its repo-relative links failed (7 FAILs in a project)
+WT=$(mktemp -d); mkdir -p "$WT/worktrees/x/.claude/rules" "$WT/rules"
+printf '[gone](../../src/nope.ts)\n' > "$WT/worktrees/x/.claude/rules/a.md"; printf '[gone](../nope.md)\n' > "$WT/rules/b.md"
+[ "$(dead_links "$WT")" = './rules/b.md -> ../nope.md' ] && ok "dead_links skips .claude/worktrees/ and still reports the harness's own dead link" || fail "dead_links: worktrees not skipped or own link missed: '$(dead_links "$WT" | paste -sd';')'"
+rm -rf "$WT"
 [ -z "$DEAD" ] && ok "no dead relative links in harness markdown" || { fail "dead relative links:"; echo "$DEAD" | sed 's/^/         /'; }
 echo "== 5. Contract linter (agent files ↔ ai-workflow.md) =="
 WF="$H/guides/ai-workflow.md"
@@ -1788,6 +1800,15 @@ EJ="$H/hooks/lib/esm-js.cjs"
 tr '\n' ' ' < "$H/CLAUDE.md" | grep -qF 'hooks and scripts you add under `.claude/` must be `.cjs` or `.mjs` too' \
   && ok "CLAUDE.md tells sessions that project .claude/ scripts are .cjs/.mjs in an ESM host" || fail "CLAUDE.md does not tell sessions the .cjs/.mjs rule for project .claude/ scripts"
 check "hooks/lib/esm-js.cjs exists" test -f "$EJ"
+# 2026-12-03: a worktree under .claude/worktrees/ carries the repo's own .js; they are not .claude's
+EW=$(mktemp -d); mkdir -p "$EW/.claude/worktrees/x/apps" "$EW/.claude/hooks/project"
+printf '{"type":"module"}\n' > "$EW/package.json"; printf '{"type":"module"}\n' > "$EW/.claude/worktrees/x/package.json"
+: > "$EW/.claude/worktrees/x/apps/eslint.config.js"; : > "$EW/.claude/hooks/project/p.js"
+printf '# m\nversion x\nsource y\npacks browser node-ts\nabc  hooks/z.cjs\n' > "$EW/.claude/.harness-manifest"
+EWO=$(node "$EJ" "$EW/.claude")
+{ ! printf '%s\n' "$EWO" | grep -q 'worktrees/'; } && printf '%s\n' "$EWO" | grep -qx 'esm hooks/project/p.js' \
+  && ok "esm-js skips .claude/worktrees/ and still reports a project .js in an ESM host" || fail "esm-js: '$(printf '%s' "$EWO" | paste -sd';')'"
+rm -rf "$EW"
 ejf() { # ejf <label> <expected output, sorted, one "kind path" per line> <root package.json type or -> <setup…>
   local label="$1" want="$2" ty="$3" d got; shift 3; d=$(mktemp -d); mkdir -p "$d/.claude"
   [ "$ty" = - ] || printf '{"type":"%s"}\n' "$ty" > "$d/package.json"

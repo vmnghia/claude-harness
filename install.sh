@@ -100,7 +100,9 @@ merge_settings() { # merge core hook registrations into DEST/settings.json, skip
         for (const h of g.hooks) if (!t.hooks.some(x=>x.command===h.command)) { t.hooks.push(h); added++; }
       }
     }
-    fs.writeFileSync(dest, JSON.stringify(d,null,2)+"\n");
+    // only when something changed: re-serialising an unchanged file reformats it (tabs became two spaces
+    // on every --update, a whitespace-only diff, 2026-12-03)
+    if (added || !fs.existsSync(dest)) fs.writeFileSync(dest, JSON.stringify(d,null,2)+"\n");
     console.log("  settings.json: "+added+" hook registration(s) added");' "$CORE/settings.json" "$DEST/settings.json"
 }
 
