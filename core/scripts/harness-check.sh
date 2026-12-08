@@ -2416,6 +2416,124 @@ if [ "$H" = "$ROOT/core" ] && [ -f "$ROOT/install.sh" ]; then
   fi
 fi
 
+echo "== 5m. Role context (2026-12-08) =="
+# hooks/role-context.sh, registered as SubagentStart chunks 1-4, injects a role's files from
+# hooks/role-context.json: whole files, first-fit into chunks of at most 9,000 UTF-8 bytes (header
+# included); a file that fits no chunk is named for reading at the end of chunk 1, never cut.
+RCS="$H/hooks/role-context.sh"; RCJ="$H/hooks/lib/role-context.cjs"; RCM="$H/hooks/role-context.json"
+RC_HEAD='These harness files are already in your context (injected at dispatch). Do not Read them again.'
+check "role-context.sh exists+executable" test -x "$RCS"
+check "role-context.sh bash syntax" bash -n "$RCS"
+check "hooks/lib/role-context.cjs exists" test -f "$RCJ"
+check "role-context.json parses as an object" node -e 'const m=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(m&&typeof m==="object"&&!Array.isArray(m)?0:1)' "$RCM"
+node -e 'const s=require(process.argv[1]),want=[1,2,3,4].map(n=>"\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/role-context.sh "+n);
+  const gs=(s.hooks&&s.hooks.SubagentStart)||[],got=[];
+  for (const g of gs) for (const h of g.hooks||[]) if (/role-context\.sh/.test(h.command||"")) got.push([g.matcher||"",h.type,h.command,gs.indexOf(g)]);
+  const ok=got.length===4&&got.every((x,i)=>x[0]===""&&x[1]==="command"&&x[2]===want[i]&&x[3]===got[0][3]);process.exit(ok?0:1)' "$H/settings.json" \
+  && ok "settings.json registers the four role-context.sh chunks under SubagentStart (one group, no matcher)" || fail "settings.json SubagentStart does not register exactly role-context.sh 1..4 in one group"
+RCX=$(mktemp -d); mkdir -p "$RCX/.claude/hooks" "$RCX/.claude/rules/rc" "$RCX/.claude/rules/project" "$RCX/.claude/agents"
+rcmap() { printf '%s' "$1" > "$RCX/.claude/hooks/role-context.json"; }   # rcmap <json>: the fixture map
+RCOUT=""; RCRC=0
+rcrun() { RCOUT=$(printf '%s' "$2" | CLAUDE_PROJECT_DIR="$RCX" bash "$RCS" "$1" 2>/dev/null); RCRC=$?; }   # rcrun <chunk> <stdin>
+rcin() { printf '{"session_id":"s","agent_id":"a1","agent_type":"%s","hook_event_name":"SubagentStart"}' "$1"; }
+rctext() { printf '%s' "$RCOUT" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s).hookSpecificOutput;
+  if(j.hookEventName!=="SubagentStart")throw 0;process.stdout.write(j.additionalContext)}catch{process.stdout.write("INVALID")}})'; }
+rcplan() { CLAUDE_PROJECT_DIR="$RCX" node "$RCJ" --plan "$1" 2>/dev/null; }
+rcfile() { # rcfile <rel under .claude/> <bytes> <heading>: "# <heading>" then x-lines, exactly <bytes> bytes
+  node -e 'const [p,n,h]=process.argv.slice(1);let s="# "+h+"\n";while(s.length<Number(n))s+="x".repeat(79)+"\n";s=s.slice(0,Number(n)-1)+"\n";require("fs").writeFileSync(p,s)' "$RCX/.claude/$1" "$2" "$3"; }
+rcall() { # rcall <agent>: runs chunks 1-4; RCT1..RCT4 their texts ("" when silent); RCBAD lists chunks that are invalid or over 9,000 bytes
+  local n t; RCBAD=""
+  for n in 1 2 3 4; do rcrun "$n" "$(rcin "$1")"; t=""; [ -n "$RCOUT" ] && t=$(rctext)
+    printf -v "RCT$n" '%s' "$t"
+    { [ "$RCRC" = 0 ] && [ "$t" != INVALID ] && [ "$(printf '%s' "$t" | wc -c)" -le 9000 ]; } || RCBAD="$RCBAD $n"
+  done; }
+rcone() { printf '%s\n%s\n%s\n%s\n' "$RCT1" "$RCT2" "$RCT3" "$RCT4" | grep -cxF -- "$1"; }   # rcone <line>: how many times it occurs across the four chunks
+# two small files: one chunk, frontmatter stripped
+printf -- '---\nload: always\n---\n# Alpha rule\nalpha body\n' > "$RCX/.claude/rules/rc/a.md"; printf '# Beta rule\nbeta body\n' > "$RCX/.claude/rules/rc/b.md"
+rcmap '{"two":["rules/rc/a.md","rules/rc/b.md"]}'; rcall two
+{ [ -z "$RCBAD" ] && [ -n "$RCT1" ] && [ "$(printf '%s\n' "$RCT1" | head -1)" = "$RC_HEAD" ]; } && ok "two small files: chunk 1 is valid SubagentStart JSON and starts with the header" || fail "two small files: chunk 1 invalid or no header: $(printf '%s' "$RCOUT" | head -c 200)"
+{ printf '%s\n' "$RCT1" | grep -qxF '=== .claude/rules/rc/a.md ===' && printf '%s\n' "$RCT1" | grep -qxF '=== .claude/rules/rc/b.md ===' && [ "$(rcone '# Alpha rule')" = 1 ] && [ "$(rcone '# Beta rule')" = 1 ]; } \
+  && ok "two small files: both separators, each first heading once" || fail "two small files: separators or headings wrong: $RCT1"
+{ [ -n "$RCT1" ] && ! printf '%s\n' "$RCT1" | grep -qxF 'load: always'; } && ok "two small files: frontmatter stripped" || fail "two small files: no chunk 1, or frontmatter line 'load: always' was injected"
+{ [ -n "$RCT1" ] && [ -z "$RCBAD" ] && [ -z "$RCT2$RCT3$RCT4" ]; } && ok "two small files: chunks 2-4 print nothing, exit 0" || fail "two small files: chunks 2-4 printed something"
+# three files of 6,000 bytes: chunks 1, 2, 3
+for i in 1 2 3; do rcfile "rules/rc/s$i.md" 6000 "Six $i"; done
+rcmap '{"six":["rules/rc/s1.md","rules/rc/s2.md","rules/rc/s3.md"]}'; rcall six
+[ "$(rcplan six | cut -f1,3 | paste -sd' ')" = "$(printf '1\t.claude/rules/rc/s1.md 2\t.claude/rules/rc/s2.md 3\t.claude/rules/rc/s3.md')" ] && ok "three 6,000-byte files land in chunks 1, 2, 3 (--plan)" || fail "three 6,000-byte files: --plan says $(rcplan six | paste -sd' ')"
+{ [ -z "$RCBAD" ] && [ "$(rcone '# Six 1')$(rcone '# Six 2')$(rcone '# Six 3')" = 111 ] && [ -z "$RCT4" ]; } && ok "three 6,000-byte files: every chunk valid and ≤ 9,000 bytes, each heading once" || fail "three 6,000-byte files: bad chunks [$RCBAD] or headings $(rcone '# Six 1')$(rcone '# Six 2')$(rcone '# Six 3')"
+# a glob expands sorted
+rcmap '{"glob":["rules/rc/s*.md"]}'
+[ "$(rcplan glob | cut -f3 | paste -sd' ')" = '.claude/rules/rc/s1.md .claude/rules/rc/s2.md .claude/rules/rc/s3.md' ] && ok "a * entry expands sorted" || fail "a * entry: $(rcplan glob | paste -sd' ')"
+# five files of 8,000 bytes: four chunks, the fifth named for reading
+for i in 1 2 3 4 5; do rcfile "rules/rc/e$i.md" 8000 "Eight $i"; done
+rcmap '{"five":["rules/rc/e1.md","rules/rc/e2.md","rules/rc/e3.md","rules/rc/e4.md","rules/rc/e5.md"]}'; rcall five
+[ "$(rcplan five | cut -f1 | paste -sd' ')" = '1 2 3 4 read' ] && ok "five 8,000-byte files: four chunks filled, the fifth is read (--plan)" || fail "five 8,000-byte files: --plan says $(rcplan five | cut -f1 | paste -sd' ')"
+{ [ -z "$RCBAD" ] && [ "$(printf '%s' "$RCT1" | tail -1)" = 'Read .claude/rules/rc/e5.md before you start.' ] && [ "$(rcone '# Eight 5')" = 0 ]; } \
+  && ok "five 8,000-byte files: chunks ≤ 9,000 bytes, chunk 1 ends with 'Read .claude/rules/rc/e5.md before you start.'" || fail "five 8,000-byte files: bad chunks [$RCBAD] or chunk 1 ends '$(printf '%s' "$RCT1" | tail -1)'"
+# oversized files: named for reading, never cut (a non-ASCII file counts bytes, Review Focus 2)
+rcfile rules/rc/big.md 9500 "Big rule"
+node -e 'require("fs").writeFileSync(process.argv[1],"# Viet rule\n"+"ế".repeat(5000)+"\n")' "$RCX/.claude/rules/rc/viet.md"
+rcmap '{"big":["rules/rc/big.md","rules/rc/viet.md","rules/rc/b.md"]}'; rcall big
+[ "$(rcplan big | cut -f1,3 | paste -sd' ')" = "$(printf 'read\t.claude/rules/rc/big.md read\t.claude/rules/rc/viet.md 1\t.claude/rules/rc/b.md')" ] && ok "a 9,500-byte file and 5,000 'ế' (bytes, not characters) are read; a small file still injects" || fail "oversized: --plan says $(rcplan big | paste -sd' ')"
+{ [ -z "$RCBAD" ] && [ "$(rcone '# Big rule')$(rcone '# Viet rule')" = 00 ] && ! printf '%s' "$RCT1$RCT2$RCT3$RCT4" | grep -q 'xxxxxxxxxx\|ếếếế' \
+  && printf '%s\n' "$RCT1" | grep -qxF 'Read .claude/rules/rc/big.md before you start.' && printf '%s\n' "$RCT1" | grep -qxF 'Read .claude/rules/rc/viet.md before you start.'; } \
+  && ok "oversized files: no part injected, each has its Read line" || fail "oversized files: cut or missing Read line: $(printf '%s' "$RCT1" | tail -3)"
+# project-always and root-claude-md; a missing file is skipped
+printf -- '---\nload: always\n---\n# Index\n' > "$RCX/.claude/rules/project/guides-index.md"
+printf -- '---\nload: always\n---\n# AA\n' > "$RCX/.claude/rules/project/aa.md"; printf -- '---\r\nload: always\r\n---\r\n# ZZ\r\n' > "$RCX/.claude/rules/project/zz.md"
+printf -- '---\npaths: ["**/*.ts"]\n---\n# Pathy\n' > "$RCX/.claude/rules/project/pathy.md"; printf '# Plain\nload: always\n' > "$RCX/.claude/rules/project/plain.md"
+printf '# Root file\n' > "$RCX/CLAUDE.md"; printf '# Harness file\n' > "$RCX/.claude/CLAUDE.md"
+rcmap '{"pa":["project-always"],"rt":["root-claude-md"],"ms":["rules/rc/nope.md","rules/rc/b.md"]}'
+[ "$(rcplan pa | cut -f3 | paste -sd' ')" = '.claude/rules/project/guides-index.md .claude/rules/project/aa.md .claude/rules/project/zz.md' ] && ok "project-always: only load: always files (CRLF too), guides-index.md first, the rest sorted" || fail "project-always: --plan says $(rcplan pa | cut -f3 | paste -sd' ')"
+rcall rt
+{ [ "$(rcplan rt | cut -f1,3)" = "$(printf '1\tCLAUDE.md')" ] && printf '%s\n' "$RCT1" | grep -qxF '=== CLAUDE.md ===' && [ "$(rcone '# Root file')" = 1 ] && [ "$(rcone '# Harness file')" = 0 ]; } \
+  && ok "root-claude-md injects the repo's CLAUDE.md, not .claude/CLAUDE.md" || fail "root-claude-md: $(rcplan rt | paste -sd' ') / $RCT1"
+rcall ms
+{ [ "$(rcplan ms | cut -f1,3 | paste -sd' ')" = "$(printf 'missing\t.claude/rules/rc/nope.md 1\t.claude/rules/rc/b.md')" ] && [ -z "$RCBAD" ] && ! printf '%s' "$RCT1" | grep -qF 'nope.md' && [ "$(rcone '# Beta rule')" = 1 ]; } \
+  && ok "a missing file is 'missing' in --plan and silently skipped" || fail "missing file: $(rcplan ms | paste -sd' ') / $RCT1"
+# unclosed frontmatter and CRLF are injected byte-for-byte (Review Focus 3)
+printf -- '---\nload: always\n# Open rule\nbody\n' > "$RCX/.claude/rules/rc/open.md"
+printf '# Crlf rule\r\nline one\r\n---\r\nline two\r\n' > "$RCX/.claude/rules/rc/crlf.md"
+printf -- '---\r\nload: always\r\n---\r\n# Crlf front\r\nkept\r\n' > "$RCX/.claude/rules/rc/crlffm.md"
+rcmap '{"raw":["rules/rc/open.md","rules/rc/crlf.md","rules/rc/crlffm.md"]}'; rcrun 1 "$(rcin raw)"
+printf '%s' "$RCOUT" | node -e 'const fs=require("fs"),d=process.argv[1];let s="";process.stdin.on("data",x=>s+=x).on("end",()=>{try{const t=JSON.parse(s).hookSpecificOutput.additionalContext,f=n=>fs.readFileSync(d+"/"+n,"utf8");
+  process.exit(t.includes("=== .claude/rules/rc/open.md ===\n"+f("open.md"))&&t.includes("=== .claude/rules/rc/crlf.md ===\n"+f("crlf.md"))&&t.includes("=== .claude/rules/rc/crlffm.md ===\n# Crlf front\r\nkept\r\n")?0:1)}catch{process.exit(1)}})' "$RCX/.claude/rules/rc" \
+  && ok "unclosed frontmatter and a CRLF file inject byte-for-byte; a closed CRLF frontmatter is stripped, CRLF kept" || fail "unclosed/CRLF files not injected byte-for-byte: $(printf '%s' "$RCOUT" | head -c 300)"
+# stdin it does not expect: nothing, exit 0 (Review Focus 1)
+rcmap '{"two":["rules/rc/a.md"]}'
+for rin in '' 'not json' '{}' '{"agent_type":"pr-review-toolkit:code-reviewer"}' '{"agent_type":"Explore"}'; do
+  rcrun 1 "$rin"; { [ -z "$RCOUT" ] && [ "$RCRC" = 0 ]; } && ok "stdin '${rin:-<empty>}': no output, exit 0" || fail "stdin '${rin:-<empty>}': rc=$RCRC out=$RCOUT"
+done
+rcmap '{"two":["rules/rc/a.md"]}'; rcrun 1 '{"agent_type":"general-purpose"}'
+{ [ -z "$RCOUT" ] && [ "$RCRC" = 0 ]; } && ok "an unmapped agent_type gets nothing" || fail "an unmapped agent_type got: $RCOUT"
+# an unreadable map: nothing, exit 0, one log line
+RCLOG="$RCX/.claude/logs/role-context.log"; RCL0=$(cat "$RCLOG" 2>/dev/null | wc -l)
+rcmap '{'; rcrun 1 "$(rcin two)"
+{ [ -z "$RCOUT" ] && [ "$RCRC" = 0 ] && [ "$(cat "$RCLOG" 2>/dev/null | wc -l)" = $((RCL0 + 1)) ]; } && ok "an unreadable map: no output, exit 0, one line in .claude/logs/role-context.log" || fail "an unreadable map: rc=$RCRC out=$RCOUT log lines $RCL0 → $(cat "$RCLOG" 2>/dev/null | wc -l)"
+# a role without Read is told to report the gap; an agent name with no file is assumed to have Read (Review Focus 5)
+printf -- '---\nname: noread\ntools: WebFetch, WebSearch\n---\nbody\n' > "$RCX/.claude/agents/noread.md"
+rcmap '{"noread":["rules/rc/big.md","rules/rc/b.md"],"ghost":["rules/rc/big.md"]}'; rcrun 1 "$(rcin noread)"; RCT1=$(rctext)
+{ printf '%s\n' "$RCT1" | grep -qxF 'Role context missing: .claude/rules/rc/big.md. Put "role_context: missing" in your report.' && ! printf '%s' "$RCT1" | grep -qF 'Read .claude/rules/rc/big.md'; } \
+  && ok "a role without Read gets the 'Role context missing: …' line, not a Read line" || fail "a role without Read: $(printf '%s' "$RCT1" | tail -2)"
+rcrun 1 "$(rcin ghost)"; RCT1=$(rctext)
+printf '%s\n' "$RCT1" | grep -qxF 'Read .claude/rules/rc/big.md before you start.' && ok "a mapped name with no agent file gets the Read line" || fail "a mapped name with no agent file: $RCT1"
+RCO=$(printf '%s' "$(rcin two)" | env PATH=/nonexistent CLAUDE_PROJECT_DIR="$RCX" "$(command -v bash)" "$RCS" 1 2>&1); RCRC=$?
+{ [ -z "$RCO" ] && [ "$RCRC" = 0 ]; } && ok "role-context.sh without node: no output, exit 0" || fail "role-context.sh without node: rc=$RCRC out=$RCO"
+rm -rf "$RCX"
+if [ "$H" = "$ROOT/core" ] && [ -f "$ROOT/install.sh" ]; then
+  # Review Focus 4: an install whose settings.json already has someone's SubagentStart hook
+  RCI=$(mktemp -d); git -C "$RCI" init -q; bash "$ROOT/install.sh" "$RCI" >/dev/null 2>&1
+  grep -qxF '.claude/logs/' "$RCI/.gitignore" 2>/dev/null && ok "install adds .claude/logs/ to .gitignore" || fail "install does not add .claude/logs/ to .gitignore"
+  node -e 'const fs=require("fs"),p=process.argv[1],s=JSON.parse(fs.readFileSync(p,"utf8"));s.hooks.SubagentStart=[{hooks:[{type:"command",command:"./foreign-subagent.sh"}]}];fs.writeFileSync(p,JSON.stringify(s,null,2)+"\n")' "$RCI/.claude/settings.json"
+  bash "$ROOT/install.sh" --update "$RCI" >/dev/null 2>&1
+  node -e 'const s=require(process.argv[1]),c=[];for(const g of s.hooks.SubagentStart||[])for(const h of g.hooks)c.push(h.command);
+    const rc=c.filter(x=>/role-context\.sh [1-4]$/.test(x));process.exit(c.includes("./foreign-subagent.sh")&&rc.length===4&&new Set(rc).size===4?0:1)' "$RCI/.claude/settings.json" \
+    && ok "install --update keeps a foreign SubagentStart hook and adds the four chunks once" || fail "install --update: foreign SubagentStart hook lost or chunks not added once: $(node -e 'console.log(JSON.stringify(require(process.argv[1]).hooks.SubagentStart))' "$RCI/.claude/settings.json" 2>&1)"
+  RCSB=$(sha256sum < "$RCI/.claude/settings.json"); bash "$ROOT/install.sh" --update "$RCI" >/dev/null 2>&1
+  { [ "$(sha256sum < "$RCI/.claude/settings.json")" = "$RCSB" ] && grep -qF 'role-context.sh 4' "$RCI/.claude/settings.json"; } && ok "a second install --update changes nothing in settings.json" || fail "a second install --update changed settings.json"
+  rm -rf "$RCI"
+fi
+
 echo "== 6. Spec/plan pair naming =="
 PAIR_OK=true
 for plan in "$H"/specs/*-plan.md; do

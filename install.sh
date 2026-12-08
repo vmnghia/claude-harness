@@ -110,17 +110,19 @@ write_manifest() { # write_manifest <file listing "<hash>  <path>" lines>
   { echo "# claude-code-harness manifest — do not edit"; echo "version $VERSION"; echo "source $SRC_DISP"; echo "packs${PACKS:+ $PACKS}"; cat "$1"; } > "$MAN"
 }
 
-ensure_ignore() { # ensure_ignore <repo>: .claude/runs/ holds run logs and review case files; never commit them
-  local gi="$1/.gitignore"
-  grep -qxF '.claude/runs/' "$gi" 2>/dev/null && return 0
-  # Already ignored by a committed .gitignore (e.g. `.claude/`)? Then nothing to add. Only a repo
-  # .gitignore counts: a global excludes file or .git/info/exclude does not reach teammates (2026-11-06).
-  local src; src=$(git -C "$1" check-ignore -v .claude/runs/ 2>/dev/null | cut -d: -f1 || true)
-  if [ -n "$src" ] && [ "${src#/}" = "$src" ] && [ "$src" != .git/info/exclude ]; then
-    echo "  .gitignore: .claude/runs/ already ignored ($src), nothing added"; return 0
-  fi
-  if [ -s "$gi" ] && [ "$(tail -c1 "$gi" | od -An -c | tr -d ' ')" != '\n' ]; then echo >> "$gi"; fi
-  echo '.claude/runs/' >> "$gi"; echo "  .gitignore: added .claude/runs/"
+ensure_ignore() { # ensure_ignore <repo>: .claude/runs/ holds run logs and review case files, .claude/logs/ hook logs; never commit them
+  local gi="$1/.gitignore" d src
+  for d in .claude/runs/ .claude/logs/; do
+    grep -qxF "$d" "$gi" 2>/dev/null && continue
+    # Already ignored by a committed .gitignore (e.g. `.claude/`)? Then nothing to add. Only a repo
+    # .gitignore counts: a global excludes file or .git/info/exclude does not reach teammates (2026-11-06).
+    src=$(git -C "$1" check-ignore -v "$d" 2>/dev/null | cut -d: -f1 || true)
+    if [ -n "$src" ] && [ "${src#/}" = "$src" ] && [ "$src" != .git/info/exclude ]; then
+      echo "  .gitignore: $d already ignored ($src), nothing added"; continue
+    fi
+    if [ -s "$gi" ] && [ "$(tail -c1 "$gi" | od -An -c | tr -d ' ')" != '\n' ]; then echo >> "$gi"; fi
+    echo "$d" >> "$gi"; echo "  .gitignore: added $d"
+  done
 }
 
 esm_notice() { # esm_notice: in a "type": "module" host, .js under .claude/ loads as ESM (hooks/lib/esm-js.cjs)
