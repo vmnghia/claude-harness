@@ -2520,6 +2520,17 @@ rcrun 1 "$(rcin ghost)"; RCT1=$(rctext)
 printf '%s\n' "$RCT1" | grep -qxF 'Read .claude/rules/rc/big.md before you start.' && ok "a mapped name with no agent file gets the Read line" || fail "a mapped name with no agent file: $RCT1"
 RCO=$(printf '%s' "$(rcin two)" | env PATH=/nonexistent CLAUDE_PROJECT_DIR="$RCX" "$(command -v bash)" "$RCS" 1 2>&1); RCRC=$?
 { [ -z "$RCO" ] && [ "$RCRC" = 0 ]; } && ok "role-context.sh without node: no output, exit 0" || fail "role-context.sh without node: rc=$RCRC out=$RCO"
+# --room <path>: the largest body that file can have and still fit an empty chunk; install.sh warns above it
+rm -f "$RCX/CLAUDE.md"; RCROOM=$(CLAUDE_PROJECT_DIR="$RCX" node "$RCJ" --room CLAUDE.md 2>/dev/null </dev/null)
+case "$RCROOM" in [0-9]*) ;; *) RCROOM=0 ;; esac
+rcmap '{"rt":["root-claude-md"]}'
+rcfile ../CLAUDE.md "$RCROOM" Root
+RCP1=$(rcplan rt | cut -f1)
+rcfile ../CLAUDE.md "$((RCROOM + 1))" Root
+RCP2=$(rcplan rt | cut -f1)
+{ [ "$RCROOM" -gt 8000 ] && [ "$RCP1" = 1 ] && [ "$RCP2" = read ]; } && ok "--room CLAUDE.md ($RCROOM): a root CLAUDE.md of that many bytes injects, one more is read" || fail "--room CLAUDE.md said '$RCROOM'; --plan at that size '$RCP1', one more '$RCP2'"
+printf '# No newline' > "$RCX/CLAUDE.md"
+[ "$(CLAUDE_PROJECT_DIR="$RCX" node "$RCJ" --room CLAUDE.md 2>/dev/null </dev/null)" = "$((RCROOM - 1))" ] && ok "--room counts the extra byte a file without a final newline costs" || fail "--room for a CLAUDE.md without a final newline is not $((RCROOM - 1))"
 rm -rf "$RCX"
 if [ "$H" = "$ROOT/core" ] && [ -f "$ROOT/install.sh" ]; then
   # Review Focus 4: an install whose settings.json already has someone's SubagentStart hook
@@ -2533,6 +2544,52 @@ if [ "$H" = "$ROOT/core" ] && [ -f "$ROOT/install.sh" ]; then
   RCSB=$(sha256sum < "$RCI/.claude/settings.json"); bash "$ROOT/install.sh" --update "$RCI" >/dev/null 2>&1
   { [ "$(sha256sum < "$RCI/.claude/settings.json")" = "$RCSB" ] && grep -qF 'role-context.sh 4' "$RCI/.claude/settings.json"; } && ok "a second install --update changes nothing in settings.json" || fail "a second install --update changed settings.json"
   rm -rf "$RCI"
+fi
+if [ "$H" = "$ROOT/core" ] && [ -f "$ROOT/install.sh" ]; then
+  # install, --update and --doctor warn about a file the hook cannot inject (Task 5): from --plan
+  # adversarial-reviewer, a `read` row over the file's --room is too large, one within it is crowded out
+  RCI=$(mktemp -d); git -C "$RCI" init -q; mkdir -p "$RCI/.claude/rules/project"
+  rcw() { # rcw <rel> <body bytes> <heading> [always]: "# <heading>" then x-lines, the body exactly <body bytes> bytes, after a load: always frontmatter when asked
+    node -e 'const [p,n,h,a]=process.argv.slice(1);let s="# "+h+"\n";while(s.length<Number(n))s+="x".repeat(79)+"\n";s=s.slice(0,Number(n)-1)+"\n";require("fs").writeFileSync(p,(a?"---\nload: always\n---\n":"")+s)' "$RCI/$1" "$2" "$3" "${4:-}"; }
+  rcroom() { CLAUDE_PROJECT_DIR="$RCI" node "$ROOT/core/hooks/lib/role-context.cjs" --room "$1" 2>/dev/null </dev/null || echo 0; }   # rcroom <rel>
+  rcth() { printf '%d,%03d' $(($1 / 1000)) $(($1 % 1000)); }   # 8885 → 8,885
+  RCIR=$(rcroom CLAUDE.md); RCIR=${RCIR:-0}
+  rcw CLAUDE.md "$RCIR" Root; O=$(bash "$ROOT/install.sh" "$RCI" 2>&1)
+  ! printf '%s\n' "$O" | grep -qF 'warning:' && ok "install: a root CLAUDE.md of $RCIR bytes (the room) prints no warning" || fail "install: a root CLAUDE.md of $RCIR bytes warned: $(printf '%s\n' "$O" | grep -F 'warning:')"
+  printf '#!/usr/bin/env bash\necho "harness-check: stub"\n' > "$RCI/.claude/scripts/harness-check.sh"   # doctor's last step, not under test here
+  rcw CLAUDE.md $((RCIR + 1)) Root
+  RCW_ROOT="  warning: root CLAUDE.md is $((RCIR + 1)) characters, over the $(rcth "$RCIR") a hook can inject: review agents are told to Read it instead. Split it, or move sections into rules/project/."
+  O=$(bash "$ROOT/install.sh" --update "$RCI" 2>&1); D=$(bash "$ROOT/install.sh" --doctor "$RCI" 2>&1)
+  { printf '%s\n' "$O" | grep -qxF "$RCW_ROOT" && printf '%s\n' "$D" | sed '/^--- harness-check:/q' | grep -qxF "$RCW_ROOT"; } \
+    && ok "update and doctor (before harness-check): a root CLAUDE.md one byte over the room gets the root warning" || fail "root CLAUDE.md over the room: want '$RCW_ROOT'; update: $(printf '%s\n' "$O" | grep -F warning) doctor: $(printf '%s\n' "$D" | grep -F warning)"
+  rcw CLAUDE.md 100 Root; rcw .claude/rules/project/big.md 9500 Big always
+  RCW_BIG="  warning: .claude/rules/project/big.md is 9500 characters, over the $(rcth "$(rcroom .claude/rules/project/big.md)") a hook can inject: review agents are told to Read it instead. Split it."
+  O=$(bash "$ROOT/install.sh" --update "$RCI" 2>&1)
+  { printf '%s\n' "$O" | grep -qxF "$RCW_BIG" && [ "$(printf '%s\n' "$O" | grep -c 'warning:')" = 1 ]; } && ok "update: a 9,500-byte load: always project rule gets the path warning, alone" || fail "big project rule: want '$RCW_BIG'; got: $(printf '%s\n' "$O" | grep -F warning)"
+  rm "$RCI/.claude/rules/project/big.md"; for i in 1 2 3 4 5; do rcw ".claude/rules/project/r$i.md" 8000 "R$i" always; done
+  RCW_CH="  warning: the review agents' files need more than four chunks: .claude/rules/project/r4.md, .claude/rules/project/r5.md are left out and named for reading."
+  O=$(bash "$ROOT/install.sh" --update "$RCI" 2>&1)
+  { printf '%s\n' "$O" | grep -qxF "$RCW_CH" && [ "$(printf '%s\n' "$O" | grep -c 'warning:')" = 1 ]; } && ok "update: a review role needing five chunks gets the chunks warning naming the files left out" || fail "five chunks: want '$RCW_CH'; got: $(printf '%s\n' "$O" | grep -F warning)"
+  RCRC=0; bash "$ROOT/install.sh" --update "$RCI" >/dev/null 2>&1 || RCRC=$?
+  [ "$RCRC" = 0 ] && ok "update with warnings exits 0" || fail "update with warnings exits $RCRC"
+  # doctor: helpers line, Claude Code version line (fields compared as numbers: 2.1.99 < 2.1.271)
+  RCW_HELP='  role context: web-reader, searcher, writer, runner receive rules/project/guides-index.md only (no other load: always project rule)'
+  RCNOCL=$(printf '%s\n' "$PATH" | tr ':' '\n' | while read -r d; do [ -n "$d" ] && [ ! -x "$d/claude" ] && printf '%s:' "$d"; done); RCNOCL=${RCNOCL%:}
+  RCB=$(mktemp -d)
+  rcdoc() { # rcdoc <claude version | none>: doctor's output, with a stub claude printing that version, or no claude on PATH
+    rm -f "$RCB/claude"; [ "$1" = none ] || printf '#!/bin/sh\necho "%s (Claude Code)"\n' "$1" > "$RCB/claude"; chmod +x "$RCB/claude" 2>/dev/null
+    PATH="$RCB:$RCNOCL" bash "$ROOT/install.sh" --doctor "$RCI" 2>&1; }
+  D=$(rcdoc none); printf '%s\n' "$D" | grep -qxF "$RCW_HELP" && ok "doctor: a load: always project rule other than the index → the helpers line" || fail "doctor: load: always rules r1-r5 but no helpers line: $D"
+  rm -f "$RCI"/.claude/rules/project/r*.md; rcw .claude/rules/project/guides-index.md 50 Index always
+  D=$(rcdoc none); ! printf '%s\n' "$D" | grep -qF 'role context:' && ok "doctor: only the index is load: always, no claude on PATH → no role context line" || fail "doctor: index only / no claude printed: $(printf '%s\n' "$D" | grep -F 'role context:')"
+  for v in 2.1.200 2.1.99; do
+    D=$(rcdoc "$v"); printf '%s\n' "$D" | grep -qxF "  role context: Claude Code $v ignores omitClaudeMd (needs 2.1.271): the saving is inactive" \
+      && ok "doctor: Claude Code $v → the inactive line" || fail "doctor: Claude Code $v, no inactive line: $(printf '%s\n' "$D" | grep -F 'role context:')"
+  done
+  for v in 2.1.271 2.2.0 3.0.1; do
+    D=$(rcdoc "$v"); ! printf '%s\n' "$D" | grep -qF 'omitClaudeMd' && ok "doctor: Claude Code $v → no inactive line" || fail "doctor: Claude Code $v printed: $(printf '%s\n' "$D" | grep -F omitClaudeMd)"
+  done
+  rm -rf "$RCI" "$RCB"
 fi
 
 # the review, research and helper agents go narrow (Tasks 3-4): no CLAUDE.md/rules of their own, the role's files injected

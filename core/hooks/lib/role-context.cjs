@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // role-context.cjs <chunk>      SubagentStart hook logic; hooks/role-context.sh runs it once per chunk (1-4)
 // role-context.cjs --plan <agent>   prints "<where>\t<bytes>\t<path>" per resolved file
+// role-context.cjs --room <path>    prints the most bytes that file (repo-relative) can inject: above it, it fits no chunk
 //
 // Looks the dispatched agent_type up in <project>/.claude/hooks/role-context.json and emits that role's
 // files as additionalContext, so a role gets the rule text it acts on without choosing to Read it.
@@ -21,6 +22,10 @@
 // --plan: <where> is a chunk number, `read` (fits no chunk) or `missing`; <bytes> is what the file
 // injects (frontmatter stripped; 0 when missing). install.sh and harness-check use it: nothing else
 // computes packing.
+//
+// --room: CHUNK_MAX minus the header line and that file's own overhead (its separator line and the one or
+// two newlines after its text, by whether the text ends with one; an absent file counts as ending with one).
+// install.sh warns about a `read` file over its room: a crowded-out file is within it.
 //
 // Never fails a dispatch: every path exits 0. Stdin that is not a SubagentStart JSON with agent_type →
 // nothing. An unreadable map → nothing, one line in .claude/logs/role-context.log. Any other error →
@@ -110,14 +115,21 @@ function fallback(paths, noRead) { // the lines naming files that are not in con
   return paths.map((p) => "Read " + p + " before you start.").join("\n");
 }
 
+const piece = (rel, body) => "=== " + rel + " ===\n" + body + (body.endsWith("\n") ? "\n" : "\n\n");
+
+function room(rel) {
+  let body = "\n";
+  try { body = splitFrontmatter(fs.readFileSync(path.join(PROJECT, rel), "utf8"))[1]; } catch (e) { /* absent: ends with a newline */ }
+  return CHUNK_MAX - bytes(HEADER + "\n") - (bytes(piece(rel, body)) - bytes(body));
+}
+
 function plan(entries, noRead) {
   const files = resolve(entries).map((f) => {
     let text;
     try { text = fs.readFileSync(f.abs, "utf8"); }
     catch (e) { if (["ENOENT", "ENOTDIR", "EISDIR"].includes(e.code)) return { ...f, where: "missing", size: 0 }; throw e; }
-    const body = splitFrontmatter(text)[1];
-    const piece = "=== " + f.rel + " ===\n" + body + (body.endsWith("\n") ? "\n" : "\n\n");
-    return { ...f, size: bytes(body), piece, cost: bytes(piece) };
+    const body = splitFrontmatter(text)[1], p = piece(f.rel, body);
+    return { ...f, size: bytes(body), piece: p, cost: bytes(p) };
   });
   const present = files.filter((f) => f.where !== "missing"), head = bytes(HEADER + "\n");
   // Chunk 1 ends with the fallback lines, which depend on what is left out: re-pack with chunk 1 that
@@ -186,6 +198,8 @@ if (arg === "--plan") {
     const entries = roleEntries(loadMap(), agentArg || "");
     if (entries) for (const f of plan(entries, withoutRead(agentArg)).files) process.stdout.write(f.where + "\t" + f.size + "\t" + f.rel + "\n");
   } catch (e) { process.stderr.write("role-context --plan: " + e.message + "\n"); }
+} else if (arg === "--room") {
+  if (agentArg) process.stdout.write(room(agentArg) + "\n");
 } else {
   // Bounded read: an open, silent stdin must never hang a dispatch.
   let input = "", done = false;

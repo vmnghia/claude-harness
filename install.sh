@@ -16,6 +16,10 @@
 #   --doctor   reports edited, missing and outdated files against the manifest and this core, then
 #              runs the installed harness-check.
 #
+# All three warn, and change nothing, about a file the SubagentStart hook (hooks/role-context.sh) cannot
+# inject for the review agents; --doctor also says which roles lose the project's load: always rules and
+# whether this Claude Code ignores omitClaudeMd.
+#
 # Packs: packs/<name>/ mirrors .claude/ (packs/<name>/<path> installs at .claude/<path>); the
 # project chooses them with the "packs" key of the json harness block in .claude/project.md. Absent
 # or null = every pack (so does a harness block that does not parse, with a warning), [] = core
@@ -133,6 +137,34 @@ esm_notice() { # esm_notice: in a "type": "module" host, .js under .claude/ load
   printf '%s\n' "$o" | sed -n 's|^esm |          rename to .cjs or .mjs: .claude/|p'
 }
 
+version_lt() { # version_lt <a> <b>: is dotted version a older than b, field by field as numbers (2.1.99 < 2.1.271)
+  local IFS=. i; local -a a b; read -ra a <<< "$1"; read -ra b <<< "$2"
+  for i in 0 1 2; do
+    [ "$((10#${a[i]:-0}))" -lt "$((10#${b[i]:-0}))" ] && return 0
+    [ "$((10#${a[i]:-0}))" -gt "$((10#${b[i]:-0}))" ] && return 1
+  done; return 1
+}
+role_context_notice() { # role_context_notice [doctor]: files the SubagentStart hook cannot inject, from hooks/lib/role-context.cjs --plan; doctor adds what the narrow agents lose
+  local rc="$DEST/hooks/lib/role-context.cjs" where n p room crowded="" others="" v
+  command -v node >/dev/null 2>&1 && [ -f "$rc" ] || return 0
+  while IFS=$'\t' read -r where n p; do
+    case "$p" in .claude/rules/project/*) [ "$where" = missing ] || [ "$p" = .claude/rules/project/guides-index.md ] || others=1;; esac
+    [ "$where" = read ] || continue
+    room=$(CLAUDE_PROJECT_DIR="$TARGET" node "$rc" --room "$p" 2>/dev/null </dev/null) || continue
+    [[ $n =~ ^[0-9]+$ && $room =~ ^[0-9]+$ ]] || continue
+    if [ "$n" -le "$room" ]; then crowded="${crowded:+$crowded, }$p"; continue; fi
+    room=$(printf '%d,%03d' $((room / 1000)) $((room % 1000)))
+    if [ "$p" = CLAUDE.md ]; then echo "  warning: root CLAUDE.md is $n characters, over the $room a hook can inject: review agents are told to Read it instead. Split it, or move sections into rules/project/."
+    else echo "  warning: $p is $n characters, over the $room a hook can inject: review agents are told to Read it instead. Split it."; fi
+  done < <(CLAUDE_PROJECT_DIR="$TARGET" node "$rc" --plan adversarial-reviewer 2>/dev/null </dev/null)
+  [ -z "$crowded" ] || echo "  warning: the review agents' files need more than four chunks: $crowded are left out and named for reading."
+  [ "${1:-}" = doctor ] || return 0
+  [ -z "$others" ] || echo "  role context: web-reader, searcher, writer, runner receive rules/project/guides-index.md only (no other load: always project rule)"
+  v=$(claude --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true)
+  [ -n "$v" ] && version_lt "$v" 2.1.271 && echo "  role context: Claude Code $v ignores omitClaudeMd (needs 2.1.271): the saving is inactive"
+  return 0
+}
+
 case "$MODE" in
 install)
   [ -f "$MAN" ] && { echo "install: already installed ($MAN). Use --update." >&2; exit 2; }
@@ -155,6 +187,7 @@ install)
   write_manifest "$TMP"; rm -f "$TMP"
   ensure_ignore "$(dirname "$DEST")"
   esm_notice
+  role_context_notice
   echo "installed $(printf '%s\n' "$SET" | wc -l) files, version $VERSION, into $DEST"
   echo "next: fill in $DEST/project.md, then run: bash $DEST/scripts/harness-check.sh"
   ;;
@@ -199,6 +232,7 @@ update)
   write_manifest "$TMP"; rm -f "$TMP"
   ensure_ignore "$(dirname "$DEST")"
   esm_notice
+  role_context_notice
   echo "update to $VERSION: $NEW new, $UPD replaced, $KEPT kept with .harness-new, $LOCAL edited locally (core unchanged), $RET retired"
   ;;
 doctor)
@@ -219,6 +253,7 @@ doctor)
   printf '%s\n' "${!INSET[@]}" | sort | while read -r f; do man_hash "$f" | grep -q . || echo "  new in core, not installed: $f"; done
   find "$DEST" -name '*.harness-new' | sed "s|$DEST/|  unmerged update: |"
   [ "$ISSUES" -eq 0 ] && echo "  manifest: all installed files match"
+  role_context_notice doctor
   echo "--- harness-check:"
   (cd "$TARGET" && CLAUDE_PROJECT_DIR="$TARGET" bash "$DEST/scripts/harness-check.sh" | tail -3)
   ;;
