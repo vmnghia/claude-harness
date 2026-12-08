@@ -1,0 +1,36 @@
+# Dispatch load baseline
+
+Measured 2026-12-08 with Claude Code 2.1.339, `python3 -I scripts/dispatch-load.py --since <date>`. T0 is exact; columns are k tokens apportioned by characters.
+
+## --since 2026-12-03
+
+```
+since 2026-12-03. T0 = exact first-call input tokens (median run). Columns = k tokens, apportioned by chars at that request's ratio.
+agent                  n    T0 |   body  tools skillsagtypes    mcpdeferred    env userMD memory repoMD harnMD   core  packs  projR boiler prompt   misc | guides  cls3 c/t
+planner                2  62.8 |    4.3   12.5   11.1    0.0    0.0    0.0    1.1    1.3    1.2    0.0    5.3   16.0    1.4    6.3    0.1    0.7    1.4 |    0.0   0.0 2.70
+coder                  2  57.9 |    4.6    6.7   11.1    0.0    0.0    0.0    1.1    1.3    1.2    0.0    5.3   16.0    1.4    6.3    0.1    1.3    1.4 |    0.0   0.0 2.70
+tester                 3  49.9 |    4.8   15.7    0.0    0.0    0.0    0.0    1.1    1.0    1.1    0.0    3.7   15.9    0.0    5.3    0.1    0.5    0.8 |    3.1   0.0 2.70
+reviewer               2  46.4 |    4.7    6.6    0.0    0.0    0.0    0.0    1.1    1.3    1.2    0.0    5.4   16.1    1.5    6.4    0.1    0.7    1.4 |    0.0   0.0 2.68
+adversarial-reviewer  22  43.3 |    3.4    2.5    0.0    0.0    0.0    0.0    1.2    1.3    1.2    0.0    5.5   16.5    1.5    6.5    0.1    2.2    1.5 |   21.1   0.0 2.63
+runner                 7  42.3 |    4.1    2.5    0.0    0.0    0.0    0.0    1.2    1.3    1.2    0.0    5.5   16.5    1.5    6.5    0.1    0.5    1.5 |    0.8   0.0 2.63
+web-reader             4  38.6 |    3.0    1.3    0.0    0.0    0.0    0.0    1.0    1.3    1.7    7.6    3.9   16.5    0.0    0.7    0.1    0.6    0.8 |    0.0   0.0 2.60
+```
+
+## --since 2026-11-01
+
+```
+since 2026-11-01. T0 = exact first-call input tokens (median run). Columns = k tokens, apportioned by chars at that request's ratio.
+agent                  n    T0 |   body  tools skillsagtypes    mcpdeferred    env userMD memory repoMD harnMD   core  packs  projR boiler prompt   misc | guides  cls3 c/t
+incident-investigator  2  72.2 |    4.7   17.6    0.0    0.0    0.0    0.0    1.0    0.8    7.4    5.6    3.6   16.0    0.0   11.8    0.1    2.8    0.8 |    0.0   0.0 2.57
+coder                 17  71.2 |    4.3    6.8   11.7    0.0    0.0    0.0    1.0    0.8    7.5    5.6    3.6   15.9    0.0   11.7    0.1    1.5    0.8 |    0.0   0.0 2.58
+repro-driver           1  66.6 |    2.8   13.9    0.0    0.0    0.0    0.0    1.0    0.8    7.5    5.7    3.6   16.2    0.0   11.9    0.1    2.2    0.8 |   16.9   0.0 2.54
+research-lead          6  59.7 |    9.7   16.3    0.0    0.0    0.0    0.0    0.9    0.9    1.1    7.5    3.8   15.9    0.0    0.7    0.1    2.1    0.8 |   18.1   0.0 2.66
+planner                6  59.6 |    4.2   12.5   11.2    0.0    0.0    0.0    0.9    0.9    1.1    7.4    3.7   15.8    0.0    0.7    0.1    0.3    0.8 |    0.0   0.0 2.68
+tester                10  55.8 |    4.8   15.6    0.0    0.0    0.0    0.0    1.1    1.3    1.2    0.0    5.4   16.2    1.5    6.4    0.1    0.8    1.4 |    0.0   0.0 2.68
+reviewer               6  43.7 |    5.0    6.7    0.0    0.0    0.0    0.0    0.9    0.9    1.1    7.5    3.8   15.9    0.0    0.7    0.1    0.3    0.8 |    0.0   0.0 2.65
+research-critic       39  42.1 |    5.2    3.0    0.0    0.0    0.0    0.0    1.0    0.9    1.1    7.6    3.9   16.3    0.0    0.7    0.1    1.5    0.9 |   10.4   0.0 2.60
+adversarial-reviewer  95  40.9 |    3.4    2.5    0.0    0.0    0.0    0.0    0.9    0.8    0.2    7.3    3.9   16.4    0.0    0.7    0.1    3.4    1.3 |   23.1   0.0 2.58
+runner                11  40.2 |    4.1    2.5    0.0    0.0    0.0    0.0    1.0    0.9    1.2    7.7    3.9   16.4    0.0    0.7    0.1    0.8    0.9 |    0.0   0.0 2.58
+searcher               7  38.3 |    2.3    2.8    0.0    0.0    0.0    0.0    0.9    0.8    0.4    7.4    3.9   16.3    0.0    0.7    0.1    1.8    1.0 |    0.0   0.0 2.59
+web-reader            23  37.7 |    2.9    1.3    0.0    0.0    0.0    0.0    0.9    0.9    1.1    7.6    3.9   16.2    0.0    0.7    0.1    1.1    0.9 |    0.0   0.0 2.60
+```

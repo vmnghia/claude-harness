@@ -119,6 +119,7 @@ packs/<name>/         stack packs (browser, node-ts, react, nextjs); each mirror
 project-template/     project.md, seeded on install
 install.sh            install / --update / --doctor
 scripts/leak-check.sh this repo's pre-commit gate (see Contributing)
+scripts/dispatch-load.py  maintainer tool: what each subagent loads at dispatch (T0 and its split)
 docs/                 design history
 ```
 
