@@ -13,6 +13,7 @@ H="$(cd "$(dirname "$0")/.." && pwd -P)"                   # the harness dir: <r
 ROOT="$(cd "${CLAUDE_PROJECT_DIR:-$H/..}" 2>/dev/null && pwd -P || printf '%s' "${CLAUDE_PROJECT_DIR:-$H/..}")"
 GUARD="$H/hooks/git-guard.sh"
 CTX="$H/hooks/session-context.sh"
+HM="$H/guides/harness-maintenance.md"   # the hooks table, loading classes and pack mechanics left CLAUDE.md for it (2026-12-08)
 FAILS=0
 
 ok()   { echo "  PASS  $1"; }
@@ -274,7 +275,7 @@ for tok in close_page SingletonLock 'Chrome PID'; do sed -n '/^## 2b/,/^## 3/p' 
 grep -qF 'Never edit a peer' "$MSR" && ok "multi-session.md forbids editing a peer's lock (incl. owner_session)" || fail "multi-session.md lacks 'Never edit a peer's lock'"
 grep -qF 'on create, message only' "$MSR" && ok "multi-session.md §6 agrees with §3 (busy-only on create)" || fail "multi-session.md §6 contradicts §3 on create messages"
 grep -qE 'Message peers \*\*before\*\* registering' "$MSR" && fail "multi-session.md §2 still asks to message all peers before a hook change" || ok "multi-session.md §2 hook/install announcements follow busy-only"
-grep -qF 'lock-gate.sh' "$H/CLAUDE.md" && ok "CLAUDE.md Hooks table names lock-gate.sh" || fail "CLAUDE.md Hooks table lacks lock-gate.sh"
+grep -qF 'lock-gate.sh' "$HM" && ok "harness-maintenance.md Hooks table names lock-gate.sh" || fail "harness-maintenance.md Hooks table lacks lock-gate.sh"
 
 echo "== 2f. Review minors (2026-10-21) =="
 for a in tester repro-driver incident-investigator research-lead; do
@@ -660,7 +661,7 @@ for a in adversarial-reviewer review-judge; do
   awk 'NR==1&&/^---$/{f=1;next} f&&/^---$/{exit} f' "$H/agents/$a.md" 2>/dev/null | grep -qF 'hooks:' \
     && fail "$a frontmatter carries a hooks: block (never fires for PreToolUse; register in settings.json)" || ok "$a frontmatter has no hooks: block"
 done
-grep -qF 'review-bash-gate.sh' "$H/CLAUDE.md" && ok "CLAUDE.md Hooks table names review-bash-gate.sh" || fail "CLAUDE.md Hooks table lacks review-bash-gate.sh"
+grep -qF 'review-bash-gate.sh' "$HM" && ok "harness-maintenance.md Hooks table names review-bash-gate.sh" || fail "harness-maintenance.md Hooks table lacks review-bash-gate.sh"
 
 rm -rf "$RPROJ"
 echo "== 3. Config validity =="
@@ -976,7 +977,7 @@ check "autonomy.md scopes lint to the runner" grep -qF 'through the `runner` age
 check "autonomy.md names the lint_on_request_only opt-out" grep -qF 'lint_on_request_only' "$H/rules/autonomy.md"
 check "CLAUDE.md documents rules/project/" grep -qF 'rules/project/' "$H/CLAUDE.md"
 check "CLAUDE.md documents paths: frontmatter" grep -qF 'paths:' "$H/CLAUDE.md"
-grep -qF 'not** auto-loaded' "$H/CLAUDE.md" && fail "CLAUDE.md still claims rules are not auto-loaded (measured false 2026-10-19)" || ok "CLAUDE.md no longer claims rules aren't auto-loaded"
+grep -qF 'not** auto-loaded' "$H/CLAUDE.md" "$HM" && fail "CLAUDE.md or harness-maintenance.md still claims rules are not auto-loaded (measured false 2026-10-19)" || ok "CLAUDE.md and harness-maintenance.md no longer claim rules aren't auto-loaded"
 if pack_on node-ts; then   # ES, ESR: the node-ts pack's optional helper for ESLint projects (2026-10-19), and its root
 check "eslint-summary.cjs exists+executable" test -x "$ES"
 check "eslint-summary.cjs syntax" node --check "$ES"
@@ -1783,9 +1784,9 @@ for a in research-critic research-judge; do
   grep -F 'Required reading' "$H/rules/research-discipline.md" | grep -qF "$a" || sed -n '1,10p' "$H/rules/research-discipline.md" | tr '\n' ' ' | grep -qF "$a" \
     && ok "research-discipline.md Required reading names $a" || fail "research-discipline.md Required reading lacks $a"
 done
-GR=$(grep -F '`review-bash-gate.sh`' "$H/CLAUDE.md" 2>/dev/null)
+GR=$(grep -F '`review-bash-gate.sh`' "$HM" 2>/dev/null)
 for tok in research-critic research-judge adversarial-reviewer review-judge 'git grep' 'verify-quote.sh'; do
-  printf '%s\n' "$GR" | grep -qF -- "$tok" && ok "CLAUDE.md gate row names $tok" || fail "CLAUDE.md gate row lacks $tok"
+  printf '%s\n' "$GR" | grep -qF -- "$tok" && ok "harness-maintenance.md gate row names $tok" || fail "harness-maintenance.md gate row lacks $tok"
 done
 U=$(grep -m1 '^argument-hint:' "$RC" 2>/dev/null | sed 's/^argument-hint: //; s/^"//; s/"$//')
 grep -qF -- "Usage: /research $U" "$RC" 2>/dev/null && ok "research.md usage line still matches the argument-hint" || fail "research.md usage line differs from the argument-hint"
@@ -2229,8 +2230,8 @@ if [ "$H" = "$ROOT/core" ] && [ -f "$ROOT/install.sh" ]; then
   [ -z "$PK_BAD" ] && ok "every pack guide is listed in its pack index" || fail "pack guides missing from their pack index:$PK_BAD"
   PK_HIT=$(grep -rlE '(rules|guides|scripts)/packs/(browser|node-ts|react|nextjs)/' "$ROOT/core" 2>/dev/null | grep -vxF "$ROOT/core/scripts/harness-check.sh")
   [ -z "$PK_HIT" ] && ok "no core file names a specific pack's path" || fail "core files name a specific pack's path: $PK_HIT"
-  PK_HIT=$(grep -rlF 'eslint-summary' "$ROOT/core" 2>/dev/null | grep -vxF -e "$ROOT/core/scripts/harness-check.sh" -e "$ROOT/core/CLAUDE.md")
-  [ -z "$PK_HIT" ] && ok "core names eslint-summary nowhere but CLAUDE.md and harness-check (the script is node-ts's)" || fail "core files name eslint-summary: $PK_HIT"
+  PK_HIT=$(grep -rlF 'eslint-summary' "$ROOT/core" 2>/dev/null | grep -vxF -e "$ROOT/core/scripts/harness-check.sh" -e "$ROOT/core/guides/harness-maintenance.md")
+  [ -z "$PK_HIT" ] && ok "core names eslint-summary nowhere but harness-maintenance.md § Packs and harness-check (the script is node-ts's)" || fail "core files name eslint-summary: $PK_HIT"
   # pack lists are compared across bash and node (doctor: known_packs vs selected_packs), so bash sorts them by byte, as JS does
   grep -E '^known_packs\(\)' "$ROOT/install.sh" | grep -qF '| LC_ALL=C sort |' && ok "install.sh known_packs sorts with LC_ALL=C sort (byte order, like selected_packs' JS sort)" || fail "install.sh known_packs sorts with the locale's sort, selected_packs with JS's: doctor compares them"
   # seed_packs <repo> <json value>: a project.md from the template with "packs" set, before the install
@@ -2351,7 +2352,7 @@ if [ "$H" = "$ROOT/core" ] && [ -f "$ROOT/install.sh" ]; then
   # shared Chrome profile (chrome-devtools in multi-session.md, research-lead.md, thoroughness.md's knob reasons,
   # research-workflow.md, ai-workflow.md's tool-boundary header), CLAUDE.md's prerequisites line, a line labelled
   # "e.g." or "for example" in agent-skills.md and web-reader.md, the pack catalogue (a line naming a pack in
-  # backticks in CLAUDE.md § Packs or project.md's "packs" key description),
+  # backticks in harness-maintenance.md § Packs or project.md's "packs" key description),
   # project.md's browser-automation row, hooks/ (defaults), skills/find-skills/, guides/adversarial-review.md
   # (examples), and harness-check.sh, which names the terms to look for them.
   stack_leaks() { # stack_leaks <H>: "<file>:<line>: <text>" per hit outside the allowlist
@@ -2359,7 +2360,7 @@ if [ "$H" = "$ROOT/core" ] && [ -f "$ROOT/install.sh" ]; then
     (cd "$h" && find . -type f | sed 's|^\./||' | sort) | while IFS= read -r f; do
       case "$f" in hooks/*|skills/find-skills/*|guides/adversarial-review.md|agents/designer.md|scripts/harness-check.sh) continue ;; esac
       awk -v f="$f" '
-        f == "CLAUDE.md" && /^## / { sec = ($0 == "## Packs") }                     # CLAUDE.md § Packs: the pack catalogue
+        f == "guides/harness-maintenance.md" && /^## / { sec = ($0 == "## Packs") } # its § Packs: the pack catalogue
         f == "project.md" { if (/^- `packs`:/) sec = 1; else if (/^(- |#|$)/) sec = 0 } # project.md: the "packs" key description
         { t = $0
           if (f ~ /^agents\// && t ~ /^tools:/) next
@@ -2375,8 +2376,8 @@ if [ "$H" = "$ROOT/core" ] && [ -f "$ROOT/install.sh" ]; then
   SL=$(stack_leaks "$PK/.claude")
   [ -z "$SL" ] && ok 'Acceptance 2: with "packs": ["node-ts"], no installed file names chrome-devtools, React or Next.js outside the allowlist' || { fail 'Acceptance 2: stack terms leak into a ["node-ts"] install:'; printf '%s\n' "$SL" | sed 's/^/         /'; }
   printf 'Use React here.\n' >> "$PK/.claude/rules/git.md"; printf 'Call navigate_page.\n' >> "$PK/.claude/agents/tester.md"; printf 'A React row.\n' >> "$PK/.claude/rules/multi-session.md"
-  printf 'Before claiming done, e.g. drive it with navigate_page and check React hydration.\n' >> "$PK/.claude/rules/verification.md"; printf 'Use `react` hooks with React.\n' >> "$PK/.claude/CLAUDE.md"   # an "e.g." outside the example files; a pack name outside § Packs
-  [ "$(stack_leaks "$PK/.claude" | sed 's/:[0-9]*:.*//' | LC_ALL=C sort | paste -sd' ')" = 'CLAUDE.md agents/tester.md rules/git.md rules/multi-session.md rules/verification.md' ] && ok "Acceptance 2 positive control: React in a rule, navigate_page in an agent body, React next to the Chrome profile, an e.g. line in a core rule, a backticked pack outside CLAUDE.md § Packs are caught" || fail "Acceptance 2 positive control: got '$(stack_leaks "$PK/.claude" | paste -sd';')'"
+  printf 'Before claiming done, e.g. drive it with navigate_page and check React hydration.\n' >> "$PK/.claude/rules/verification.md"; printf 'Use `react` hooks with React.\n' | tee -a "$PK/.claude/CLAUDE.md" >> "$PK/.claude/guides/harness-maintenance.md"   # an "e.g." outside the example files; a pack name outside § Packs (the guide's last section is not § Packs)
+  [ "$(stack_leaks "$PK/.claude" | sed 's/:[0-9]*:.*//' | LC_ALL=C sort | paste -sd' ')" = 'CLAUDE.md agents/tester.md guides/harness-maintenance.md rules/git.md rules/multi-session.md rules/verification.md' ] && ok "Acceptance 2 positive control: React in a rule, navigate_page in an agent body, React next to the Chrome profile, an e.g. line in a core rule, a backticked pack in CLAUDE.md and outside harness-maintenance.md § Packs are caught" || fail "Acceptance 2 positive control: got '$(stack_leaks "$PK/.claude" | paste -sd';')'"
   rm -rf "$PK"
   # Acceptance 3: every valid combination installs and passes its own harness-check, with a SKIP line per absent pack.
   # Seven installs and seven runs (in parallel): opt-in.
@@ -2670,6 +2671,39 @@ AWSCOPE='coder, tester, reviewer, planner: only the § Team protocol and § Bug 
 for c in coder tester reviewer planner; do
   { printf '%s' "$AWROW" | grep -qF -- "$AWSCOPE" && [ "$(printf '%s' "$AWROW" | grep -oE "(^|[ ,|(])$c([ ,|):]|$)" | wc -l)" = 1 ]; } \
     && ok "CLAUDE.md guides table: the ai-workflow.md row names $c only scoped to the lines its file cites" || fail "CLAUDE.md guides table: the ai-workflow.md row names $c as a consumer of the whole guide (want '$AWSCOPE')"
+done
+
+# CLAUDE.md is an index (Task 7): it loads into the main session and every agent without omitClaudeMd,
+# so the maintenance detail (loading classes, packs, the hooks table, maintaining) lives in
+# guides/harness-maintenance.md, which the main session Reads when it changes .claude/ or explains a denial
+CMB=$(wc -c < "$H/CLAUDE.md"); CMB=${CMB// /}
+[ "$CMB" -le 6500 ] && ok "CLAUDE.md is $CMB bytes, within its 6,500 ceiling" || fail "CLAUDE.md is $CMB bytes, over its 6,500 ceiling (move detail to guides/harness-maintenance.md)"
+# The core rules marked load: always load into every session and most agents. CLASS1_MAX is their sum when
+# this landed (42,350 bytes on 2026-12-08), rounded up to the next 100. Raising it is a deliberate act: an
+# edit to this number, reviewed like any other, not a side effect of a growing rule.
+CLASS1_MAX=42400
+C1B=0; for f in "$H"/rules/*.md; do fm "$f" | grep -qx 'load: always' && C1B=$((C1B + $(wc -c < "$f"))); done
+[ "$C1B" -le "$CLASS1_MAX" ] && ok "core load: always rules total $C1B bytes, within CLASS1_MAX $CLASS1_MAX" || fail "core load: always rules total $C1B bytes, over CLASS1_MAX $CLASS1_MAX (trim a rule, move detail to a guide, or raise CLASS1_MAX on purpose)"
+check "guides/harness-maintenance.md exists" test -f "$HM"
+grep -qE '^\| \[harness-maintenance\.md\]\(\./guides/harness-maintenance\.md\) \| main session \| [^|]*\.claude/[^|]*\|$' "$H/CLAUDE.md" \
+  && ok "CLAUDE.md guides table: harness-maintenance.md row, consumer main session, read when changing .claude/" || fail "CLAUDE.md guides table: no harness-maintenance.md row with consumer 'main session' and a 'Main session reads it when…' cell naming .claude/"
+grep -qxF '| Hook | Event | What it does |' "$HM" 2>/dev/null && ok "harness-maintenance.md has the hooks table" || fail "harness-maintenance.md lacks the hooks table"
+grep -qF '| Hook | Event |' "$H/CLAUDE.md" && fail "CLAUDE.md still has the hooks table (it moved to harness-maintenance.md)" || ok "CLAUDE.md has no hooks table"
+for hk in git-guard.sh sentry-read-gate.sh lock-gate.sh session-context.sh confluence-draft-gate.sh quote-verify-gate.sh review-bash-gate.sh; do
+  grep -qE "^\| \`$hk\` \|" "$HM" 2>/dev/null && ok "harness-maintenance.md hooks table has a $hk row" || fail "harness-maintenance.md hooks table has no $hk row"
+done
+grep -qxF '| Pack | What it adds (moved out of core) | Requires |' "$HM" 2>/dev/null && ok "harness-maintenance.md has the pack table" || fail "harness-maintenance.md lacks the pack table"
+grep -qxF '## Packs' "$H/CLAUDE.md" && fail "CLAUDE.md still has § Packs (the mechanics moved to harness-maintenance.md)" || ok "CLAUDE.md has no § Packs"
+# moved sentences, each pinned by a phrase in the guide that now carries it
+for ph in '**loading classes**' 'Project-owned rules go in `rules/project/`' 'When adding a convention, prefer extending an existing rule file' \
+          '**Selecting.**' '**Where pack files land.**' '**The pack index**' '**Surfaces.**' "runs a pack's checks when the pack is installed" \
+          'Registered in [settings.json]' 'They need `node` ≥18 on `PATH`' 'The installer lists such files' 'vendored `vendor/js-yaml.min.cjs`' \
+          '**Agent files load at session start.**' 'verify-quote.sh <url>' 'prune-session.py' 'findings-template.md'; do
+  tr '\n' ' ' < "$HM" 2>/dev/null | grep -qF -- "$ph" && ok "harness-maintenance.md carries the moved text '$ph'" || fail "harness-maintenance.md lost the moved text '$ph'"
+done
+# what stays in the index: the direct-dispatch and Prerequisites lines, and the denial line
+for ph in 'may be dispatched directly by the main session' '**Prerequisites** (plugins the agents invoke)' 'A denial is **policy, not an error**'; do
+  tr '\n' ' ' < "$H/CLAUDE.md" | grep -qF -- "$ph" && ok "CLAUDE.md keeps '$ph'" || fail "CLAUDE.md lost '$ph'"
 done
 
 echo "== 6. Spec/plan pair naming =="

@@ -69,7 +69,7 @@ With no `packs` selection (the template's `null`), install puts in every pack. N
 with the `"packs"` key in `.claude/project.md` (`null` = every pack, `[]` = core only; e.g.
 `["node-ts"]` for a headless Node service), then run `install.sh --update`. An unknown pack, or a
 pack without the packs it requires, is refused before anything changes. A surface no pack covers (an HTTP API, a queue) gets
-a testing guide the project writes itself: see `.claude/CLAUDE.md` § Packs.
+a testing guide the project writes itself: see `.claude/guides/harness-maintenance.md` § Packs.
 
 Check the install:
 
@@ -102,13 +102,13 @@ edited, missing and outdated files, says `packs changed: run install.sh --update
 
 ```
 core/                 installed to <repo>/.claude/
-  CLAUDE.md           entry point: index of rules, agents, hooks
+  CLAUDE.md           entry point: index of rules, guides, agents
   agents/ commands/   the two teams and their slash commands
   rules/              conventions. Claude Code loads every rule into every session and subagent,
                       so each declares a class: `load: always`, or `paths:` (loads once a
                       matching file is touched)
-  guides/             task-specific contracts (research, feature workflow, review), Read only by
-                      the agents and commands that need them
+  guides/             task-specific contracts (research, feature workflow, review) and harness
+                      maintenance, Read only by the agents, commands or sessions that need them
   hooks/              enforcement + session context; hooks/lib/project-config.cjs reads project.md
   templates/          spec, findings, capture sheet
   scripts/            harness-check, verify-quote, prune-session
