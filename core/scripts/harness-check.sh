@@ -2535,24 +2535,36 @@ if [ "$H" = "$ROOT/core" ] && [ -f "$ROOT/install.sh" ]; then
   rm -rf "$RCI"
 fi
 
-# the four review/research agents go narrow (Task 3): no CLAUDE.md/rules of their own, the role's files injected
-RC_FOUR="adversarial-reviewer review-judge research-critic research-judge"
-RC_WANT='["rules/research-discipline.md","project-always","root-claude-md"]'
+# the review, research and helper agents go narrow (Tasks 3-4): no CLAUDE.md/rules of their own, the role's files injected
+RC_REVIEW='["rules/research-discipline.md","project-always","root-claude-md"]'
+RC_GATHER='["rules/research-discipline.md","rules/project/guides-index.md"]'
+RC_RUN='["rules/packs/*/index.md","rules/project/guides-index.md"]'
 RC_MAX=$(sed -n 's/^const CHUNK_MAX = \([0-9]*\).*/\1/p' "$RCJ")
-for a in $RC_FOUR; do
+# "<agent>=<map entry>"; a sentence an audit marks moved is pinned below by a distinctive phrase
+for ae in "adversarial-reviewer=$RC_REVIEW" "review-judge=$RC_REVIEW" "research-critic=$RC_REVIEW" "research-judge=$RC_REVIEW" \
+          "web-reader=$RC_GATHER" "searcher=$RC_GATHER" "writer=$RC_GATHER" "runner=$RC_RUN"; do
+  a=${ae%%=*}; RC_WANT=${ae#*=}
   check "$a.md frontmatter has omitClaudeMd: true" awk 'NR==1&&$0!="---"{exit 1} NR>1&&$0=="---"{exit f?0:1} $0=="omitClaudeMd: true"{f=1} END{if(!f)exit 1}' "$AG/$a.md"
   node -e 'const m=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(JSON.stringify(m[process.argv[2]])===process.argv[3]?0:1)' "$RCM" "$a" "$RC_WANT" \
     && ok "role-context.json maps $a to $RC_WANT" || fail "role-context.json: $a is not mapped to $RC_WANT"
   node -e 'const t=require("fs").readFileSync(process.argv[1],"utf8").replace(/^---\n[\s\S]*?\n---\n/,"");
-    const bad=t.split(/\n\s*\n/).flatMap(p=>p.replace(/\s*\n\s*/g," ").split(/(?<=[.!?])\s+/)).filter(x=>/research-discipline\.md|guides-index\.md/.test(x)&&/\bRead\b/.test(x));
+    const bad=t.split(/\n\s*\n/).flatMap(p=>p.replace(/\s*\n\s*/g," ").split(/(?<=[.!?])\s+/)).filter(x=>/research-discipline\.md|guides-index\.md|packs\/[^ ]*index\.md/.test(x)&&/\bRead\b/.test(x));
     if(bad.length){console.log(bad.join(" | "));process.exit(1)}' "$AG/$a.md" >/dev/null \
-    && ok "$a.md does not tell its role to Read what the map injects" || fail "$a.md tells its role to Read research-discipline.md or guides-index.md, which the hook injects"
+    && ok "$a.md does not tell its role to Read what the map injects" || fail "$a.md tells its role to Read research-discipline.md, guides-index.md or a pack index, which the hook injects"
 done
+# moved sentences (audit.md, `moved` rows): each is pinned by a phrase in the agent file that now carries it
+for ap in "adversarial-reviewer:policy, not an error" "review-judge:policy, not an error" "research-critic:policy, not an error" "research-judge:policy, not an error" \
+          "runner:outlives the step" "searcher:absent at runtime" "writer:absent at runtime"; do
+  grep -qF -- "${ap#*:}" "$AG/${ap%%:*}.md" && ok "${ap%%:*}.md carries the moved sentence '${ap#*:}'" || fail "${ap%%:*}.md lost the moved sentence '${ap#*:}'"
+done
+# web-reader has no Read tool: it gets the guides in its brief and the fallback names what is missing
+grep -qF 'guides arrive in your brief' "$AG/web-reader.md" && ok "web-reader.md says its project guides arrive in the brief" || fail "web-reader.md no longer says its project guides arrive in the brief"
+grep -qF 'role_context: missing' "$AG/web-reader.md" && ok "web-reader.md names role_context: missing for a failed injection" || fail "web-reader.md does not name role_context: missing"
 RC_PATHS=$(node -e 'const m=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));for(const k in m)for(const e of m[k])if(e!=="project-always"&&e!=="root-claude-md")console.log(e)' "$RCM" | sort -u)
 RC_HB=$(printf '%s\n' "$RC_HEAD" | wc -c)
 RC_BAD=""
 for e in $RC_PATHS; do
-  case "$e" in *'*'*) continue ;; esac
+  case "$e" in *'*'*|rules/project/*) continue ;; esac   # a glob, or a file the adopting project supplies
   if [ ! -f "$H/$e" ]; then RC_BAD="$RC_BAD $e(missing)"
   elif [ "$(wc -c < "$H/$e")" -gt $((RC_MAX - RC_HB)) ]; then RC_BAD="$RC_BAD $e($(wc -c < "$H/$e") bytes)"; fi
 done
@@ -2573,10 +2585,10 @@ $PAIR_OK && ok "every -plan.md has a sibling -spec.md or -design.md"
 
 echo "== 7. research-discipline readers =="
 check "rules/research-discipline.md exists" test -f "$H/rules/research-discipline.md"
-for a in research-lead searcher web-reader designer writer incident-investigator repro-driver reviewer; do
+for a in research-lead designer incident-investigator repro-driver reviewer; do
   check "$a.md references research-discipline.md" grep -q "rules/research-discipline.md" "$AG/$a.md"
 done
-for a in research-critic research-judge; do   # injected at dispatch (role-context.json), named without a Read
+for a in research-critic research-judge searcher web-reader writer; do   # injected at dispatch (role-context.json), named without a Read
   check "$a.md names research-discipline.md" grep -q "research-discipline.md" "$AG/$a.md"
 done
 

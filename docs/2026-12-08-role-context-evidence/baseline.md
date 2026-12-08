@@ -46,3 +46,21 @@ First-call input tokens, one dispatch each (trivial brief, fresh `claude -p`, te
 | review-judge | 10,166 |
 | research-critic | 13,448 |
 | research-judge | 11,502 |
+
+## after Task 4
+
+First-call input tokens, one dispatch each (trivial brief, fresh `claude -p`, test project with a
+3,110-byte root CLAUDE.md and two `load: always` project rules, each with its own marker). Per transcript: only the
+index marker is present, the other project rule's marker and the root `CLAUDE.md` marker are absent, and the injected headings
+(`research-discipline.md` and the guides index; the packs' indexes for `runner`) are there. `writer` and `runner` also show a `nested_memory`
+attachment for `.claude/CLAUDE.md`, which Claude Code adds when a role touches a file under `.claude/`; no `instructions` attachment.
+
+| agent | first-call input |
+|---|---|
+| web-reader | 8,046 |
+| searcher | 9,185 |
+| writer | 8,662 |
+| runner | 9,967 |
+
+`web-reader` with a deliberately broken map entry in the test project: the hook emitted `Role context missing: …`
+and the report carried `role_context: missing`; the map was restored.
