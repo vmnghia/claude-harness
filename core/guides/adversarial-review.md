@@ -8,7 +8,7 @@ fresh **judge** (`agents/review-judge.md`) rules on what the hunters cannot sett
 sends what survived to Coder in findings-only mode, then `N` fresh hunters again.
 
 Consumers: `/adversarial-review`, `adversarial-reviewer`, `review-judge`, `coder` (findings-only
-mode). Status blocks follow [`ai-workflow.md`](./ai-workflow.md) § Status block contract; the
+mode). Status blocks follow [`team-contract.md`](./team-contract.md) § Status block contract; the
 severity scale is its `blocker | major | minor | nit`. Every claim carries a provenance label
 per [`research-discipline.md`](../rules/research-discipline.md) § 1.
 

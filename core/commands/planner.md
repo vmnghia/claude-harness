@@ -3,7 +3,8 @@ description: Plan a requirement or FRONT-XXXX ticket into a spec+plan pair — i
 argument-hint: <requirement text | FRONT-XXXX>
 ---
 
-Read `.claude/agents/planner.md` and execute that procedure **inline in
+Read `.claude/agents/planner.md` and `.claude/guides/team-contract.md` (its shared contract: no
+hook injects it into this session), and execute that procedure **inline in
 this session** — do NOT dispatch a subagent. This is the interactive entry
 point: the agent file's "interactive mode" applies (AskUserQuestion
 available, session memory in context). Pass `$ARGUMENTS` verbatim as the

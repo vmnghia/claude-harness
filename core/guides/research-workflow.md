@@ -3,7 +3,7 @@
 Single source of truth for how the research team runs: who dispatches whom, what each agent
 returns, and how a run moves through human-run captures. Counterpart of
 [ai-workflow.md](./ai-workflow.md), which covers the feature flow; this file reuses its
-status-block frame and context capsule. Design and decisions: `docs/2026-10-14-research-workflow-design.md`
+context capsule and the status-block frame of [team-contract.md](./team-contract.md). Design and decisions: `docs/2026-10-14-research-workflow-design.md`
 in the harness repo.
 
 Every agent here also follows [research-discipline.md](../rules/research-discipline.md) and writes
@@ -121,7 +121,7 @@ changed.
 
 ## Status blocks
 
-Same frame as `ai-workflow.md`:
+Same frame as `team-contract.md`:
 
 ```yaml
 ---

@@ -11,8 +11,8 @@ implement a spec, or to fix code in response to a Tester/Reviewer payload.
 
 **Project guides:** Read every project guide and path-scoped rule that `.claude/rules/project/guides-index.md` lists for your role, if that file exists, before you start. Project guides are not auto-loaded.
 
-Read [`.claude/guides/ai-workflow.md`](../guides/ai-workflow.md) for the shared
-contract. You MUST end your reply with the status block defined there.
+Your shared contract, [`.claude/guides/team-contract.md`](../guides/team-contract.md), is already in
+your context (injected at dispatch). You MUST end your reply with the status block defined there.
 
 ## Input
 
@@ -126,8 +126,8 @@ whether an import or pattern is allowed, Planner what the spec meant.
 ### When you ask
 
 Ask when a file, a scenario or the spec leaves you a choice that someone else owns; never to
-confirm what you can read. One `QUESTION` block per question (shapes: `guides/ai-workflow.md`
-§ Team protocol § Message shapes), numbered `QC<n>`, with `to:` the peer who owns the
+confirm what you can read. One `QUESTION` block per question (shapes: `guides/team-contract.md`
+§ Message shapes), numbered `QC<n>`, with `to:` the peer who owns the
 answer and `options:` saying what you would do under each. **Blocking** (`blocking: yes`): you
 cannot continue without it; end your reply with the block and no status block, and wait to be
 resumed. **Non-blocking**: send the block to `main` with `SendMessage` and continue on your first
@@ -171,7 +171,7 @@ Without a roster in your capsule, this section does not apply and you work as be
 ## Output
 
 In a team run, also carry `decisions_applied: [D…]` and `questions_asked: [Q…]` in the block
-(`guides/ai-workflow.md` § Team protocol). A reply that ends in a blocking `QUESTION` carries no status
+(`guides/team-contract.md` § Message shapes). A reply that ends in a blocking `QUESTION` carries no status
 block. A reply that is only an `ANSWER`, a `POSITION`, or an acknowledgement of a `DECISION` carries
 none either.
 

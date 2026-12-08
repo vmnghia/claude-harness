@@ -4,9 +4,11 @@ argument-hint: <FRONT-XXXX> [--run-research] [--fix-ticket=FRONT-YYYY] [--spec=<
 ---
 
 Contract: Read [`.claude/guides/ai-workflow.md`](../guides/ai-workflow.md) first and execute its
-**§ Bug mode** exactly, then its **§ Procedure** from step 3, under its § Team protocol. This
-file selects where each phase runs and how arguments and the owner's answers get in; the steps,
-the blocks, the bounds, the decision rules and the exits live in the guide. The diagnosis is
+**§ Bug mode** exactly, then its **§ Procedure** from step 3, under its § Team protocol, and Read
+[`.claude/guides/team-contract.md`](../guides/team-contract.md) for the blocks you write and forward and the question
+rules. This file selects where each phase runs and how arguments and the owner's answers get in;
+the steps, the bounds, the decision rules and the exits live in the guide, the blocks in the
+contract. The diagnosis is
 [`.claude/commands/research.md`](./research.md) (`commands/research.md`), executed in this
 session. The gate is [`.claude/guides/adversarial-review.md`](../guides/adversarial-review.md)
 § Procedure, run with this session as its orchestrator.

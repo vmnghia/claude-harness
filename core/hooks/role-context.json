@@ -6,5 +6,9 @@
   "web-reader": ["rules/research-discipline.md", "rules/project/guides-index.md"],
   "searcher": ["rules/research-discipline.md", "rules/project/guides-index.md"],
   "writer": ["rules/research-discipline.md", "rules/project/guides-index.md"],
-  "runner": ["rules/packs/*/index.md", "rules/project/guides-index.md"]
+  "runner": ["rules/packs/*/index.md", "rules/project/guides-index.md"],
+  "coder": ["guides/team-contract.md"],
+  "tester": ["guides/team-contract.md"],
+  "reviewer": ["guides/team-contract.md"],
+  "planner": ["guides/team-contract.md"]
 }

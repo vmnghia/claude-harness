@@ -1,8 +1,10 @@
 # AI workflow — shared contract for Planner / Coder / Tester / Reviewer
 
-Single source of truth for the cross-agent contract: how each agent reports
-its result, how the orchestrator routes between them, and what agents are
-not allowed to do. Design history (2026-07-07 rearchitecture) predates the public harness repo.
+Single source of truth for the cross-agent contract: how the orchestrator
+routes between the agents and what agents are not allowed to do. What a peer
+acts on (how it reports its result, the unit-test policy, the message shapes and
+the question rules) is [team-contract.md](./team-contract.md), injected into
+each peer at dispatch. Design history (2026-07-07 rearchitecture) predates the public harness repo.
 
 ## Roles and entry points
 
@@ -60,56 +62,11 @@ Planner emits two files with the same date+slug stem under `.claude/specs/`:
 Callers pass BOTH paths to every dispatch. "Newest `*-spec.md` by filename
 date + its sibling `-plan.md`" is fallback discovery only.
 
-## Status block contract
+## Status blocks and unit tests
 
-Every agent ends its reply with a YAML-style status block:
-
-```yaml
----
-agent: planner | coder | tester | reviewer | orchestrator | lead
-status: <enum-per-agent>
-iteration: <n>                    # test_iter or review_iter, per caller
-spec: .claude/specs/YYYY-MM-DD-<topic>-spec.md
-payload:
-  <agent-specific fields>
----
-```
-
-### Per-agent enum and payload
-
-| Agent    | Status                               | Payload (core fields) |
-| -------- | ------------------------------------ | --------------------- |
-| Planner  | `SPEC_READY` / `NEEDS_CLARIFICATION` | `spec_path`, `plan_path`, `summary`, `is_bug_spec`, `open_questions[]` |
-| Coder    | `IMPLEMENTED` / `BLOCKED`            | `changed_files[]` (each: `path`, `note`), `notes`, `build_result`, `test_result: pass\|fail\|n/a`, `blockers[]` |
-| Tester   | `PASS` / `BUGS_FOUND`; `REPRODUCED` / `NOT_REPRODUCED` (bug mode's red check) | `scenarios_run[]` (each: name, `pass \| fail \| not_run`, a reason with `not_run`), `failures[]` (each: scenario, expected, actual, evidence path of any type, relevant console or log lines); red check: `repro_results[]` (each: scenario, `reproduced \| not_reproduced \| not_executable`, evidence path), `positive_control` |
-| Reviewer | `APPROVED` / `CHANGES_REQUESTED`; `SPEC_APPROVED` / `SPEC_CHANGES_REQUESTED` (bug mode's spec review) | `findings[]` (each: severity, file, line, issue, suggestion), `summary` |
-
-Every peer block may also carry `decisions_applied: [D…]` and `questions_asked: [Q…]`
-(§ Team protocol). A reply that ends in a blocking `QUESTION` block carries no status block.
-
-`severity` values: `blocker | major | minor | nit`. Reviewer emits
-`CHANGES_REQUESTED` iff ≥1 finding is `blocker` or `major`; otherwise
-`APPROVED` (`minor`/`nit` may still appear informationally).
-
-`NEEDS_CLARIFICATION`: in interactive mode Planner asks the user instead of
-emitting it; the status survives only for autonomous-mode hard blockers
-(Jira unreachable, self-contradictory requirement, unknown affected
-surface).
-
-## Unit tests — conditional policy
-
-The flow keys on whether the project has a test runner: `project.md` § Commands
-"Tests" (and the session hook's `tests=present|absent`, from `test_runner_marker`).
-If it has one:
-
-- **Coder** runs the project's test command before reporting; failures mean the work is
-  not done (`test_result` in payload).
-- **Reviewer** maps the spec's `Unit Test Notes` to actual cases; uncovered
-  changed logic is a finding (severity by impact).
-- **Tester** only drives the running app, through each scenario's surface, either way.
-
-If absent: Coder reports `test_result: n/a`; Reviewer may note untested
-logic informationally, never as a blocker.
+How each peer reports its result (the status block, the per-agent enums and payloads, severity)
+and the unit-test policy are in [team-contract.md](./team-contract.md) § Status block contract
+and § Unit tests — conditional policy. The lead's own block is in § What ends the flow.
 
 ## Iteration policy
 
@@ -208,102 +165,12 @@ when the lead calls you; until then answer the questions the lead forwards to yo
 `ANSWER` block, and nothing else." Coder's capsule is the spec and plan as today, plus the
 run-document path and the team's roles.
 
-### Message shapes
+### Peer messages
 
-YAML blocks in `---` fences, last in the reply, one block per phase a message asked for. Ids:
-questions are numbered by the asker with its role letter (`QC1`, `QT1`, `QR1`, `QP1`);
-objections `O<n>`; decisions `D<n>` by the lead.
-
-```yaml
----                                   # QUESTION (any peer → a peer or the lead, via main)
-block: QUESTION
-id: QC1
-from: coder
-to: tester | reviewer | planner | coder | lead
-about: <file:line or spec section>
-question: <one line>
-options:                              # at most three; what the asker would do under each
-  - <answer A → what I would do>
-blocking: yes | no                    # yes: the asker has stopped; no: it continues on the first option
----
-```
-
-```yaml
----                                   # ANSWER (the asked peer → the asker, via main)
-block: ANSWER
-question_id: QC1
-from: tester
-answer: <one line>
-evidence: <file:line, or D<n>>
-is_decision: yes | no                 # "I chose this on purpose" vs "it just happened"
----
-```
-
-```yaml
----                                   # OBJECTION (any peer → the lead)
-block: OBJECTION
-id: O1
-from: tester
-decision_id: D2                       # or answer_id: QC1
-why: <one line>
-evidence: <file:line or scenario>
-would_break: <one line>
----
-```
-
-```yaml
----                                   # POSITION (each peer → the lead, in a council round)
-block: POSITION
-question_id: QC1
-from: planner | coder | tester | reviewer
-position: <one line>
-reasons: [<up to three>]
-risk: <the biggest risk in this position>
----
-```
-
-```yaml
----                                   # DECISION (the lead → every peer in applies_to)
-block: DECISION
-id: D1
-by: lead | council | owner | assumed
-question_id: QC1
-question: <one line>
-decision: <one line>
-applies_to: [coder, tester, reviewer]
-supersedes: D0                        # optional
----
-```
-
-Every peer status block gains two optional fields: `decisions_applied: [D…]` (what it has
-acted on) and `questions_asked: [Q…]`. A reply that ends in a `QUESTION` with `blocking: yes`
-carries **no status block**: it is a pause, not a finished step, and no counter moves.
-
-### Questions
-
-A question is one `QUESTION` and at most one follow-up on the same id. The answer cites a
-file:line or a decision id. After the follow-up the asker accepts, or raises an `OBJECTION` to
-the lead. Nothing is argued in a third message. A pause reply may carry several `QUESTION` blocks in one reply
-when the asker has several independent questions (Reviewer's would-be findings, Tester's
-suspected decisions); the lead gets every answer and resumes the asker **once** with all of them.
-
-- **Blocking** (`blocking: yes`): the asker stops and ends its reply with the block. The lead
-  gets the answer (from the peer named in `to:`, or by deciding), sends every `DECISION` to its
-  `applies_to` first, **then resume the asker** by `SendMessage` with the `ANSWER` or `DECISION`.
-- **Non-blocking** (`blocking: no`): the asker sends the block to `main` by `SendMessage` and
-  continues on its first option. The lead forwards it, and delivers the `ANSWER` to the asker by
-  `SendMessage`. Delivery to a busy peer is not yet measured; until it is, the rule is that the
-  answer is delivered **when the asker next goes idle**, before any resume for another reason,
-  and the asker then reconciles what it did with the answer. The asker's reply to a delivered
-  `ANSWER` is a fresh status block; the step does not advance until it arrives. When a council is
-  convened on a busy peer's non-blocking question, that peer is not woken: its stated
-  first option as its `POSITION`.
-- **Forwarding is verbatim.** The lead copies the block, adds nothing, and sends it to the `to:`
-  peer **by agent id** from the roster. Tester asks Coder "was this a choice?"; Reviewer asks
-  Coder for a rationale; Coder asks Tester how it would drive something or Reviewer whether an
-  import is allowed; anyone asks Planner what the spec meant.
-- **Without a roster** (an agent dispatched by `/coder`, `/tester` or `/reviewer` alone) there is
-  nobody to ask: the agent works as it did before the team protocol.
+The block shapes (`QUESTION`, `ANSWER`, `OBJECTION`, `POSITION`, `DECISION`) and the rules for
+asking, answering and forwarding a question are in [team-contract.md](./team-contract.md)
+§ Message shapes and § Questions. The lead Reads it too: it writes the `DECISION` blocks, resumes
+a blocked asker and delivers non-blocking answers by those rules.
 
 ### Blockers and decisions
 
@@ -587,7 +454,7 @@ Enforced by subagent frontmatter; inline planner uses main-session tools.
 | Tester             | ✅   | —           | project dev server + `ss -ltnp`; stops only the server it started | ✅              | —         | —               | `main` only |
 | Reviewer           | ✅   | —           | read-only git only          | —               | —         | —               | `main` only |
 
-`SendMessage` carries only the team blocks (§ Team protocol), always to `main`; the lead
+`SendMessage` carries only the team blocks ([team-contract.md](./team-contract.md) § Message shapes), always to `main`; the lead
 forwards. Hunters and the judge never have it.
 
 ## Verification rule (inherited)

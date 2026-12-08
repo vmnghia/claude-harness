@@ -698,14 +698,14 @@ printf '[gone](../../src/nope.ts)\n' > "$WT/worktrees/x/.claude/rules/a.md"; pri
 [ "$(dead_links "$WT")" = './rules/b.md -> ../nope.md' ] && ok "dead_links skips .claude/worktrees/ and still reports the harness's own dead link" || fail "dead_links: worktrees not skipped or own link missed: '$(dead_links "$WT" | paste -sd';')'"
 rm -rf "$WT"
 [ -z "$DEAD" ] && ok "no dead relative links in harness markdown" || { fail "dead relative links:"; echo "$DEAD" | sed 's/^/         /'; }
-echo "== 5. Contract linter (agent files ↔ ai-workflow.md) =="
-WF="$H/guides/ai-workflow.md"
+echo "== 5. Contract linter (agent files ↔ team-contract.md) =="
+WF="$H/guides/ai-workflow.md"; TC="$H/guides/team-contract.md"   # the status block and message shapes moved to team-contract.md (2026-12-08)
 pair() { # pair <token> <agent-file-basename>
   local tok="$1" agent="$H/agents/$2"
-  if grep -q "$tok" "$WF" && grep -q "$tok" "$agent"; then
-    ok "'$tok' in ai-workflow.md + $2"
+  if grep -q "$tok" "$TC" && grep -q "$tok" "$agent"; then
+    ok "'$tok' in team-contract.md + $2"
   else
-    fail "'$tok' missing from ai-workflow.md or $2"
+    fail "'$tok' missing from team-contract.md or $2"
   fi
 }
 pair "spec_path" planner.md
@@ -723,7 +723,7 @@ pair "findings" reviewer.md
 pair "APPROVED" reviewer.md
 pair "CHANGES_REQUESTED" reviewer.md
 pair "blocker | major | minor | nit" reviewer.md
-if grep -q "lint_result" "$WF" "$H/agents/coder.md"; then
+if grep -q "lint_result" "$WF" "$TC" "$H/agents/coder.md"; then
   fail "retired field 'lint_result' still referenced"
 else
   ok "retired field 'lint_result' fully gone"
@@ -1328,13 +1328,20 @@ vq 2 "unspecified refused"      "https://0.0.0.0/"                         "priv
 vq 0 "data: positive control"   "data:text/html,$(printf 'a%.0s' $(seq 1 250)) hello world" "MATCH"
 
 echo "== 5g. Team flow (2026-10-22) =="
-# ai-workflow.md is the contract: § Team protocol subsections and § Procedure; new tokens
-for hd in "## Team protocol" "### Roster and run document" "### Message shapes" "### Questions" "### Blockers and decisions" "### Councils" "### Bounds" "### Resume" "## Procedure"; do
+# ai-workflow.md is the lead's contract: § Team protocol subsections and § Procedure; the peers' part
+# (§ Message shapes, § Questions) moved to team-contract.md (2026-12-08); new tokens
+for hd in "## Team protocol" "### Roster and run document" "### Blockers and decisions" "### Councils" "### Bounds" "### Resume" "## Procedure"; do
   grep -qxF "$hd" "$WF" && ok "ai-workflow.md has '$hd'" || fail "ai-workflow.md lacks '$hd'"
 done
-for tok in QUESTION ANSWER OBJECTION POSITION DECISION decisions_applied questions_asked gate_iter "--max-gate-iter" "by: lead | council | owner | assumed" NEEDS_OWNER "then resume the asker" "cannot be settled by the lead" "when the asker next goes idle" '`main` only' "cost line" "standby brief"; do
+for hd in "## Message shapes" "## Questions"; do
+  grep -qxF "$hd" "$TC" && ok "team-contract.md has '$hd'" || fail "team-contract.md lacks '$hd'"
+done
+for tok in QUESTION ANSWER OBJECTION POSITION DECISION decisions_applied gate_iter "--max-gate-iter" "by: lead | council | owner | assumed" NEEDS_OWNER "cannot be settled by the lead" '`main` only' "cost line" "standby brief"; do
   [ "$tok" = "--" ] && continue
   grep -qF -- "$tok" "$WF" && ok "ai-workflow.md mentions $tok" || fail "ai-workflow.md never mentions $tok"
+done
+for tok in questions_asked "then resume the asker" "when the asker next goes idle"; do
+  grep -qF -- "$tok" "$TC" && ok "team-contract.md mentions $tok" || fail "team-contract.md never mentions $tok"
 done
 
 # peers: § Team sections, SendMessage boundary, contract pairs
@@ -1378,12 +1385,12 @@ grep -qF 'switchboard' "$H/CLAUDE.md" && ok "CLAUDE.md says the lead is the swit
 
 # final-review fix pass (2026-10-23)
 grep -qF 'recorded before the hunt was dispatched' "$AR" && grep -qF 'recorded before the hunt was dispatched' "$WF" && ok "only a decision recorded before the hunt withdraws a finding (both guides)" || fail "a lead can mint a decision inside the gate and withdraw a finding"
-grep -qF 'fresh status block; the step does not advance' "$WF" && ok "ai-workflow.md: a delivered ANSWER yields a fresh status block before the step advances" || fail "ai-workflow.md: non-blocking reconcile has no completion"
-grep -qF 'first option as its `POSITION`' "$WF" && ok "ai-workflow.md: a busy asker's first option stands as its POSITION" || fail "ai-workflow.md: council on a busy peer's question unspecified"
+grep -qF 'fresh status block; the step does not advance' "$TC" && ok "team-contract.md: a delivered ANSWER yields a fresh status block before the step advances" || fail "team-contract.md: non-blocking reconcile has no completion"
+grep -qF 'first option as its `POSITION`' "$TC" && ok "team-contract.md: a busy asker's first option stands as its POSITION" || fail "team-contract.md: council on a busy peer's question unspecified"
 grep -qF 'case file'"'"'s `review_iter` is `gate_iter`' "$WF" && ok "ai-workflow.md maps gate_iter to the case file's review_iter" || fail "ai-workflow.md never maps gate_iter to the case file"
 grep -qF 'in a team run, a blocking `QUESTION`' "$CODER" && ok "coder.md: a contradictory spec is a blocking QUESTION in a team run" || fail "coder.md still says BLOCKED for a contradictory spec in every run"
 for a in reviewer tester; do grep -qF 'blocking: yes' "$H/agents/$a.md" && ok "$a: its per-finding question is blocking" || fail "$a: per-finding question blocking-ness unspecified"; done
-grep -qF 'several `QUESTION` blocks in one reply' "$WF" && ok "ai-workflow.md: several questions per pause reply" || fail "ai-workflow.md allows only one QUESTION per reply"
+grep -qF 'several `QUESTION` blocks in one reply' "$TC" && ok "team-contract.md: several questions per pause reply" || fail "team-contract.md allows only one QUESTION per reply"
 grep -qF 'The roster lives in the state block only' "$WF" && ok "ai-workflow.md: no roster broadcast (peers address main only)" || fail "ai-workflow.md still broadcasts a roster nobody uses"
 grep -qF 'send the roster to all' "$FF" && fail "feature-flow still broadcasts the roster" || ok "feature-flow holds no roster broadcast"
 grep -qF '`assumed` decision is treated as `council`' "$WF" && ok "ai-workflow.md: objection to an assumed decision has a route" || fail "ai-workflow.md: objection to an assumed decision has no route"
@@ -1456,7 +1463,7 @@ for pair in "adversarial-reviewer:$hrow" "searcher:$grow" "web-reader:$grow" "wr
   got=$(printf '%s\n' "$KT" | grep -E '^\| `'"$a"'`' | cells3 3)
   [ -n "$want" ] && [ "$got" = "$want" ] && ok "knob table $a ($got) matches the preset table" || fail "knob table $a ('$got') differs from the preset table ('$want')"
 done
-sed -n '/^### Roster and run document/,/^### Message shapes/p' "$WF" 2>/dev/null | grep -qF 'knobs:' \
+sed -n '/^### Roster and run document/,/^### Peer messages/p' "$WF" 2>/dev/null | grep -qF 'knobs:' \
   && ok "ai-workflow.md run-document state block has knobs:" || fail "ai-workflow.md run-document state block lacks knobs:"
 grep -qF 'never re-resolved' "$WF" 2>/dev/null && ok "ai-workflow.md § Resume keeps knobs, never re-resolved" || fail "ai-workflow.md lacks 'never re-resolved'"
 grep -qF 'floored to that width with a warning' "$TH" 2>/dev/null && ok "thoroughness.md § Input floors --max-agents to the width" || fail "thoroughness.md § Input lacks the --max-agents floor"
@@ -2626,6 +2633,36 @@ for e in $RC_PATHS; do
   elif [ "$(wc -c < "$H/$e")" -gt $((RC_MAX - RC_HB)) ]; then RC_BAD="$RC_BAD $e($(wc -c < "$H/$e") bytes)"; fi
 done
 [ -z "$RC_BAD" ] && ok "every literal role-context.json path exists and is ≤ $RC_MAX bytes minus the header" || fail "role-context.json paths missing or over $RC_MAX characters minus the header:$RC_BAD"
+# the team peers receive their contract (Task 6): what a peer acts on moved from ai-workflow.md to
+# guides/team-contract.md, injected at dispatch; inline (/planner, /feature-flow without --auto) a command Reads it
+TC="$H/guides/team-contract.md"; WF="$H/guides/ai-workflow.md"; FF="$H/commands/feature-flow.md"
+check "guides/team-contract.md exists" test -f "$TC"
+TCB=$(wc -c < "$TC" 2>/dev/null || echo 0); TCB=${TCB// /}
+{ [ -f "$TC" ] && [ "$TCB" -le 8500 ]; } && ok "team-contract.md is $TCB bytes, within its 8,500 ceiling" || fail "team-contract.md is missing or $TCB bytes, over its 8,500 ceiling"
+for hd in 'Status block contract' 'Unit tests — conditional policy' 'Message shapes' 'Questions'; do
+  grep -qxF "## $hd" "$TC" 2>/dev/null && ok "team-contract.md has '## $hd'" || fail "team-contract.md lacks '## $hd'"
+  grep -qxE "#{2,3} $hd" "$WF" && fail "ai-workflow.md still has the heading '$hd' (it moved to team-contract.md)" || ok "ai-workflow.md has no '$hd' heading"
+done
+grep -qF '](./team-contract.md)' "$WF" && ok "ai-workflow.md links to team-contract.md" || fail "ai-workflow.md does not link to team-contract.md"
+for a in coder tester reviewer planner; do
+  node -e 'const m=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(JSON.stringify(m[process.argv[2]])===JSON.stringify(["guides/team-contract.md"])?0:1)' "$RCM" "$a" \
+    && ok "role-context.json maps $a to [\"guides/team-contract.md\"]" || fail "role-context.json: $a is not mapped to [\"guides/team-contract.md\"]"
+  awk 'NR==1&&$0!="---"{exit 1} NR>1&&$0=="---"{exit} /^omitClaudeMd:/{f=1} END{exit f?0:1}' "$AG/$a.md" && fail "$a.md has omitClaudeMd (a team peer keeps the shared instructions)" || ok "$a.md has no omitClaudeMd"
+  node -e 'const t=require("fs").readFileSync(process.argv[1],"utf8").replace(/^---\n[\s\S]*?\n---\n/,"");
+    const bad=t.split(/\n\s*\n/).flatMap(p=>p.replace(/\s*\n\s*/g," ").split(/(?<=[.!?])\s+/)).filter(x=>/\bRead\b/.test(x)&&(/team-contract\.md/.test(x)||(/ai-workflow\.md/.test(x)&&/shared contract/.test(x))));
+    if(bad.length){console.log(bad.join(" | "));process.exit(1)}' "$AG/$a.md" >/dev/null \
+    && ok "$a.md is not told to Read ai-workflow.md for the shared contract, nor team-contract.md (injected)" || fail "$a.md still tells its role to Read ai-workflow.md for the shared contract, or team-contract.md, which the hook injects"
+done
+grep -qE 'Read.*guides/team-contract\.md' "$H/commands/planner.md" && ok "commands/planner.md (inline) Reads guides/team-contract.md" || fail "commands/planner.md runs the planner inline without Reading guides/team-contract.md"
+awk '/^- \*\*Planning:\*\*/{f=1;print;next} f&&/^(- |## |$)/{exit} f' "$FF" | tr '\n' ' ' | grep -qE 'Read +`?(\.claude/)?guides/team-contract\.md' \
+  && ok "feature-flow.md: inline planning Reads guides/team-contract.md" || fail "feature-flow.md: inline planning never Reads guides/team-contract.md"
+for c in "$FF" "$H/commands/fix-bug.md"; do   # the lead writes DECISION blocks and delivers answers by § Questions
+  sed -n '/^Contract:/,/^$/p' "$c" | tr '\n' ' ' | grep -qE 'Read.*guides/team-contract\.md' && ok "$(basename "$c"): the lead Reads guides/team-contract.md" || fail "$(basename "$c"): the lead never Reads guides/team-contract.md"
+done
+TCROW=$(grep -F '](./guides/team-contract.md)' "$H/CLAUDE.md" | head -1)
+for c in coder tester reviewer planner '`/planner`' '`/feature-flow`'; do
+  printf '%s' "$TCROW" | grep -qE "(^|[ ,|(])$c([ ,|)]|$)" && ok "CLAUDE.md guides table: team-contract.md row names $c" || fail "CLAUDE.md guides table: no team-contract.md row naming $c"
+done
 
 echo "== 6. Spec/plan pair naming =="
 PAIR_OK=true

@@ -4,9 +4,10 @@ argument-hint: <requirement | FRONT-XXXX> [--auto] [--no-test] [--max-iter=N] [-
 ---
 
 Contract: Read [`.claude/guides/ai-workflow.md`](../guides/ai-workflow.md) first and execute its
-**§ Procedure** exactly, under its § Team protocol. This file selects where each phase runs and
-how arguments and the owner's answers get in; the steps, the blocks, the bounds, the decision
-rules and the exits live in the guide. The gate is
+**§ Procedure** exactly, under its § Team protocol, and Read [`.claude/guides/team-contract.md`](../guides/team-contract.md)
+for the blocks you write and forward and the question rules. This file selects where each phase
+runs and how arguments and the owner's answers get in; the steps, the bounds, the decision rules
+and the exits live in the guide, the blocks in the contract. The gate is
 [`.claude/guides/adversarial-review.md`](../guides/adversarial-review.md) § Procedure, run with
 this session as its orchestrator.
 
@@ -43,7 +44,8 @@ requirement without `--resume` → stop with the final block, `status: NEEDS_CLA
 
 - **Branch gate:** `git rev-parse --abbrev-ref HEAD` in this session; on a shared branch ask the
   owner to branch or proceed. Never create the branch yourself. Always, even with `--auto`.
-- **Planning:** inline in this session without `--auto` (AskUserQuestion allowed); with
+- **Planning:** inline in this session without `--auto` (AskUserQuestion allowed; Read
+  `.claude/guides/team-contract.md` first if you have not, since no hook injects it here); with
   `--auto`, `Agent` with `subagent_type: "planner"` and the context capsule.
 - **Run document:** created and written by you, per the guide § Roster and run document; before
   creating it, `git check-ignore -q .claude/runs/` (trailing slash) and warn once when it fails.
@@ -59,8 +61,8 @@ requirement without `--resume` → stop with the final block, `status: NEEDS_CLA
 - **Switchboard:** a peer reply ending in a blocking `QUESTION` is a pause, not a step: no counter
   moves. Forward it to its `to:` by agent id, or answer it yourself when `to: lead`. Forward the
   `ANSWER` back the same way. A non-blocking `QUESTION` arrives as a message while the asker is
-  busy: forward it, and deliver the answer when you have it (guide § Questions for the delivery
-  rule). Append every block to the run document as it passes through you.
+  busy: forward it, and deliver the answer when you have it (`guides/team-contract.md` § Questions for the
+  delivery rule). Append every block to the run document as it passes through you.
 - **Decisions:** `DECISION` blocks are written by you into the state block and sent to every
   peer in `applies_to` **before** you resume the asker. Print a **cost line** before every
   council round: who is convened and why.
