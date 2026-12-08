@@ -1,1 +1,6 @@
-{}
+{
+  "adversarial-reviewer": ["rules/research-discipline.md", "project-always", "root-claude-md"],
+  "review-judge": ["rules/research-discipline.md", "project-always", "root-claude-md"],
+  "research-critic": ["rules/research-discipline.md", "project-always", "root-claude-md"],
+  "research-judge": ["rules/research-discipline.md", "project-always", "root-claude-md"]
+}

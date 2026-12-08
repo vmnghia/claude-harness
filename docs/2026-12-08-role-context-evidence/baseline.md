@@ -34,3 +34,15 @@ runner                11  40.2 |    4.1    2.5    0.0    0.0    0.0    0.0    1.
 searcher               7  38.3 |    2.3    2.8    0.0    0.0    0.0    0.0    0.9    0.8    0.4    7.4    3.9   16.3    0.0    0.7    0.1    1.8    1.0 |    0.0   0.0 2.59
 web-reader            23  37.7 |    2.9    1.3    0.0    0.0    0.0    0.0    0.9    0.9    1.1    7.6    3.9   16.2    0.0    0.7    0.1    1.1    0.9 |    0.0   0.0 2.60
 ```
+
+## after Task 3
+
+First-call input tokens, one dispatch each (trivial brief, fresh `claude -p`, test project with a
+3,029-byte root CLAUDE.md and two `load: always` project rules; no instruction file loaded, injected headings and markers present).
+
+| agent | first-call input |
+|---|---|
+| adversarial-reviewer | 11,134 |
+| review-judge | 10,166 |
+| research-critic | 13,448 |
+| research-judge | 11,502 |
