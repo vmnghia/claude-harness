@@ -58,7 +58,7 @@ reads it when the trigger applies.
 | Guide | Consumers | Main session reads it when… |
 |---|---|---|
 | [research-workflow.md](./guides/research-workflow.md) | `/research`, research-lead, incident-investigator, repro-driver, searcher, designer, writer, research-critic, research-judge | running or resuming `/research`, or dispatching a research agent directly |
-| [ai-workflow.md](./guides/ai-workflow.md) | `/feature-flow`, `/fix-bug` (§ Bug mode), `/planner`, planner, coder, tester, reviewer (§ Team protocol: the lead is the switchboard; peers message `main` only) | running the team flow or dispatching one of its agents |
+| [ai-workflow.md](./guides/ai-workflow.md) | `/feature-flow`, `/fix-bug` (§ Bug mode), `/planner` (§ Team protocol: the lead is the switchboard; peers message `main` only); coder, tester, reviewer, planner: only the § Team protocol and § Bug mode lines their files cite | running the team flow or dispatching one of its agents |
 | [team-contract.md](./guides/team-contract.md) | coder, tester, reviewer, planner (injected at dispatch), `/planner`, `/feature-flow`, `/fix-bug` (the lead) | planning inline or leading the team flow: status blocks, message shapes, questions |
 | [code-review.md](./guides/code-review.md) | reviewer | triaging review comments (CodeRabbit or human) |
 | [adversarial-review.md](./guides/adversarial-review.md) | `/adversarial-review`, adversarial-reviewer, review-judge, research-critic, research-judge, coder (findings-only mode), reviewer (§ Finding discipline) | running `/adversarial-review`, or dispatching a hunter or the judge directly |

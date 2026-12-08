@@ -2663,6 +2663,14 @@ TCROW=$(grep -F '](./guides/team-contract.md)' "$H/CLAUDE.md" | head -1)
 for c in coder tester reviewer planner '`/planner`' '`/feature-flow`'; do
   printf '%s' "$TCROW" | grep -qE "(^|[ ,|(])$c([ ,|)]|$)" && ok "CLAUDE.md guides table: team-contract.md row names $c" || fail "CLAUDE.md guides table: no team-contract.md row naming $c"
 done
+# the table says a consumer Reads its guide before starting, and CLAUDE.md loads into every peer: the
+# ai-workflow.md row names the peers only scoped to the lines their files cite, never as whole-guide readers
+AWROW=$(grep -F '](./guides/ai-workflow.md)' "$H/CLAUDE.md" | head -1)
+AWSCOPE='coder, tester, reviewer, planner: only the § Team protocol and § Bug mode lines their files cite'
+for c in coder tester reviewer planner; do
+  { printf '%s' "$AWROW" | grep -qF -- "$AWSCOPE" && [ "$(printf '%s' "$AWROW" | grep -oE "(^|[ ,|(])$c([ ,|):]|$)" | wc -l)" = 1 ]; } \
+    && ok "CLAUDE.md guides table: the ai-workflow.md row names $c only scoped to the lines its file cites" || fail "CLAUDE.md guides table: the ai-workflow.md row names $c as a consumer of the whole guide (want '$AWSCOPE')"
+done
 
 echo "== 6. Spec/plan pair naming =="
 PAIR_OK=true
