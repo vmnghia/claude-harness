@@ -4,7 +4,9 @@ For each of the four agents that go narrow (`omitClaudeMd: true`, files injected
 sentence of the eight core `load: always` rules the role acts on, and where it lives once the role no
 longer loads them. `moved` rows are written into the agent file in the same commit. The eight rules:
 autonomy, bug-fixes, delegation, git, multi-session, plugin-skills, research-discipline, working-style.
-The injected set for each agent is `rules/research-discipline.md`, `project-always`, `root-claude-md`.
+The injected set for each agent is `rules/research-discipline.md`, `rules/packs/*/index.md`, `project-always`,
+`root-claude-md`. The pack indexes were added after the final review: they are `load: always` too, and
+this audit first covered only the eight core rules.
 
 ## adversarial-reviewer
 
@@ -38,6 +40,7 @@ The injected set for each agent is `rules/research-discipline.md`, `project-alwa
 | working-style: diffs small, branch decisions asked, decisions in the PR description | in agent file | not an action of a read-only role |
 | research-discipline: every section (provenance labels, positive control, pins, ledger, severity) | injected | rules/research-discipline.md is in the role's map entry |
 | project always-loaded rules and root CLAUDE.md (the project's own) | injected | project-always and root-claude-md in the map entry |
+| pack indexes (rules/packs/<name>/index.md): pins (the versioned docs URLs), the rules and guides they list | injected | rules/packs/*/index.md in the map entry (added after the final review) |
 
 ## review-judge
 
@@ -71,6 +74,7 @@ The injected set for each agent is `rules/research-discipline.md`, `project-alwa
 | working-style: diffs small, branch decisions asked, decisions in the PR description | in agent file | not an action of a read-only role |
 | research-discipline: every section (provenance labels, positive control, pins, ledger, severity) | injected | rules/research-discipline.md is in the role's map entry |
 | project always-loaded rules and root CLAUDE.md (the project's own) | injected | project-always and root-claude-md in the map entry |
+| pack indexes (rules/packs/<name>/index.md): pins (the versioned docs URLs), the rules and guides they list | injected | rules/packs/*/index.md in the map entry (added after the final review) |
 
 ## research-critic
 
@@ -104,6 +108,7 @@ The injected set for each agent is `rules/research-discipline.md`, `project-alwa
 | working-style: diffs small, branch decisions asked, decisions in the PR description | in agent file | not an action of a read-only role |
 | research-discipline: every section (provenance labels, positive control, pins, ledger, severity) | injected | rules/research-discipline.md is in the role's map entry |
 | project always-loaded rules and root CLAUDE.md (the project's own) | injected | project-always and root-claude-md in the map entry |
+| pack indexes (rules/packs/<name>/index.md): pins (the versioned docs URLs), the rules and guides they list | injected | rules/packs/*/index.md in the map entry (added after the final review) |
 | autonomy / git: Bash limited to read-only git, git grep at a pinned SHA, scratchpad scripts, verify-quote.sh | hook: review-bash-gate | the gate gives the two research types git grep and verify-quote.sh; the agent file lists the same |
 
 ## research-judge
@@ -138,13 +143,15 @@ The injected set for each agent is `rules/research-discipline.md`, `project-alwa
 | working-style: diffs small, branch decisions asked, decisions in the PR description | in agent file | not an action of a read-only role |
 | research-discipline: every section (provenance labels, positive control, pins, ledger, severity) | injected | rules/research-discipline.md is in the role's map entry |
 | project always-loaded rules and root CLAUDE.md (the project's own) | injected | project-always and root-claude-md in the map entry |
+| pack indexes (rules/packs/<name>/index.md): pins (the versioned docs URLs), the rules and guides they list | injected | rules/packs/*/index.md in the map entry (added after the final review) |
 | autonomy / git: Bash limited to read-only git, git grep at a pinned SHA, scratchpad scripts, verify-quote.sh | hook: review-bash-gate | the gate gives the two research types git grep and verify-quote.sh; the agent file lists the same |
 
 # Role context audit: the helpers (Task 4)
 
 `web-reader`, `searcher`, `writer` and `runner` go narrow the same way. Their injected set is
-`rules/research-discipline.md` and `rules/project/guides-index.md` (`runner`: the packs' `index.md`
-files and `rules/project/guides-index.md`); the project's other `load: always` rules and the root
+`rules/research-discipline.md`, the packs' `index.md` files and `rules/project/guides-index.md`
+(`runner`: the packs' `index.md` files and `rules/project/guides-index.md`; the three others got the
+pack indexes after the final review); the project's other `load: always` rules and the root
 `CLAUDE.md` are no longer loaded. `moved` rows are written into the agent file in the same commit and
 pinned by a `grep -qF` in harness-check § 5m.  The three research helpers share most rows; each table lists them anyway.
 
@@ -171,6 +178,7 @@ pinned by a `grep -qF` in harness-check § 5m.  The three research helpers share
 | delegation: dispatch lookups to searcher, web-reader, runner; read their results | in agent file | the role dispatches nothing (no Agent tool) |
 | research-discipline: every section (provenance labels, positive control, pins, ledger, severity) | injected | rules/research-discipline.md is in the role's map entry |
 | project guides index (rules/project/guides-index.md) | injected | in the role's map entry; the guides it lists stay a Read (a paste in the brief for web-reader) |
+| pack indexes (rules/packs/<name>/index.md): pins (the versioned docs URLs), the rules and guides they list | injected | rules/packs/*/index.md in the map entry (added after the final review) |
 
 ## searcher
 
@@ -195,6 +203,7 @@ pinned by a `grep -qF` in harness-check § 5m.  The three research helpers share
 | delegation: dispatch lookups to searcher, web-reader, runner; read their results | in agent file | the role dispatches nothing (no Agent tool) |
 | research-discipline: every section (provenance labels, positive control, pins, ledger, severity) | injected | rules/research-discipline.md is in the role's map entry |
 | project guides index (rules/project/guides-index.md) | injected | in the role's map entry; the guides it lists stay a Read (a paste in the brief for web-reader) |
+| pack indexes (rules/packs/<name>/index.md): pins (the versioned docs URLs), the rules and guides they list | injected | rules/packs/*/index.md in the map entry (added after the final review) |
 
 ## writer
 
@@ -219,6 +228,7 @@ pinned by a `grep -qF` in harness-check § 5m.  The three research helpers share
 | delegation: dispatch lookups to searcher, web-reader, runner; read their results | in agent file | the role dispatches nothing (no Agent tool) |
 | research-discipline: every section (provenance labels, positive control, pins, ledger, severity) | injected | rules/research-discipline.md is in the role's map entry |
 | project guides index (rules/project/guides-index.md) | injected | in the role's map entry; the guides it lists stay a Read (a paste in the brief for web-reader) |
+| pack indexes (rules/packs/<name>/index.md): pins (the versioned docs URLs), the rules and guides they list | injected | rules/packs/*/index.md in the map entry (added after the final review) |
 
 ## runner
 

@@ -171,7 +171,7 @@ probe recipes: [2026-12-08-role-context-evidence/](./2026-12-08-role-context-evi
 
 **Interfaces:**
 - Consumes: the map format and `--plan` from Task 2.
-- Produces: map entries `"<agent>": ["rules/research-discipline.md", "project-always", "root-claude-md"]` for the four.
+- Produces: map entries `"<agent>": ["rules/research-discipline.md", "rules/packs/*/index.md", "project-always", "root-claude-md"]` for the four (pack indexes added after the final review).
 
 - [ ] **Step 1: Audit.** In `audit.md`, one table per agent: every sentence of the eight core
   `load: always` rules the role acts on → `in agent file` / `injected` / `hook: <name>` /
@@ -201,7 +201,8 @@ probe recipes: [2026-12-08-role-context-evidence/](./2026-12-08-role-context-evi
 
 **Interfaces:**
 - Produces: map entries `web-reader`, `searcher`, `writer` →
-  `["rules/research-discipline.md", "rules/project/guides-index.md"]`; `runner` →
+  `["rules/research-discipline.md", "rules/packs/*/index.md", "rules/project/guides-index.md"]` (pack
+  indexes added after the final review); `runner` →
   `["rules/packs/*/index.md", "rules/project/guides-index.md"]`.
 
 - [ ] **Step 1: Audit** the four, as in Task 3. Expected to move text for `runner` only

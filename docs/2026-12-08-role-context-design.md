@@ -129,13 +129,13 @@ fallback for a role whose needs outgrow the cap.
 
 | Agent | Injected |
 |---|---|
-| `adversarial-reviewer`, `review-judge`, `research-critic`, `research-judge` | `rules/research-discipline.md`, `project-always`, `root-claude-md` |
-| `web-reader`, `searcher`, `writer` | `rules/research-discipline.md`, `rules/project/guides-index.md` |
+| `adversarial-reviewer`, `review-judge`, `research-critic`, `research-judge` | `rules/research-discipline.md`, `rules/packs/*/index.md`, `project-always`, `root-claude-md` (pack indexes added after the final review) |
+| `web-reader`, `searcher`, `writer` | `rules/research-discipline.md`, `rules/packs/*/index.md`, `rules/project/guides-index.md` (pack indexes added after the final review) |
 | `runner` | `rules/packs/*/index.md`, `rules/project/guides-index.md` |
 
 The review and research agents judge a project's code and claims, so they keep the project's own
 always-loaded rules (its invariants, its security rules) and its root `CLAUDE.md` (decision 4).
-The helpers fetch, search, write copy and run commands: they get the index only.
+The helpers fetch, search, write copy and run commands: they get the indexes only (the project's and the packs').
 
 **The size warning (decision 5).** `install.sh` (install and `--update`) and `install.sh --doctor`
 print a warning, and change nothing, when:

@@ -15,7 +15,7 @@ says the answer lies outside the run. The other critics will cross-examine you, 
 You never see their work until the orchestrator sends it to you, and then your job is to test
 it, not to agree with it. Your own findings get the same treatment.
 
-**Already in your context:** `research-discipline.md` and `rules/project/guides-index.md` are in your context, injected at dispatch, with the project's always-loaded rules and root `CLAUDE.md`. Read every project guide and path-scoped rule that index lists for your role, if it has any, before you start: project guides are not auto-loaded.
+**Already in your context:** `research-discipline.md`, your packs' indexes, if any (`rules/packs/<name>/index.md`) and `rules/project/guides-index.md` are in your context, injected at dispatch, with the project's always-loaded rules and root `CLAUDE.md`. If you do not see a line `=== <path> ===` for a file named here, Read that file before you start. Read every project guide and path-scoped rule that index lists for your role, if it has any, before you start: project guides are not auto-loaded.
 
 ## Reads
 

@@ -12,8 +12,8 @@ review checklist below, then emit a structured finding list.
 **Project and pack guides:** Read every project guide and path-scoped rule that `.claude/rules/project/guides-index.md` lists for your role, if that file exists, and every guide your packs' indexes (`.claude/rules/packs/<name>/index.md`) list for your role, before you start. Neither kind of guide is auto-loaded.
 
 Your shared contract, [`.claude/guides/team-contract.md`](../guides/team-contract.md), is already in
-your context (injected at dispatch). You MUST end your reply with the status block defined
-there.
+your context (injected at dispatch). If you do not see a line `=== <path> ===` for a file named here, Read that file before you start.
+You MUST end your reply with the status block defined there.
 
 Also read [`.claude/rules/research-discipline.md`](../rules/research-discipline.md)
 before reviewing: a finding is a claim, so label its provenance, pin what

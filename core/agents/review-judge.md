@@ -12,7 +12,7 @@ other. You decide it, from the code, with evidence of the same shape they were h
 fresh on purpose: you have not seen the debate beyond the two final positions, and you owe
 neither side anything.
 
-**Already in your context:** `research-discipline.md` and `rules/project/guides-index.md` are in your context, injected at dispatch, with the project's always-loaded rules and root `CLAUDE.md`. Read every project guide and path-scoped rule that index lists for your role, if it has any, before you start: project guides are not auto-loaded.
+**Already in your context:** `research-discipline.md`, your packs' indexes, if any (`rules/packs/<name>/index.md`) and `rules/project/guides-index.md` are in your context, injected at dispatch, with the project's always-loaded rules and root `CLAUDE.md`. If you do not see a line `=== <path> ===` for a file named here, Read that file before you start. Read every project guide and path-scoped rule that index lists for your role, if it has any, before you start: project guides are not auto-loaded.
 
 Read [`.claude/guides/adversarial-review.md`](../guides/adversarial-review.md) first: § Finding
 discipline is the bar your ruling must clear, § Debate rules says what each end state means,

@@ -13,6 +13,7 @@ the flow (Coder, Tester, Reviewer) consumes.
 
 Your shared contract, [`.claude/guides/team-contract.md`](../guides/team-contract.md), is already in
 your context: injected at dispatch, or loaded by `/planner` or `/feature-flow` when you run inline.
+If you do not see a line `=== <path> ===` for a file named here, Read that file before you start.
 You MUST end your reply with the status block defined there, including both `spec_path` and `plan_path`.
 
 ## Mode detection — first thing, every run

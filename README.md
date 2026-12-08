@@ -33,7 +33,8 @@ checks, and dead links.
 
 ## Requirements
 
-- Claude Code, `git`, `bash`, `node` ≥18, `sha256sum`.
+- Claude Code, `git`, `bash`, `node` ≥18, `sha256sum`. Claude Code ≥ 2.1.271 for the role-context
+  saving: older versions ignore `omitClaudeMd`, so the narrow agents load every rule as before.
 - Plugins the agents invoke: `superpowers` (brainstorming, plans, code-review reception) and
   `chrome-devtools-mcp` (Tester, repro driver, designer).
 - Optional, used when your project has them: `atlassian` (Jira/Confluence), a Sentry MCP, a
@@ -104,8 +105,9 @@ edited, missing and outdated files, says `packs changed: run install.sh --update
 core/                 installed to <repo>/.claude/
   CLAUDE.md           entry point: index of rules, guides, agents
   agents/ commands/   the two teams and their slash commands
-  rules/              conventions. Claude Code loads every rule into every session and subagent,
-                      so each declares a class: `load: always`, or `paths:` (loads once a
+  rules/              conventions. Claude Code loads every rule into every session and subagent
+                      (an agent with `omitClaudeMd: true` gets only its hooks/role-context.json
+                      files), so each declares a class: `load: always`, or `paths:` (loads once a
                       matching file is touched)
   guides/             task-specific contracts (research, feature workflow, review) and harness
                       maintenance, Read only by the agents, commands or sessions that need them

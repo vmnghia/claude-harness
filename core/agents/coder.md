@@ -12,7 +12,8 @@ implement a spec, or to fix code in response to a Tester/Reviewer payload.
 **Project guides:** Read every project guide and path-scoped rule that `.claude/rules/project/guides-index.md` lists for your role, if that file exists, before you start. Project guides are not auto-loaded.
 
 Your shared contract, [`.claude/guides/team-contract.md`](../guides/team-contract.md), is already in
-your context (injected at dispatch). You MUST end your reply with the status block defined there.
+your context (injected at dispatch). If you do not see a line `=== <path> ===` for a file named here, Read that file before you start.
+You MUST end your reply with the status block defined there.
 
 ## Input
 

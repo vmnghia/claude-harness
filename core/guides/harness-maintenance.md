@@ -7,8 +7,9 @@ command, hook or pack selection) or explains a hook denial. Nothing auto-loads t
 ## Loading classes
 
 Claude Code loads every `rules/**/*.md` at session start, recursively, into the main session **and
-every subagent** (measured 2026-10-19). That's paid per session and per dispatch, so every rule
-declares one of three **loading classes**. `harness-check` §5e fails an unmarked rule.
+every subagent** (measured 2026-10-19), except an agent with `omitClaudeMd: true`: it gets only what
+`hooks/role-context.json` lists for it ([§ Role context](#role-context)). That's paid per session and
+per dispatch, so every rule declares one of three **loading classes**. `harness-check` §5e fails an unmarked rule.
 
 1. **Always loaded**, frontmatter `load: always`: safety and conduct rules a session might need
    without knowing it. When in doubt, a rule goes here.
@@ -19,7 +20,7 @@ declares one of three **loading classes**. `harness-check` §5e fails an unmarke
 
 **Project-owned rules go in `rules/project/`, and project guides in `guides/project/`.** The
 installer writes neither. Project guides are listed in `rules/project/guides-index.md`, which is
-class 1, so every agent sees which ones its role reads.
+class 1 and injected into every narrow role, so every agent sees which ones its role reads.
 
 When adding a convention, prefer extending an existing rule file. Add a new file only when the
 topic doesn't fit, then index it in [`CLAUDE.md` § Rules](../CLAUDE.md#rules) **with its class**.
@@ -77,6 +78,7 @@ Registered in [settings.json](../settings.json) unless noted.
 | `session-context.sh` | SessionStart | prints branch, dirty files, newest spec+plan, test-runner presence, harness drift, project `.js` under `.claude/` that loads as an ES module (`esm_js=`), this session's `session=` id, and any active lock |
 | `confluence-draft-gate.sh` | PreToolUse, **in `research-lead.md`'s frontmatter** | research-lead may write Confluence drafts only |
 | `quote-verify-gate.sh` | Stop and PreToolUse(`SubagentHandback`), **in `web-reader.md`'s frontmatter** | every quote web-reader cites must be a verbatim substring of its page, checked before the report reaches the caller; every pass is logged |
+| `role-context.sh` | SubagentStart, chunks 1-4 | injects the dispatched role's files from `hooks/role-context.json` ([§ Role context](#role-context)); an unmapped agent gets nothing; never blocks a dispatch |
 | `review-bash-gate.sh` | PreToolUse(Bash) | for calls whose `agent_type` is `adversarial-reviewer`, `review-judge`, `research-critic` or `research-judge` only: allows read-only git and throwaway scripts under the session scratchpad, denies the rest, fails closed; the two research types also get `git grep` and `verify-quote.sh`; every other caller passes |
 
 Hooks read project facts through `hooks/lib/project-config.cjs` and fall back to defaults when
@@ -89,6 +91,34 @@ vendored `vendor/js-yaml.min.cjs` (v4.1.0, MIT).
 
 **Agent files load at session start.** An edit to `agents/*.md`, its frontmatter hooks included,
 reaches only sessions started afterwards. Test agent and hook changes in a fresh `claude -p`.
+
+## Role context
+
+Agents with `omitClaudeMd: true` in their frontmatter (Claude Code ≥ 2.1.271) load no `CLAUDE.md`
+and no `rules/`. `hooks/role-context.sh`, registered as four SubagentStart hooks, injects what
+[`hooks/role-context.json`](../hooks/role-context.json) lists for the dispatched agent instead. The
+team peers get `guides/team-contract.md` the same way, on top of what they load.
+
+- **The map**: `{ "<agent>": [<entry>, …] }`. An entry is a path relative to `.claude/` with at most
+  one `*`, or one of two words: `project-always` (every `rules/project/*.md` with `load: always`,
+  `guides-index.md` first) and `root-claude-md` (the repo's own `CLAUDE.md`). An entry with a `..`
+  segment or an absolute path is skipped. An agent not in the map gets nothing.
+- **Chunks**: whole files, in list order, first-fit into four chunks of at most 9,000 UTF-8 bytes,
+  header included. A file is never cut.
+- **Fallback lines**: chunk 1 ends with `Read <path> before you start.` for each file that fits no
+  chunk and each existing `@<path>` import target of an injected file; a role without Read gets one
+  `Role context missing: …` line instead. For a dispatch the hook never reached, each mapped agent
+  file says to Read any file it names whose `=== <path> ===` line is absent (web-reader: report
+  `role_context: missing`).
+- **Log**: `.claude/logs/role-context.log` (an unreadable map, a skipped entry, any other error).
+  `node .claude/hooks/lib/role-context.cjs --plan <agent>` shows where each file lands; install,
+  `--update` and `--doctor` warn about a file too large to inject.
+- **Making an agent narrow**: add `omitClaudeMd: true` to its frontmatter and a map entry
+  (harness-check fails a narrow agent without one), then audit every sentence of the `load: always`
+  rules the role acts on: each one is injected, written into the agent file, or enforced by a hook.
+  List `rules/packs/*/index.md` in the entry: pack indexes are `load: always`, so a narrow role
+  without them loses their pins (the versioned docs URLs) and the rules they list. Give the agent
+  file the fallback clause.
 
 ## Maintaining the harness
 

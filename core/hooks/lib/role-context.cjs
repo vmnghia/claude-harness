@@ -10,7 +10,8 @@
 // (expanded sorted), or one of two words:
 //   project-always  every .claude/rules/project/*.md whose frontmatter has `load: always`, guides-index.md first
 //   root-claude-md  <project>/CLAUDE.md (not .claude/CLAUDE.md, not the user's global one)
-// A missing file is skipped. An unmapped agent (built-in, plugin, any agent not listed) gets nothing.
+// A missing file is skipped. An entry with a `..` segment or an absolute path would leave .claude/: it is
+// skipped and logged. An unmapped agent (built-in, plugin, any agent not listed) gets nothing.
 //
 // Packing: the role's files, in list order, whole, first-fit into chunks 1-4 of at most CHUNK_MAX UTF-8
 // bytes: the header line, then per file a line `=== <path> ===`, its text (a leading frontmatter block
@@ -18,6 +19,12 @@
 // with `Read <path> before you start.` for it (chunk 1 keeps room for those lines), or, for a role whose
 // agent file lists tools without Read, one `Role context missing: …` line its report must carry.
 // Chunks arrive in no fixed order, so each stands alone.
+//
+// @imports: an injected file's `@<path>` tokens (Claude Code's import syntax: `@` and a relative or `~/`
+// path, at a line start or after whitespace, outside code fences and backticks) are not inlined. A token
+// whose target exists as a file, relative to the importing file's directory or to ~, gets the same
+// fallback line in chunk 1, unless that target is injected itself. Any other token (@username, an email,
+// a missing file) is ignored.
 //
 // --plan: <where> is a chunk number, `read` (fits no chunk) or `missing`; <bytes> is what the file
 // injects (frontmatter stripped; 0 when missing). install.sh and harness-check use it: nothing else
@@ -30,7 +37,7 @@
 // Never fails a dispatch: every path exits 0. Stdin that is not a SubagentStart JSON with agent_type →
 // nothing. An unreadable map → nothing, one line in .claude/logs/role-context.log. Any other error →
 // logged, and chunk 1 names the role's entries for reading.
-const fs = require("fs"), path = require("path");
+const fs = require("fs"), path = require("path"), os = require("os");
 const CHUNK_MAX = 9000, CHUNKS = 4;
 const HEADER = "These harness files are already in your context (injected at dispatch). Do not Read them again.";
 const PROJECT = process.env.CLAUDE_PROJECT_DIR || process.cwd();
@@ -87,14 +94,37 @@ function expand(pattern) { // a path under .claude/ with one `*` → the existin
     .sort();
 }
 
-function resolve(entries) { // → [{ rel, abs }]: rel is relative to the repo root; first occurrence wins
-  const out = [], seen = new Set();
+const escapes = (e) => path.isAbsolute(e) || e.split(/[\\/]/).includes(".."); // the entry would leave .claude/
+
+function resolve(entries) { // → { files: [{ rel, abs }], rejected }: rel is relative to the repo root; first occurrence wins
+  const out = [], seen = new Set(), rejected = [];
   const add = (rel, abs) => { if (!seen.has(abs)) { seen.add(abs); out.push({ rel, abs }); } };
   for (const e of entries) {
     if (e === "root-claude-md") add("CLAUDE.md", path.join(PROJECT, "CLAUDE.md"));
+    else if (escapes(e)) rejected.push(e);
     else if (e === "project-always") for (const n of projectAlways()) add(".claude/rules/project/" + n, path.join(DOT, "rules", "project", n));
     else if (e.includes("*")) for (const r of expand(e)) add(".claude/" + r, path.join(DOT, r));
     else add(".claude/" + e, path.join(DOT, e));
+  }
+  return { files: out, rejected };
+}
+
+// The existing files a body imports with `@<path>`, as [{ rel, abs }]; rel is repo-relative, `~/…` for a
+// `~/` token, else absolute. Fenced blocks and backtick spans are skipped; trailing punctuation is not the path's.
+function imports(body, abs) {
+  const out = [];
+  let fence = false;
+  for (const line of body.split(/\r?\n/)) {
+    if (/^\s*(```|~~~)/.test(line)) { fence = !fence; continue; }
+    if (fence) continue;
+    for (const m of line.replace(/(`+).*?\1/g, " ").matchAll(/(?:^|\s)@(\S+)/g)) {
+      const tok = m[1].replace(/[.,;:!?)\]'"]+$/, "");
+      if (!tok || tok.startsWith("/")) continue;
+      const home = tok.startsWith("~/"), target = home ? path.join(os.homedir(), tok.slice(2)) : path.resolve(path.dirname(abs), tok);
+      try { if (!fs.statSync(target).isFile()) continue; } catch (e) { continue; }
+      const inRepo = path.relative(PROJECT, target);
+      out.push({ abs: target, rel: home ? "~/" + path.relative(os.homedir(), target) : inRepo.startsWith("..") || path.isAbsolute(inRepo) ? target : inRepo });
+    }
   }
   return out;
 }
@@ -124,12 +154,13 @@ function room(rel) {
 }
 
 function plan(entries, noRead) {
-  const files = resolve(entries).map((f) => {
+  const { files: resolved, rejected } = resolve(entries);
+  const files = resolved.map((f) => {
     let text;
     try { text = fs.readFileSync(f.abs, "utf8"); }
     catch (e) { if (["ENOENT", "ENOTDIR", "EISDIR"].includes(e.code)) return { ...f, where: "missing", size: 0 }; throw e; }
     const body = splitFrontmatter(text)[1], p = piece(f.rel, body);
-    return { ...f, size: bytes(body), piece: p, cost: bytes(p) };
+    return { ...f, body, size: bytes(body), piece: p, cost: bytes(p) };
   });
   const present = files.filter((f) => f.where !== "missing"), head = bytes(HEADER + "\n");
   // Chunk 1 ends with the fallback lines, which depend on what is left out: re-pack with chunk 1 that
@@ -140,8 +171,12 @@ function plan(entries, noRead) {
       const k = used.findIndex((u, j) => u + f.cost <= CHUNK_MAX - (j === 0 ? reserve : 0));
       if (k === -1) { f.where = "read"; left.push(f); } else { f.where = k + 1; used[k] += f.cost; chunks[k].push(f); }
     }
-    const tail = fallback(left.map((f) => f.rel), noRead), need = bytes(tail);
-    if (used[0] + need <= CHUNK_MAX || need <= reserve) return { files, chunks, tail };
+    // what is named for reading: the files left out, then the existing @import targets of the injected ones
+    const injected = new Set(present.filter((f) => f.where !== "read").map((f) => f.abs)), named = new Set(), rels = [];
+    for (const f of [...left, ...present.filter((g) => injected.has(g.abs)).flatMap((g) => imports(g.body, g.abs))])
+      if (!injected.has(f.abs) && !named.has(f.abs)) { named.add(f.abs); rels.push(f.rel); }
+    const tail = fallback(rels, noRead), need = bytes(tail);
+    if (used[0] + need <= CHUNK_MAX || need <= reserve) return { files, chunks, tail, rejected };
     reserve = need;
   }
 }
@@ -184,11 +219,13 @@ function hook(chunk, input) {
   let noRead = false;
   try {
     noRead = withoutRead(agent);
-    emit(chunkText(plan(roleEntries(map, agent), noRead), chunk));
+    const p = plan(roleEntries(map, agent), noRead);
+    if (chunk === 1 && p.rejected.length) log(agent, "map entries outside .claude/ skipped: " + p.rejected.join(", "));
+    emit(chunkText(p, chunk));
   } catch (e) {
     if (chunk !== 1) return;
     log(agent, e.message);
-    emit(fallback((Array.isArray(raw) ? raw : []).filter((x) => typeof x === "string").map(entryPath), noRead));
+    emit(fallback((Array.isArray(raw) ? raw : []).filter((x) => typeof x === "string" && (x === "root-claude-md" || !escapes(x))).map(entryPath), noRead));
   }
 }
 

@@ -14,8 +14,8 @@ its surface, and report PASS/FAIL with evidence.
 
 Read [`.claude/rules/verification.md`](../rules/verification.md) for
 the project's verification standards. Your shared contract, [`.claude/guides/team-contract.md`](../guides/team-contract.md),
-is already in your context (injected at dispatch). You MUST end your reply with the status
-block defined there.
+is already in your context (injected at dispatch). If you do not see a line `=== <path> ===` for a file named here, Read that file before you start.
+You MUST end your reply with the status block defined there.
 
 ## Input
 

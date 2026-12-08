@@ -2443,7 +2443,8 @@ node -e 'const s=require(process.argv[1]),want=[1,2,3,4].map(n=>"\"$CLAUDE_PROJE
 RCX=$(mktemp -d); mkdir -p "$RCX/.claude/hooks" "$RCX/.claude/rules/rc" "$RCX/.claude/rules/project" "$RCX/.claude/agents"
 rcmap() { printf '%s' "$1" > "$RCX/.claude/hooks/role-context.json"; }   # rcmap <json>: the fixture map
 RCOUT=""; RCRC=0
-rcrun() { RCOUT=$(printf '%s' "$2" | CLAUDE_PROJECT_DIR="$RCX" bash "$RCS" "$1" 2>/dev/null); RCRC=$?; }   # rcrun <chunk> <stdin>
+RCHOME=$HOME
+rcrun() { RCOUT=$(printf '%s' "$2" | HOME="$RCHOME" CLAUDE_PROJECT_DIR="$RCX" bash "$RCS" "$1" 2>/dev/null); RCRC=$?; }   # rcrun <chunk> <stdin>; HOME is $RCHOME
 rcin() { printf '{"session_id":"s","agent_id":"a1","agent_type":"%s","hook_event_name":"SubagentStart"}' "$1"; }
 rctext() { printf '%s' "$RCOUT" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s).hookSpecificOutput;
   if(j.hookEventName!=="SubagentStart")throw 0;process.stdout.write(j.additionalContext)}catch{process.stdout.write("INVALID")}})'; }
@@ -2500,6 +2501,13 @@ rcall rt
 rcall ms
 { [ "$(rcplan ms | cut -f1,3 | paste -sd' ')" = "$(printf 'missing\t.claude/rules/rc/nope.md 1\t.claude/rules/rc/b.md')" ] && [ -z "$RCBAD" ] && ! printf '%s' "$RCT1" | grep -qF 'nope.md' && [ "$(rcone '# Beta rule')" = 1 ]; } \
   && ok "a missing file is 'missing' in --plan and silently skipped" || fail "missing file: $(rcplan ms | paste -sd' ') / $RCT1"
+# a map entry that leaves .claude/ (a `..` segment, a glob under one, an absolute path) is skipped and logged once
+printf '# Outside rule\n' > "$RCX/outside.md"
+RCLOG="$RCX/.claude/logs/role-context.log"; RCL0=$(cat "$RCLOG" 2>/dev/null | wc -l)
+rcmap "{\"esc\":[\"../outside.md\",\"../outs*.md\",\"$RCX/outside.md\",\"rules/rc/b.md\"]}"; rcall esc
+{ [ -z "$RCBAD" ] && [ "$(rcone '# Outside rule')" = 0 ] && [ "$(rcone '# Beta rule')" = 1 ] && ! printf '%s' "$RCT1" | grep -qF 'outside.md' \
+  && [ "$(cat "$RCLOG" 2>/dev/null | wc -l)" = $((RCL0 + 1)) ]; } \
+  && ok "map entries with '..' or an absolute path are skipped, the rest injects, one log line" || fail "escaping map entries: Outside heading $(rcone '# Outside rule')×, log lines $RCL0 → $(cat "$RCLOG" 2>/dev/null | wc -l): $(printf '%s' "$RCT1" | head -c 300)"
 # unclosed frontmatter and CRLF are injected byte-for-byte (Review Focus 3)
 printf -- '---\nload: always\n# Open rule\nbody\n' > "$RCX/.claude/rules/rc/open.md"
 printf '# Crlf rule\r\nline one\r\n---\r\nline two\r\n' > "$RCX/.claude/rules/rc/crlf.md"
@@ -2526,8 +2534,29 @@ rcmap '{"noread":["rules/rc/big.md","rules/rc/b.md"],"ghost":["rules/rc/big.md"]
   && ok "a role without Read gets the 'Role context missing: …' line, not a Read line" || fail "a role without Read: $(printf '%s' "$RCT1" | tail -2)"
 rcrun 1 "$(rcin ghost)"; RCT1=$(rctext)
 printf '%s\n' "$RCT1" | grep -qxF 'Read .claude/rules/rc/big.md before you start.' && ok "a mapped name with no agent file gets the Read line" || fail "a mapped name with no agent file: $RCT1"
+# @imports in an injected file are not inlined: an existing target (relative to the importing file, or ~/)
+# gets a Read line in chunk 1; a missing target, an email, an @token in backticks or a code fence, and a
+# target that is itself injected get none; a role without Read names the targets in its missing line
+mkdir -p "$RCX/home"; RCHOME="$RCX/home"
+for f in AGENTS CODE FENCE; do printf '# %s file\n' "$f" > "$RCX/$f.md"; done; printf '# Mail file\n' > "$RCX/example.com"
+printf '# Home file\n' > "$RCX/home/.rc-home.md"; printf '# Sub file\n' > "$RCX/.claude/rules/rc/sub.md"
+printf '# Imp rule\nUse @sub.md here.\n' > "$RCX/.claude/rules/rc/imp.md"
+printf '# Root file\nSee @AGENTS.md.\nNot @nobody, nor a@example.com, nor `@CODE.md`.\n```\n@FENCE.md\n```\nHome: @~/.rc-home.md and @.claude/rules/rc/imp.md\n' > "$RCX/CLAUDE.md"
+rcmap '{"imp":["root-claude-md","rules/rc/imp.md"],"noread":["root-claude-md"]}'; rcall imp
+{ [ -z "$RCBAD" ] && [ "$(printf '%s\n' "$RCT1" | grep -c '^Read ')" = 3 ] && printf '%s\n' "$RCT1" | grep -qxF 'Read AGENTS.md before you start.' \
+  && printf '%s\n' "$RCT1" | grep -qxF 'Read ~/.rc-home.md before you start.' && printf '%s\n' "$RCT1" | grep -qxF 'Read .claude/rules/rc/sub.md before you start.' \
+  && [ "$(rcone '# AGENTS file')" = 0 ] && [ "$(rcone '# Imp rule')" = 1 ]; } \
+  && ok "@imports: existing targets (relative to the importing file, ~/) get a Read line; missing, email, backticks, fence and injected targets none" \
+  || fail "@imports: chunk 1 Read lines: $(printf '%s\n' "$RCT1" | grep '^Read ' | paste -sd'|')"
+rcrun 1 "$(rcin noread)"; RCT1=$(rctext)
+printf '%s\n' "$RCT1" | grep -qxF 'Role context missing: AGENTS.md, ~/.rc-home.md, .claude/rules/rc/imp.md. Put "role_context: missing" in your report.' \
+  && ok "@imports: a role without Read gets the targets in its 'Role context missing: …' line" || fail "@imports, role without Read: $(printf '%s' "$RCT1" | tail -1)"
+RCHOME=$HOME
 RCO=$(printf '%s' "$(rcin two)" | env PATH=/nonexistent CLAUDE_PROJECT_DIR="$RCX" "$(command -v bash)" "$RCS" 1 2>&1); RCRC=$?
 { [ -z "$RCO" ] && [ "$RCRC" = 0 ]; } && ok "role-context.sh without node: no output, exit 0" || fail "role-context.sh without node: rc=$RCRC out=$RCO"
+RCN=$(mktemp -d); cp "$RCS" "$RCN/role-context.sh"
+RCO=$(printf '%s' "$(rcin two)" | CLAUDE_PROJECT_DIR="$RCX" bash "$RCN/role-context.sh" 1 2>&1); RCRC=$?; rm -rf "$RCN"
+{ [ -z "$RCO" ] && [ "$RCRC" = 0 ]; } && ok "role-context.sh with node but no lib/role-context.cjs: no output, exit 0" || fail "role-context.sh without its lib: rc=$RCRC out=$RCO"
 # --room <path>: the largest body that file can have and still fit an empty chunk; install.sh warns above it
 rm -f "$RCX/CLAUDE.md"; RCROOM=$(CLAUDE_PROJECT_DIR="$RCX" node "$RCJ" --room CLAUDE.md 2>/dev/null </dev/null)
 case "$RCROOM" in [0-9]*) ;; *) RCROOM=0 ;; esac
@@ -2575,9 +2604,11 @@ if [ "$H" = "$ROOT/core" ] && [ -f "$ROOT/install.sh" ]; then
   O=$(bash "$ROOT/install.sh" --update "$RCI" 2>&1)
   { printf '%s\n' "$O" | grep -qxF "$RCW_BIG" && [ "$(printf '%s\n' "$O" | grep -c 'warning:')" = 1 ]; } && ok "update: a 9,500-byte load: always project rule gets the path warning, alone" || fail "big project rule: want '$RCW_BIG'; got: $(printf '%s\n' "$O" | grep -F warning)"
   rm "$RCI/.claude/rules/project/big.md"; for i in 1 2 3 4 5; do rcw ".claude/rules/project/r$i.md" 8000 "R$i" always; done
-  RCW_CH="  warning: the review agents' files need more than four chunks: .claude/rules/project/r4.md, .claude/rules/project/r5.md are left out and named for reading."
   O=$(bash "$ROOT/install.sh" --update "$RCI" 2>&1)
-  { printf '%s\n' "$O" | grep -qxF "$RCW_CH" && [ "$(printf '%s\n' "$O" | grep -c 'warning:')" = 1 ]; } && ok "update: a review role needing five chunks gets the chunks warning naming the files left out" || fail "five chunks: want '$RCW_CH'; got: $(printf '%s\n' "$O" | grep -F warning)"
+  # which rules are crowded out depends on what precedes them (research-discipline.md, the installed packs' indexes): --plan says
+  RCCR=$(CLAUDE_PROJECT_DIR="$RCI" node "$RCI/.claude/hooks/lib/role-context.cjs" --plan adversarial-reviewer 2>/dev/null </dev/null | awk -F'\t' '$1=="read"{print $3}' | paste -sd, | sed 's/,/, /g')
+  RCW_CH="  warning: the review agents' files need more than four chunks: $RCCR are left out and named for reading."
+  { case "$RCCR" in *r4.md*r5.md) true;; *) false;; esac && printf '%s\n' "$O" | grep -qxF "$RCW_CH" && [ "$(printf '%s\n' "$O" | grep -c 'warning:')" = 1 ]; } && ok "update: a review role needing five chunks gets the chunks warning naming the files left out" || fail "five chunks: want '$RCW_CH'; got: $(printf '%s\n' "$O" | grep -F warning)"
   RCRC=0; bash "$ROOT/install.sh" --update "$RCI" >/dev/null 2>&1 || RCRC=$?
   [ "$RCRC" = 0 ] && ok "update with warnings exits 0" || fail "update with warnings exits $RCRC"
   # doctor: helpers line, Claude Code version line (fields compared as numbers: 2.1.99 < 2.1.271)
@@ -2601,8 +2632,8 @@ if [ "$H" = "$ROOT/core" ] && [ -f "$ROOT/install.sh" ]; then
 fi
 
 # the review, research and helper agents go narrow (Tasks 3-4): no CLAUDE.md/rules of their own, the role's files injected
-RC_REVIEW='["rules/research-discipline.md","project-always","root-claude-md"]'
-RC_GATHER='["rules/research-discipline.md","rules/project/guides-index.md"]'
+RC_REVIEW='["rules/research-discipline.md","rules/packs/*/index.md","project-always","root-claude-md"]'
+RC_GATHER='["rules/research-discipline.md","rules/packs/*/index.md","rules/project/guides-index.md"]'
 RC_RUN='["rules/packs/*/index.md","rules/project/guides-index.md"]'
 RC_MAX=$(sed -n 's/^const CHUNK_MAX = \([0-9]*\).*/\1/p' "$RCJ")
 # "<agent>=<map entry>"; a sentence an audit marks moved is pinned below by a distinctive phrase
@@ -2613,7 +2644,7 @@ for ae in "adversarial-reviewer=$RC_REVIEW" "review-judge=$RC_REVIEW" "research-
   node -e 'const m=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(JSON.stringify(m[process.argv[2]])===process.argv[3]?0:1)' "$RCM" "$a" "$RC_WANT" \
     && ok "role-context.json maps $a to $RC_WANT" || fail "role-context.json: $a is not mapped to $RC_WANT"
   node -e 'const t=require("fs").readFileSync(process.argv[1],"utf8").replace(/^---\n[\s\S]*?\n---\n/,"");
-    const bad=t.split(/\n\s*\n/).flatMap(p=>p.replace(/\s*\n\s*/g," ").split(/(?<=[.!?])\s+/)).filter(x=>/research-discipline\.md|guides-index\.md|packs\/[^ ]*index\.md/.test(x)&&/\bRead\b/.test(x));
+    const bad=t.split(/\n\s*\n/).flatMap(p=>p.replace(/\s*\n\s*/g," ").split(/(?<=[.!?])\s+/)).filter(x=>/research-discipline\.md|guides-index\.md|packs\/[^ ]*index\.md/.test(x)&&/\bRead\b/.test(x)&&!x.includes("=== <path> ==="));
     if(bad.length){console.log(bad.join(" | "));process.exit(1)}' "$AG/$a.md" >/dev/null \
     && ok "$a.md does not tell its role to Read what the map injects" || fail "$a.md tells its role to Read research-discipline.md, guides-index.md or a pack index, which the hook injects"
 done
@@ -2625,15 +2656,36 @@ done
 # web-reader has no Read tool: it gets the guides in its brief and the fallback names what is missing
 grep -qF 'guides arrive in your brief' "$AG/web-reader.md" && ok "web-reader.md says its project guides arrive in the brief" || fail "web-reader.md no longer says its project guides arrive in the brief"
 grep -qF 'role_context: missing' "$AG/web-reader.md" && ok "web-reader.md names role_context: missing for a failed injection" || fail "web-reader.md does not name role_context: missing"
-RC_PATHS=$(node -e 'const m=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));for(const k in m)for(const e of m[k])if(e!=="project-always"&&e!=="root-claude-md")console.log(e)' "$RCM" | sort -u)
-RC_HB=$(printf '%s\n' "$RC_HEAD" | wc -c)
-RC_BAD=""
-for e in $RC_PATHS; do
-  case "$e" in *'*'*|rules/project/*) continue ;; esac   # a glob, or a file the adopting project supplies
-  if [ ! -f "$H/$e" ]; then RC_BAD="$RC_BAD $e(missing)"
-  elif [ "$(wc -c < "$H/$e")" -gt $((RC_MAX - RC_HB)) ]; then RC_BAD="$RC_BAD $e($(wc -c < "$H/$e") bytes)"; fi
+# every mapped agent file says what to do when the hook did not run: Read a file it names whose
+# `=== <path> ===` line is absent, or, for a role without Read, report role_context: missing
+RC_FB='If you do not see a line `=== <path> ===` for a file named here, Read that file before you start.'
+RC_FB_NR='If you do not see a line `=== <path> ===` for a file named here, put `role_context: missing` in your report.'
+for a in $(node -e 'for(const k in JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")))console.log(k)' "$RCM"); do
+  if fm "$AG/$a.md" | grep -E '^tools:' | grep -qw Read || ! fm "$AG/$a.md" | grep -qE '^tools:'; then RC_WANTFB=$RC_FB; else RC_WANTFB=$RC_FB_NR; fi
+  tr '\n' ' ' < "$AG/$a.md" 2>/dev/null | grep -qF -- "$RC_WANTFB" && ok "$a.md has the fallback clause for a hook that did not run" || fail "$a.md lacks the fallback clause '$RC_WANTFB'"
 done
-[ -z "$RC_BAD" ] && ok "every literal role-context.json path exists and is ≤ $RC_MAX bytes minus the header" || fail "role-context.json paths missing or over $RC_MAX characters minus the header:$RC_BAD"
+# design § 5, generic: any agent with omitClaudeMd: true has a map entry, or it would start with no rules at all
+RC_NARROW=""
+for f in "$AG"/*.md; do
+  fm "$f" | grep -qx 'omitClaudeMd: true' || continue
+  node -e 'process.exit(Object.prototype.hasOwnProperty.call(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")),process.argv[2])?0:1)' "$RCM" "$(basename "$f" .md)" || RC_NARROW="$RC_NARROW $(basename "$f" .md)"
+done
+[ -z "$RC_NARROW" ] && ok "every agent with omitClaudeMd: true has a role-context.json entry" || fail "agents with omitClaudeMd: true and no role-context.json entry:$RC_NARROW"
+# every literal core path in the map exists and fits an empty chunk: its body (what --plan counts) ≤ its --room
+RCP=$(mktemp -d); mkdir -p "$RCP/.claude/hooks"
+for d in "$H"/*/; do d=${d%/}; [ "$(basename "$d")" = hooks ] || ln -s "$d" "$RCP/.claude/$(basename "$d")"; done
+node -e 'const m=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")),p=new Set();
+  for(const k in m)for(const e of m[k])if(e!=="project-always"&&e!=="root-claude-md"&&!e.includes("*")&&!e.startsWith("rules/project/"))p.add(e);
+  console.log(JSON.stringify({sz:[...p].sort()}))' "$RCM" > "$RCP/.claude/hooks/role-context.json"
+RC_BAD=""
+while IFS=$'\t' read -r w n p; do
+  r=$(CLAUDE_PROJECT_DIR="$RCP" node "$RCJ" --room "$p" 2>/dev/null </dev/null)
+  if [ "$w" = missing ]; then RC_BAD="$RC_BAD $p(missing)"
+  elif ! [ "$n" -le "${r:-0}" ] 2>/dev/null; then RC_BAD="$RC_BAD $p($n bytes, room ${r:-?})"; fi
+done < <(CLAUDE_PROJECT_DIR="$RCP" node "$RCJ" --plan sz 2>/dev/null </dev/null)
+[ -s "$RCP/.claude/hooks/role-context.json" ] && [ -n "$(CLAUDE_PROJECT_DIR="$RCP" node "$RCJ" --plan sz 2>/dev/null </dev/null)" ] || RC_BAD="$RC_BAD (--plan printed nothing)"
+rm -rf "$RCP"
+[ -z "$RC_BAD" ] && ok "every literal core role-context.json path exists and is within its --room" || fail "role-context.json core paths missing or over their --room:$RC_BAD"
 # the team peers receive their contract (Task 6): what a peer acts on moved from ai-workflow.md to
 # guides/team-contract.md, injected at dispatch; inline (/planner, /feature-flow without --auto) a command Reads it
 TC="$H/guides/team-contract.md"; WF="$H/guides/ai-workflow.md"; FF="$H/commands/feature-flow.md"
@@ -2650,7 +2702,7 @@ for a in coder tester reviewer planner; do
     && ok "role-context.json maps $a to [\"guides/team-contract.md\"]" || fail "role-context.json: $a is not mapped to [\"guides/team-contract.md\"]"
   awk 'NR==1&&$0!="---"{exit 1} NR>1&&$0=="---"{exit} /^omitClaudeMd:/{f=1} END{exit f?0:1}' "$AG/$a.md" && fail "$a.md has omitClaudeMd (a team peer keeps the shared instructions)" || ok "$a.md has no omitClaudeMd"
   node -e 'const t=require("fs").readFileSync(process.argv[1],"utf8").replace(/^---\n[\s\S]*?\n---\n/,"");
-    const bad=t.split(/\n\s*\n/).flatMap(p=>p.replace(/\s*\n\s*/g," ").split(/(?<=[.!?])\s+/)).filter(x=>/\bRead\b/.test(x)&&(/team-contract\.md/.test(x)||(/ai-workflow\.md/.test(x)&&/shared contract/.test(x))));
+    const bad=t.split(/\n\s*\n/).flatMap(p=>p.replace(/\s*\n\s*/g," ").split(/(?<=[.!?])\s+/)).filter(x=>/\bRead\b/.test(x)&&!x.includes("=== <path> ===")&&(/team-contract\.md/.test(x)||(/ai-workflow\.md/.test(x)&&/shared contract/.test(x))));
     if(bad.length){console.log(bad.join(" | "));process.exit(1)}' "$AG/$a.md" >/dev/null \
     && ok "$a.md is not told to Read ai-workflow.md for the shared contract, nor team-contract.md (injected)" || fail "$a.md still tells its role to Read ai-workflow.md for the shared contract, or team-contract.md, which the hook injects"
 done
@@ -2689,9 +2741,11 @@ grep -qE '^\| \[harness-maintenance\.md\]\(\./guides/harness-maintenance\.md\) \
   && ok "CLAUDE.md guides table: harness-maintenance.md row, consumer main session, read when changing .claude/" || fail "CLAUDE.md guides table: no harness-maintenance.md row with consumer 'main session' and a 'Main session reads it when…' cell naming .claude/"
 grep -qxF '| Hook | Event | What it does |' "$HM" 2>/dev/null && ok "harness-maintenance.md has the hooks table" || fail "harness-maintenance.md lacks the hooks table"
 grep -qF '| Hook | Event |' "$H/CLAUDE.md" && fail "CLAUDE.md still has the hooks table (it moved to harness-maintenance.md)" || ok "CLAUDE.md has no hooks table"
-for hk in git-guard.sh sentry-read-gate.sh lock-gate.sh session-context.sh confluence-draft-gate.sh quote-verify-gate.sh review-bash-gate.sh; do
+for hk in git-guard.sh sentry-read-gate.sh lock-gate.sh session-context.sh confluence-draft-gate.sh quote-verify-gate.sh review-bash-gate.sh role-context.sh; do
   grep -qE "^\| \`$hk\` \|" "$HM" 2>/dev/null && ok "harness-maintenance.md hooks table has a $hk row" || fail "harness-maintenance.md hooks table has no $hk row"
 done
+grep -qxF '## Role context' "$HM" 2>/dev/null && ok "harness-maintenance.md has § Role context (map, chunks, fallback, log, making a role narrow)" || fail "harness-maintenance.md lacks § Role context"
+[ ! -f "$ROOT/README.md" ] || [ "$H" != "$ROOT/core" ] || { grep -qF '2.1.271' "$ROOT/README.md" && ok "README.md names Claude Code 2.1.271 for the role-context saving" || fail "README.md does not say the saving needs Claude Code 2.1.271"; }
 grep -qxF '| Pack | What it adds (moved out of core) | Requires |' "$HM" 2>/dev/null && ok "harness-maintenance.md has the pack table" || fail "harness-maintenance.md lacks the pack table"
 grep -qxF '## Packs' "$H/CLAUDE.md" && fail "CLAUDE.md still has § Packs (the mechanics moved to harness-maintenance.md)" || ok "CLAUDE.md has no § Packs"
 # moved sentences, each pinned by a phrase in the guide that now carries it

@@ -12,7 +12,7 @@ You are dispatched by `research-lead`, or directly by the main session for a sta
 sweep ([`delegation.md`](../rules/delegation.md)). You report only to whoever dispatched you;
 "the lead" below means that caller.
 
-**Already in your context:** `research-discipline.md` and `rules/project/guides-index.md` are in your context, injected at dispatch. Read every project guide and path-scoped rule that index lists for your role, if it has any, before you start: project guides are not auto-loaded.
+**Already in your context:** `research-discipline.md`, your packs' indexes, if any (`rules/packs/<name>/index.md`) and `rules/project/guides-index.md` are in your context, injected at dispatch. If you do not see a line `=== <path> ===` for a file named here, Read that file before you start. Read every project guide and path-scoped rule the project index lists for your role, if it has any, before you start: project guides are not auto-loaded.
 Above all `research-discipline.md` §3: "not found" needs proof the search ran.
 
 Read [`.claude/guides/research-workflow.md`](../guides/research-workflow.md): the contract your

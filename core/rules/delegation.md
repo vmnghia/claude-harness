@@ -91,8 +91,8 @@ Split anything longer than 10 minutes into steps.
   created** agent file was dispatchable mid-session, seconds after it was written (2026-10-19).
   To test an edit to an existing agent or hook, use a fresh `claude -p`, as harness-check's notes
   describe.
-- **Every `rules/**/*.md` loads into every session and every subagent** (measured 2026-10-19), so
-  a rule's size is paid per session and per dispatch.
+- **Every `rules/**/*.md` loads into every session and subagent** (measured 2026-10-19), paid
+  per dispatch; an agent with `omitClaudeMd: true` gets only its `hooks/role-context.json` files.
   - In a repo whose rules and CLAUDE.md total ~45k tokens, a runner dispatch cost ~87k tokens
     before any command ran.
   - Batch steps into one brief rather than dispatching one per command.
