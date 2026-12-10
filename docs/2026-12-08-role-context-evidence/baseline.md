@@ -64,3 +64,43 @@ attachment for `.claude/CLAUDE.md`, which Claude Code adds when a role touches a
 
 `web-reader` with a deliberately broken map entry in the test project: the hook emitted `Role context missing: …`
 and the report carried `role_context: missing`; the map was restored.
+
+## acceptance replay
+
+A past thorough `/adversarial-review`, replayed on the same tree. Dispatch size per hunter, and
+distinct findings per round.
+
+| harness | adversarial-reviewer at dispatch | distinct findings per round |
+|---|---|---|
+| narrowed (this branch) | ≈15.2k | 2, 1, 1 |
+| full loading (pre-branch), control | ≈35.4k | 5 |
+| full loading (pre-branch), original run | — | 4 and a nit, 3, 4 |
+
+The control found a major the narrowed hunters missed in nine hunts. A thorough hunter ends at
+146k–190k tokens. `adversarial-reviewer`, `review-judge`, `research-critic` and `research-judge`
+load everything again (Task 8a).
+
+## after
+
+Measured 2026-12-10 with Claude Code 2.1.340. The medians mix every dispatch since the branch started: the
+narrowed review and research runs of Tasks 3 and 8 and the replay among them. One fresh `adversarial-reviewer`
+dispatch after Task 8a (trivial brief, fresh `claude -p`, throwaway install): first-call input 28,684 tokens; its
+`instructions` attachment lists the user's and the harness `CLAUDE.md`, the eight core rules and the pack indexes,
+and no file is injected.
+
+```
+since 2026-12-08. T0 = exact first-call input tokens (median run). Columns = k tokens, apportioned by chars at that request's ratio.
+agent                  n    T0 |   body  tools skillsagtypes    mcpdeferred    env userMD memory repoMD harnMD   core  packs  projR boiler prompt   misc | guides  cls3 c/t
+tester                 2  49.0 |    4.8   15.6    0.0    0.0    0.0    0.0    3.4    1.4    0.0    0.0    5.4   15.9    1.4    0.0    0.1    0.0    0.9 |    0.0   0.0 2.71
+planner                1  32.0 |    4.3   12.3   11.0    0.0    0.0    0.0    0.8    1.4    1.2    0.0    0.0    0.0    0.0    0.0    0.1    0.4    0.6 |    0.0   0.0 2.74
+adversarial-reviewer  32  28.7 |    3.3    2.6    0.0    0.0    0.0    0.0    0.6    1.4    0.0    0.0    2.4   16.0    1.4    0.0    0.1    0.0    0.9 |    0.0   0.0 2.71
+coder                  1  27.6 |    4.5    6.6   10.9    0.0    0.0    0.0    0.8    1.4    1.2    0.0    0.0    0.0    0.0    0.0    0.1    1.4    0.6 |    0.0   0.0 2.75
+reviewer               1  15.6 |    4.6    6.5    0.0    0.0    0.0    0.0    0.9    1.4    1.2    0.0    0.0    0.0    0.0    0.0    0.1    0.3    0.6 |    0.0   0.0 2.73
+research-critic        1  13.4 |    5.0    2.9    0.0    0.0    0.0    0.0    4.3    0.0    0.0    0.0    0.0    0.0    0.0    0.0    0.0    0.0    1.1 |    0.0   0.0 2.77
+runner                13  12.3 |    4.3    2.6    0.0    0.0    0.0    0.0    0.9    1.5    1.3    0.0    0.0    0.0    0.0    0.0    0.1    0.9    0.6 |    0.0   0.0 2.50
+research-judge         1  11.5 |    3.2    2.9    0.0    0.0    0.0    0.0    4.2    0.0    0.0    0.0    0.0    0.0    0.0    0.0    0.0    0.0    1.1 |    0.0   0.0 2.80
+searcher               2  10.5 |    2.7    2.7    0.0    0.0    0.0    0.0    4.5    0.0    0.0    0.0    0.0    0.0    0.0    0.0    0.0    0.0    0.7 |    0.0   0.0 2.70
+review-judge           1  10.2 |    2.2    2.5    0.0    0.0    0.0    0.0    4.2    0.0    0.0    0.0    0.0    0.0    0.0    0.0    0.0    0.0    1.1 |    0.0   0.0 2.80
+writer                 1   8.7 |    2.1    2.6    0.0    0.0    0.0    0.0    3.2    0.0    0.0    0.0    0.0    0.0    0.0    0.0    0.0    0.0    0.7 |   15.8   0.0 2.71
+web-reader             3   8.0 |    2.9    1.3    0.0    0.0    0.0    0.0    3.2    0.0    0.0    0.0    0.0    0.0    0.0    0.0    0.0    0.0    0.7 |    0.0   0.0 2.73
+```

@@ -307,3 +307,13 @@ probe recipes: [2026-12-08-role-context-evidence/](./2026-12-08-role-context-evi
   helpers line prints and a helper needs a project rule, the owner edits
   `rules/project/guides-index.md`; `bash .claude/scripts/harness-check.sh`. Nothing is committed
   in a project without the owner's review.
+
+### Outcome of Task 8
+
+The replay (Step 1) missed findings: the narrowed hunters found 2, 1 and 1 distinct findings per
+round, a full-loading control 5, and missed a major the control found (design § After the
+acceptance replay). The owner chose that `adversarial-reviewer`, `review-judge`, `research-critic`
+and `research-judge` load everything again and the helpers stay narrow (Task 8a): their
+`omitClaudeMd` and map entries are gone, their files are back to their wording before Task 3,
+`harness-check` holds them there, and the installer's warnings come from every role in the
+installed map. Step 2's "after" table is in `baseline.md`.

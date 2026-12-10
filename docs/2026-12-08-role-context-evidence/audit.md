@@ -10,6 +10,8 @@ this audit first covered only the eight core rules.
 
 ## adversarial-reviewer
 
+Superseded (Task 8a): adversarial-reviewer loads everything again after the acceptance replay, and the sentence its `moved` rows added was taken back out.
+
 | Rule sentence | Where it lives | Note |
 |---|---|---|
 | autonomy: read-only investigation is OK without asking | in agent file | tools list; 'No source, spec, or case-file edits' |
@@ -43,6 +45,8 @@ this audit first covered only the eight core rules.
 | pack indexes (rules/packs/<name>/index.md): pins (the versioned docs URLs), the rules and guides they list | injected | rules/packs/*/index.md in the map entry (added after the final review) |
 
 ## review-judge
+
+Superseded (Task 8a): review-judge loads everything again after the acceptance replay, and the sentence its `moved` rows added was taken back out.
 
 | Rule sentence | Where it lives | Note |
 |---|---|---|
@@ -78,6 +82,8 @@ this audit first covered only the eight core rules.
 
 ## research-critic
 
+Superseded (Task 8a): research-critic loads everything again after the acceptance replay, and the sentence its `moved` rows added was taken back out.
+
 | Rule sentence | Where it lives | Note |
 |---|---|---|
 | autonomy: read-only investigation is OK without asking | in agent file | tools list; 'No source, spec, or case-file edits' |
@@ -112,6 +118,8 @@ this audit first covered only the eight core rules.
 | autonomy / git: Bash limited to read-only git, git grep at a pinned SHA, scratchpad scripts, verify-quote.sh | hook: review-bash-gate | the gate gives the two research types git grep and verify-quote.sh; the agent file lists the same |
 
 ## research-judge
+
+Superseded (Task 8a): research-judge loads everything again after the acceptance replay, and the sentence its `moved` rows added was taken back out.
 
 | Rule sentence | Where it lives | Note |
 |---|---|---|

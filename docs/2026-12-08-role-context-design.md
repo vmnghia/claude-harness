@@ -1,6 +1,8 @@
 # Role context: each agent loads what its role needs
 
-Status: approved by the owner 2026-12-08 (builder check done). Not implemented. Paths start with `core/`,
+Status: approved by the owner 2026-12-08 (builder check done); implemented on `feat/role-context`, with the
+review and research agents returned to full loading after the acceptance replay
+(§ After the acceptance replay). Paths start with `core/`,
 `packs/`, `docs/`, `scripts/` or `install.sh`; an installed project sees `core/` as `.claude/`.
 
 ## Intent
@@ -54,7 +56,11 @@ probe runs. Method and numbers: memory note `subagent-dispatch-load-measured`; t
 4. The review and research agents keep the project's own always-loaded rules **and the repo's
    root `CLAUDE.md`**.
 5. Installing or updating the harness warns when the root `CLAUDE.md` is over 9,000 characters,
-   the most a hook entry can inject.
+   the most a hook entry can inject (as built: over its room, about 8,885 UTF-8 bytes).
+
+Decisions 4 and 5 were written for the review and research agents. Since the acceptance replay
+those agents load everything, so both now apply to any future narrow role that maps
+`project-always` or `root-claude-md`.
 
 ## Goals
 
@@ -87,7 +93,7 @@ probe runs. Method and numbers: memory note `subagent-dispatch-load-measured`; t
 
 | | What | Trade-off |
 |---|---|---|
-| **1. Per-role loading (chosen)** | Narrow agents omit the shared instructions; a hook injects the files their role needs | New hook; no injected file over 9k characters |
+| **1. Per-role loading (chosen)** | Narrow agents omit the shared instructions; a hook injects the files their role needs | New hook; no injected file over its room (about 8.9k bytes) |
 | 2. Trim in place | Move situational rules to guides, slim `CLAUDE.md` | ≈12k saved for everyone, but the moved rules become opt-in reads |
 | 3. Rules as preloaded skills | `skills:` per agent | One source, no cap, but project-owned indexes cannot be skills and the main session would depend on description-triggering |
 
@@ -108,11 +114,12 @@ fallback for a role whose needs outgrow the cap.
   `rules/project/*.md` whose frontmatter is `load: always`, the index first; `root-claude-md`,
   the `CLAUDE.md` at the repo root (not the harness's own `.claude/CLAUDE.md`, and not the
   user's global one). A missing file is skipped.
-- The hook packs the role's files, in list order, into chunks of at most **9,000 characters**;
-  a file is never split. Entry *n* emits chunk *n* as `additionalContext`: one line saying these
+- The hook packs the role's files, in list order, into chunks of at most **9,000 UTF-8 bytes**,
+  header included; a file is never split. A file's room, the most its text can be and still fit
+  an empty chunk, is about 8,860–8,885 bytes, by the length of its path (`role-context.cjs --room`). Entry *n* emits chunk *n* as `additionalContext`: one line saying these
   files are already in context and need not be read, then each file under a line
   `=== <path> ===`, frontmatter stripped. Chunks arrive in no fixed order, so each stands alone.
-- A file that fits no chunk (over 9,000 characters, or a fifth chunk) is not injected. Chunk 1
+- A file that fits no chunk (over its room, or a fifth chunk) is not injected. Chunk 1
   ends with one line per such file: `Read <path> before you start.` A core file in that state
   fails `harness-check`; only a project file can reach it at run time.
 - An agent with no entry gets nothing (built-in and plugin agents, and every agent this design
@@ -125,17 +132,20 @@ fallback for a role whose needs outgrow the cap.
 
 ### 2. Narrow agents
 
-`omitClaudeMd: true` in the frontmatter of each, and a map entry:
+`omitClaudeMd: true` in the frontmatter of each, and a map entry. As built, after the acceptance
+replay, only the four helpers are narrow:
 
 | Agent | Injected |
 |---|---|
-| `adversarial-reviewer`, `review-judge`, `research-critic`, `research-judge` | `rules/research-discipline.md`, `rules/packs/*/index.md`, `project-always`, `root-claude-md` (pack indexes added after the final review) |
 | `web-reader`, `searcher`, `writer` | `rules/research-discipline.md`, `rules/packs/*/index.md`, `rules/project/guides-index.md` (pack indexes added after the final review) |
 | `runner` | `rules/packs/*/index.md`, `rules/project/guides-index.md` |
 
-The review and research agents judge a project's code and claims, so they keep the project's own
-always-loaded rules (its invariants, its security rules) and its root `CLAUDE.md` (decision 4).
 The helpers fetch, search, write copy and run commands: they get the indexes only (the project's and the packs').
+The design narrowed `adversarial-reviewer`, `review-judge`, `research-critic` and `research-judge`
+too, with `rules/research-discipline.md`, the pack indexes, `project-always` and `root-claude-md`:
+they judge a project's code and claims, so they were to keep the project's own always-loaded rules
+and its root `CLAUDE.md` (decision 4). The replay showed they find less that way; they load
+everything again, and the rest of this section describes the design as approved.
 
 **The size warning (decision 5).** `install.sh` (install and `--update`) and `install.sh --doctor`
 print a warning, and change nothing, when:
@@ -146,6 +156,9 @@ print a warning, and change nothing, when:
 - a `load: always` file under `rules/project/` is over 9,000 characters (the same sentence, for
   that file);
 - the files of the review role need more than four chunks: the files left out are named.
+
+As built, the warnings come from every role in the installed map and name the roles instead of
+"review agents"; the limit is the file's room (§ After the acceptance replay).
 
 All four review and research agents have the Read tool, so the fallback line reaches them.
 
@@ -207,11 +220,11 @@ Coder, tester, reviewer and planner keep the shared instructions. Their gap is t
 
 - Role context: every agent with `omitClaudeMd: true` has a map entry and the reverse for the
   narrow set; every literal map path exists in core or is project-owned; no core file in the
-  map exceeds 9,000 characters; for each mapped role, on a fixture, every chunk is valid JSON
-  within 9,000 characters and the chunks together carry each file's first heading exactly once;
+  map exceeds its room; for each mapped role, on a fixture, every chunk is valid JSON
+  within 9,000 bytes and the chunks together carry each file's first heading exactly once;
   an oversized project file yields its `Read` line; an unmapped `agent_type` yields nothing; an
   unreadable map yields exit 0; `settings.json` registers the four entries.
-- The installer's size warning: fixtures with a root `CLAUDE.md` of 8,999 and 9,001 characters,
+- The installer's size warning: fixtures with a root `CLAUDE.md` at its room and one byte over,
   an oversized `load: always` project rule, and a review role that needs five chunks.
 - No agent file tells its role to Read a file its map entry injects.
 - Ceilings: `CLAUDE.md` 6,500 characters; `guides/team-contract.md` 8,500; the sum of core
@@ -250,13 +263,61 @@ tokens from local transcripts since a date, and the split by part.
    `load: always` rule other than the injected ones, the injected text present, first-call
    input at most 16k tokens (web-reader, searcher, writer, runner), or 16k plus the project's
    own always-loaded rules and root `CLAUDE.md` (review and research agents, before their
-   guide).
+   guide). "No `CLAUDE.md`" excepts `.claude/CLAUDE.md` once the agent opens a file under
+   `.claude/` (§ After the acceptance replay).
 3. A fresh `/feature-flow` peer dispatch carries `team-contract.md` in its first call.
 4. One `/adversarial-review` replay on a past case (memory note
    `thoroughness-knobs-verification-refs`): the confirmed findings of the earlier run are found
-   again.
-5. `install.sh --update` on a project whose root `CLAUDE.md` is over 9,000 characters prints
-   the warning, and a review agent dispatched there is told to Read that file.
+   again. Outcome: not met, so the review and research agents load everything again
+   (§ After the acceptance replay).
+5. `install.sh --update` on a project whose root `CLAUDE.md` is over its room prints the
+   warning, and a role that maps `root-claude-md` is told to Read that file. (No shipped role
+   maps it since the replay; the fixtures use a map of their own.)
 6. `harness-check` passes in the harness repo and in one installed project of each pack
    combination; the three ceilings are in force.
 7. `dispatch-load.py` after roll-out shows the narrow agents' medians under the limits of 2.
+
+## After the acceptance replay
+
+**Acceptance 4 failed.** It replayed a past thorough `/adversarial-review` of a small SDK migration
+on the same tree twice: with this branch's harness (hunters narrowed, ≈15.2k tokens at dispatch)
+and with the pre-branch harness (hunters loading everything, ≈35.4k). Distinct findings per
+round:
+
+| Harness | Rounds |
+|---|---|
+| this branch, narrowed | 2, 1, 1 |
+| pre-branch, full loading (control) | 5 |
+| pre-branch, full loading (the original run) | 4 and a nit, 3, 4 |
+
+The control also found a major the narrowed hunters missed in nine hunts, and a breach of a rule in
+the owner's global `CLAUDE.md`, which narrowed hunters can no longer see. A thorough hunter ends at
+146k–190k tokens, so the 20k saved at dispatch is about a tenth of its cost.
+
+**Decision (owner, 2026-12-10).** `adversarial-reviewer`, `review-judge`, `research-critic` and
+`research-judge` load everything again; the helpers stay narrow.
+
+**What it changed.**
+
+- § 2: only `web-reader`, `searcher`, `writer` and `runner` are narrow. The four agents have no
+  `omitClaudeMd` and no map entry (with native loading, an entry would load their rules twice);
+  their files say again to Read `rules/research-discipline.md` and the project guide index.
+  `harness-check` fails if either comes back without new evidence.
+- Decisions 4 and 5 now apply to any future narrow role that maps `project-always` or
+  `root-claude-md`. No shipped entry uses either word; the hook keeps both, with their tests.
+- The installer's warnings come from `--plan` for every role in the installed map, one line per
+  file, and name the roles in map order instead of "review agents": `root CLAUDE.md is <n>
+  characters, over the <room> a hook can inject: <roles> are told to Read it instead. …`, the same
+  for a project file, and `<role>'s files need more than four chunks: <paths> are left out and
+  named for reading.` The `--doctor` helpers line names the roles that receive the project index
+  without `project-always`.
+
+**Corrections.**
+
+- Sizes are UTF-8 bytes, not characters: the probes used ASCII, so bytes are the stricter reading.
+  A chunk is at most 9,000 bytes with its header; a file's room is about 8,860–8,885 bytes, by the
+  length of its path. The warning sentences keep the word "characters".
+- Acceptance 2's "no `CLAUDE.md`" does not hold for an agent that opens a file under `.claude/`:
+  Claude Code then loads `.claude/CLAUDE.md` as a nested file, `omitClaudeMd` or not.
+- Before narrowing any agent that judges work, replay a past review with it and with the full
+  loading, and compare the findings.
