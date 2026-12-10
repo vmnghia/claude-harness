@@ -1656,8 +1656,7 @@ for f in "$RC" "$RJ"; do
   [ -f "$f" ] || { fail "$b missing"; continue; }
   [ "$(tools_of "$f")" = "Read, Bash, WebFetch" ] && ok "$b tools are exactly 'Read, Bash, WebFetch'" \
     || fail "$b tools are '$(tools_of "$f")', expected 'Read, Bash, WebFetch'"
-  # rules/research-discipline.md is injected at dispatch (§5m), not Read
-  for g in 'guides/research-workflow\.md' 'guides/adversarial-review\.md'; do
+  for g in 'guides/research-workflow\.md' 'guides/adversarial-review\.md' 'rules/research-discipline\.md'; do
     grep -qE "Read.*$g" "$f" && ok "$b Reads ${g//\\/}" || fail "$b never Reads ${g//\\/}"
   done
   sed -n 's/^description: //p' "$f" | head -1 | grep -qF '/research' \
@@ -2495,6 +2494,11 @@ printf -- '---\npaths: ["**/*.ts"]\n---\n# Pathy\n' > "$RCX/.claude/rules/projec
 printf '# Root file\n' > "$RCX/CLAUDE.md"; printf '# Harness file\n' > "$RCX/.claude/CLAUDE.md"
 rcmap '{"pa":["project-always"],"rt":["root-claude-md"],"ms":["rules/rc/nope.md","rules/rc/b.md"]}'
 [ "$(rcplan pa | cut -f3 | paste -sd' ')" = '.claude/rules/project/guides-index.md .claude/rules/project/aa.md .claude/rules/project/zz.md' ] && ok "project-always: only load: always files (CRLF too), guides-index.md first, the rest sorted" || fail "project-always: --plan says $(rcplan pa | cut -f3 | paste -sd' ')"
+# --project-always and --roles, for install.sh: what the word resolves to with no role mapping it; each role in map order with its entries
+[ "$(CLAUDE_PROJECT_DIR="$RCX" node "$RCJ" --project-always 2>/dev/null </dev/null | paste -sd' ')" = "$(rcplan pa | cut -f3 | paste -sd' ')" ] \
+  && ok "--project-always lists what the word resolves to, as --plan does" || fail "--project-always: '$(CLAUDE_PROJECT_DIR="$RCX" node "$RCJ" --project-always 2>&1 </dev/null | paste -sd' ')'"
+[ "$(CLAUDE_PROJECT_DIR="$RCX" node "$RCJ" --roles 2>/dev/null </dev/null | paste -sd'|')" = "$(printf 'pa\tproject-always|rt\troot-claude-md|ms\trules/rc/nope.md\trules/rc/b.md')" ] \
+  && ok "--roles prints each role in map order, its entries tab-separated" || fail "--roles: '$(CLAUDE_PROJECT_DIR="$RCX" node "$RCJ" --roles 2>&1 </dev/null | paste -sd'|')'"
 rcall rt
 { [ "$(rcplan rt | cut -f1,3)" = "$(printf '1\tCLAUDE.md')" ] && printf '%s\n' "$RCT1" | grep -qxF '=== CLAUDE.md ===' && [ "$(rcone '# Root file')" = 1 ] && [ "$(rcone '# Harness file')" = 0 ]; } \
   && ok "root-claude-md injects the repo's CLAUDE.md, not .claude/CLAUDE.md" || fail "root-claude-md: $(rcplan rt | paste -sd' ') / $RCT1"
@@ -2583,42 +2587,55 @@ if [ "$H" = "$ROOT/core" ] && [ -f "$ROOT/install.sh" ]; then
   rm -rf "$RCI"
 fi
 if [ "$H" = "$ROOT/core" ] && [ -f "$ROOT/install.sh" ]; then
-  # install, --update and --doctor warn about a file the hook cannot inject (Task 5): from --plan
-  # adversarial-reviewer, a `read` row over the file's --room is too large, one within it is crowded out
+  # install, --update and --doctor warn about a file the hook cannot inject (Task 5, map-driven since Task 8a):
+  # from --plan of every role in the installed map, a `read` row over the file's --room is too large (one
+  # line per file, naming its roles in map order), one within it is crowded out (one line per role).
+  # The shipped map maps no role to root-claude-md or project-always, so a fixture map drives these.
   RCI=$(mktemp -d); git -C "$RCI" init -q; mkdir -p "$RCI/.claude/rules/project"
   rcw() { # rcw <rel> <body bytes> <heading> [always]: "# <heading>" then x-lines, the body exactly <body bytes> bytes, after a load: always frontmatter when asked
     node -e 'const [p,n,h,a]=process.argv.slice(1);let s="# "+h+"\n";while(s.length<Number(n))s+="x".repeat(79)+"\n";s=s.slice(0,Number(n)-1)+"\n";require("fs").writeFileSync(p,(a?"---\nload: always\n---\n":"")+s)' "$RCI/$1" "$2" "$3" "${4:-}"; }
   rcroom() { CLAUDE_PROJECT_DIR="$RCI" node "$ROOT/core/hooks/lib/role-context.cjs" --room "$1" 2>/dev/null </dev/null || echo 0; }   # rcroom <rel>
   rcth() { printf '%d,%03d' $(($1 / 1000)) $(($1 % 1000)); }   # 8885 → 8,885
   RCIR=$(rcroom CLAUDE.md); RCIR=${RCIR:-0}
-  rcw CLAUDE.md "$RCIR" Root; O=$(bash "$ROOT/install.sh" "$RCI" 2>&1)
-  ! printf '%s\n' "$O" | grep -qF 'warning:' && ok "install: a root CLAUDE.md of $RCIR bytes (the room) prints no warning" || fail "install: a root CLAUDE.md of $RCIR bytes warned: $(printf '%s\n' "$O" | grep -F 'warning:')"
+  rcw CLAUDE.md $((RCIR + 1)) Root; O=$(bash "$ROOT/install.sh" "$RCI" 2>&1)
+  ! printf '%s\n' "$O" | grep -qF 'warning:' && ok "install, shipped map: a root CLAUDE.md over the room prints no warning (no shipped role injects it)" || fail "install, shipped map: a root CLAUDE.md of $((RCIR + 1)) bytes warned: $(printf '%s\n' "$O" | grep -F 'warning:')"
   printf '#!/usr/bin/env bash\necho "harness-check: stub"\n' > "$RCI/.claude/scripts/harness-check.sh"   # doctor's last step, not under test here
+  # the fixture map: alpha and beta inject the root CLAUDE.md and project rules, gamma only the index
+  printf '%s\n' '{"alpha":["rules/research-discipline.md","project-always","root-claude-md"],"beta":["project-always","root-claude-md"],"gamma":["rules/project/guides-index.md"]}' > "$RCI/.claude/hooks/role-context.json"
+  rcw CLAUDE.md "$RCIR" Root; O=$(bash "$ROOT/install.sh" --update "$RCI" 2>&1)
+  ! printf '%s\n' "$O" | grep -qF 'warning:' && ok "update: a root CLAUDE.md of $RCIR bytes (the room) prints no warning" || fail "update: a root CLAUDE.md of $RCIR bytes warned: $(printf '%s\n' "$O" | grep -F 'warning:')"
   rcw CLAUDE.md $((RCIR + 1)) Root
-  RCW_ROOT="  warning: root CLAUDE.md is $((RCIR + 1)) characters, over the $(rcth "$RCIR") a hook can inject: review agents are told to Read it instead. Split it, or move sections into rules/project/."
+  RCW_ROOT="  warning: root CLAUDE.md is $((RCIR + 1)) characters, over the $(rcth "$RCIR") a hook can inject: alpha, beta are told to Read it instead. Split it, or move sections into rules/project/."
   O=$(bash "$ROOT/install.sh" --update "$RCI" 2>&1); D=$(bash "$ROOT/install.sh" --doctor "$RCI" 2>&1)
-  { printf '%s\n' "$O" | grep -qxF "$RCW_ROOT" && printf '%s\n' "$D" | sed '/^--- harness-check:/q' | grep -qxF "$RCW_ROOT"; } \
-    && ok "update and doctor (before harness-check): a root CLAUDE.md one byte over the room gets the root warning" || fail "root CLAUDE.md over the room: want '$RCW_ROOT'; update: $(printf '%s\n' "$O" | grep -F warning) doctor: $(printf '%s\n' "$D" | grep -F warning)"
+  { printf '%s\n' "$O" | grep -qxF "$RCW_ROOT" && [ "$(printf '%s\n' "$O" | grep -c 'warning:')" = 1 ] && printf '%s\n' "$D" | sed '/^--- harness-check:/q' | grep -qxF "$RCW_ROOT"; } \
+    && ok "update and doctor (before harness-check): a root CLAUDE.md one byte over the room gets one root warning naming its roles" || fail "root CLAUDE.md over the room: want '$RCW_ROOT' once; update: $(printf '%s\n' "$O" | grep -F warning) doctor: $(printf '%s\n' "$D" | grep -F warning)"
   rcw CLAUDE.md 100 Root; rcw .claude/rules/project/big.md 9500 Big always
-  RCW_BIG="  warning: .claude/rules/project/big.md is 9500 characters, over the $(rcth "$(rcroom .claude/rules/project/big.md)") a hook can inject: review agents are told to Read it instead. Split it."
+  RCW_BIG="  warning: .claude/rules/project/big.md is 9500 characters, over the $(rcth "$(rcroom .claude/rules/project/big.md)") a hook can inject: alpha, beta are told to Read it instead. Split it."
   O=$(bash "$ROOT/install.sh" --update "$RCI" 2>&1)
-  { printf '%s\n' "$O" | grep -qxF "$RCW_BIG" && [ "$(printf '%s\n' "$O" | grep -c 'warning:')" = 1 ]; } && ok "update: a 9,500-byte load: always project rule gets the path warning, alone" || fail "big project rule: want '$RCW_BIG'; got: $(printf '%s\n' "$O" | grep -F warning)"
+  { printf '%s\n' "$O" | grep -qxF "$RCW_BIG" && [ "$(printf '%s\n' "$O" | grep -c 'warning:')" = 1 ]; } && ok "update: a 9,500-byte load: always project rule gets one path warning naming its roles, alone" || fail "big project rule: want '$RCW_BIG'; got: $(printf '%s\n' "$O" | grep -F warning)"
   rm "$RCI/.claude/rules/project/big.md"; for i in 1 2 3 4 5; do rcw ".claude/rules/project/r$i.md" 8000 "R$i" always; done
   O=$(bash "$ROOT/install.sh" --update "$RCI" 2>&1)
-  # which rules are crowded out depends on what precedes them (research-discipline.md, the installed packs' indexes): --plan says
-  RCCR=$(CLAUDE_PROJECT_DIR="$RCI" node "$RCI/.claude/hooks/lib/role-context.cjs" --plan adversarial-reviewer 2>/dev/null </dev/null | awk -F'\t' '$1=="read"{print $3}' | paste -sd, | sed 's/,/, /g')
-  RCW_CH="  warning: the review agents' files need more than four chunks: $RCCR are left out and named for reading."
-  { case "$RCCR" in *r4.md*r5.md) true;; *) false;; esac && printf '%s\n' "$O" | grep -qxF "$RCW_CH" && [ "$(printf '%s\n' "$O" | grep -c 'warning:')" = 1 ]; } && ok "update: a review role needing five chunks gets the chunks warning naming the files left out" || fail "five chunks: want '$RCW_CH'; got: $(printf '%s\n' "$O" | grep -F warning)"
+  # which rules are crowded out depends on what precedes them (alpha: research-discipline.md first): --plan says
+  rcleft() { CLAUDE_PROJECT_DIR="$RCI" node "$RCI/.claude/hooks/lib/role-context.cjs" --plan "$1" 2>/dev/null </dev/null | awk -F'\t' '$1=="read"{print $3}' | paste -sd, | sed 's/,/, /g'; }
+  RCCA=$(rcleft alpha); RCCB=$(rcleft beta)
+  RCW_CH="  warning: alpha's files need more than four chunks: $RCCA are left out and named for reading."
+  RCW_CHB="  warning: beta's files need more than four chunks: $RCCB are left out and named for reading."
+  { case "$RCCA" in *r4.md*r5.md) true;; *) false;; esac && [ "$RCCB" = .claude/rules/project/r5.md ] \
+    && printf '%s\n' "$O" | grep -qxF "$RCW_CH" && printf '%s\n' "$O" | grep -qxF "$RCW_CHB" && [ "$(printf '%s\n' "$O" | grep -c 'warning:')" = 2 ]; } \
+    && ok "update: each role needing five chunks gets its own chunks warning naming the files left out" || fail "five chunks: want '$RCW_CH' and '$RCW_CHB'; got: $(printf '%s\n' "$O" | grep -F warning)"
   RCRC=0; bash "$ROOT/install.sh" --update "$RCI" >/dev/null 2>&1 || RCRC=$?
   [ "$RCRC" = 0 ] && ok "update with warnings exits 0" || fail "update with warnings exits $RCRC"
-  # doctor: helpers line, Claude Code version line (fields compared as numbers: 2.1.99 < 2.1.271)
+  # doctor: helpers line (roles with the index but not project-always), Claude Code version line (fields compared as numbers: 2.1.99 < 2.1.271)
   RCW_HELP='  role context: web-reader, searcher, writer, runner receive rules/project/guides-index.md only (no other load: always project rule)'
   RCNOCL=$(printf '%s\n' "$PATH" | tr ':' '\n' | while read -r d; do [ -n "$d" ] && [ ! -x "$d/claude" ] && printf '%s:' "$d"; done); RCNOCL=${RCNOCL%:}
   RCB=$(mktemp -d)
   rcdoc() { # rcdoc <claude version | none>: doctor's output, with a stub claude printing that version, or no claude on PATH
     rm -f "$RCB/claude"; [ "$1" = none ] || printf '#!/bin/sh\necho "%s (Claude Code)"\n' "$1" > "$RCB/claude"; chmod +x "$RCB/claude" 2>/dev/null
     PATH="$RCB:$RCNOCL" bash "$ROOT/install.sh" --doctor "$RCI" 2>&1; }
-  D=$(rcdoc none); printf '%s\n' "$D" | grep -qxF "$RCW_HELP" && ok "doctor: a load: always project rule other than the index → the helpers line" || fail "doctor: load: always rules r1-r5 but no helpers line: $D"
+  D=$(rcdoc none); printf '%s\n' "$D" | grep -qxF '  role context: gamma receive rules/project/guides-index.md only (no other load: always project rule)' \
+    && ok "doctor, fixture map: the helpers line names the roles with the index but not project-always (gamma)" || fail "doctor, fixture map: no helpers line naming gamma: $(printf '%s\n' "$D" | grep -F 'role context:')"
+  cp "$ROOT/core/hooks/role-context.json" "$RCI/.claude/hooks/role-context.json"   # the shipped map from here on
+  D=$(rcdoc none); printf '%s\n' "$D" | grep -qxF "$RCW_HELP" && ok "doctor, shipped map: a load: always project rule other than the index → the helpers line" || fail "doctor: load: always rules r1-r5 but no helpers line: $D"
   rm -f "$RCI"/.claude/rules/project/r*.md; rcw .claude/rules/project/guides-index.md 50 Index always
   D=$(rcdoc none); ! printf '%s\n' "$D" | grep -qF 'role context:' && ok "doctor: only the index is load: always, no claude on PATH → no role context line" || fail "doctor: index only / no claude printed: $(printf '%s\n' "$D" | grep -F 'role context:')"
   for v in 2.1.200 2.1.99; do
@@ -2631,14 +2648,12 @@ if [ "$H" = "$ROOT/core" ] && [ -f "$ROOT/install.sh" ]; then
   rm -rf "$RCI" "$RCB"
 fi
 
-# the review, research and helper agents go narrow (Tasks 3-4): no CLAUDE.md/rules of their own, the role's files injected
-RC_REVIEW='["rules/research-discipline.md","rules/packs/*/index.md","project-always","root-claude-md"]'
+# the helper agents go narrow (Task 4): no CLAUDE.md/rules of their own, the role's files injected
 RC_GATHER='["rules/research-discipline.md","rules/packs/*/index.md","rules/project/guides-index.md"]'
 RC_RUN='["rules/packs/*/index.md","rules/project/guides-index.md"]'
 RC_MAX=$(sed -n 's/^const CHUNK_MAX = \([0-9]*\).*/\1/p' "$RCJ")
 # "<agent>=<map entry>"; a sentence an audit marks moved is pinned below by a distinctive phrase
-for ae in "adversarial-reviewer=$RC_REVIEW" "review-judge=$RC_REVIEW" "research-critic=$RC_REVIEW" "research-judge=$RC_REVIEW" \
-          "web-reader=$RC_GATHER" "searcher=$RC_GATHER" "writer=$RC_GATHER" "runner=$RC_RUN"; do
+for ae in "web-reader=$RC_GATHER" "searcher=$RC_GATHER" "writer=$RC_GATHER" "runner=$RC_RUN"; do
   a=${ae%%=*}; RC_WANT=${ae#*=}
   check "$a.md frontmatter has omitClaudeMd: true" awk 'NR==1&&$0!="---"{exit 1} NR>1&&$0=="---"{exit f?0:1} $0=="omitClaudeMd: true"{f=1} END{if(!f)exit 1}' "$AG/$a.md"
   node -e 'const m=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(JSON.stringify(m[process.argv[2]])===process.argv[3]?0:1)' "$RCM" "$a" "$RC_WANT" \
@@ -2648,9 +2663,17 @@ for ae in "adversarial-reviewer=$RC_REVIEW" "review-judge=$RC_REVIEW" "research-
     if(bad.length){console.log(bad.join(" | "));process.exit(1)}' "$AG/$a.md" >/dev/null \
     && ok "$a.md does not tell its role to Read what the map injects" || fail "$a.md tells its role to Read research-discipline.md, guides-index.md or a pack index, which the hook injects"
 done
+# the review and research agents load everything (Task 8a): narrowed, they found fewer defects in an
+# acceptance replay of a past thorough review (2, 1, 1 distinct findings per round, against 5 for a
+# full-loading control and 4, 3, 4 in the original run) and missed a major the control found. Narrow one
+# again only after a replay that shows no loss (design § After the acceptance replay).
+for a in adversarial-reviewer review-judge research-critic research-judge; do
+  fm "$AG/$a.md" | grep -q '^omitClaudeMd:' && fail "$a.md has omitClaudeMd (a review or research agent loads everything)" || ok "$a.md has no omitClaudeMd"
+  node -e 'process.exit(Object.prototype.hasOwnProperty.call(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")),process.argv[2])?1:0)' "$RCM" "$a" \
+    && ok "role-context.json has no $a entry (native loading; an entry would load its rules twice)" || fail "role-context.json maps $a (it loads everything natively: the entry injects its rules twice)"
+done
 # moved sentences (audit.md, `moved` rows): each is pinned by a phrase in the agent file that now carries it
-for ap in "adversarial-reviewer:policy, not an error" "review-judge:policy, not an error" "research-critic:policy, not an error" "research-judge:policy, not an error" \
-          "runner:outlives the step" "searcher:absent at runtime" "writer:absent at runtime"; do
+for ap in "runner:outlives the step" "searcher:absent at runtime" "writer:absent at runtime"; do
   grep -qF -- "${ap#*:}" "$AG/${ap%%:*}.md" && ok "${ap%%:*}.md carries the moved sentence '${ap#*:}'" || fail "${ap%%:*}.md lost the moved sentence '${ap#*:}'"
 done
 # web-reader has no Read tool: it gets the guides in its brief and the fallback names what is missing
@@ -2775,10 +2798,10 @@ $PAIR_OK && ok "every -plan.md has a sibling -spec.md or -design.md"
 
 echo "== 7. research-discipline readers =="
 check "rules/research-discipline.md exists" test -f "$H/rules/research-discipline.md"
-for a in research-lead designer incident-investigator repro-driver reviewer; do
+for a in research-lead designer incident-investigator repro-driver reviewer research-critic research-judge; do
   check "$a.md references research-discipline.md" grep -q "rules/research-discipline.md" "$AG/$a.md"
 done
-for a in research-critic research-judge searcher web-reader writer; do   # injected at dispatch (role-context.json), named without a Read
+for a in searcher web-reader writer; do   # injected at dispatch (role-context.json), named without a Read
   check "$a.md names research-discipline.md" grep -q "research-discipline.md" "$AG/$a.md"
 done
 

@@ -17,8 +17,8 @@
 #              runs the installed harness-check.
 #
 # All three warn, and change nothing, about a file the SubagentStart hook (hooks/role-context.sh) cannot
-# inject for the review agents; --doctor also says which roles lose the project's load: always rules and
-# whether this Claude Code ignores omitClaudeMd.
+# inject for a role in hooks/role-context.json; --doctor also says which roles lose the project's
+# load: always rules and whether this Claude Code ignores omitClaudeMd.
 #
 # Packs: packs/<name>/ mirrors .claude/ (packs/<name>/<path> installs at .claude/<path>); the
 # project chooses them with the "packs" key of the json harness block in .claude/project.md. Absent
@@ -144,22 +144,35 @@ version_lt() { # version_lt <a> <b>: is dotted version a older than b, field by 
     [ "$((10#${a[i]:-0}))" -gt "$((10#${b[i]:-0}))" ] && return 1
   done; return 1
 }
-role_context_notice() { # role_context_notice [doctor]: files the SubagentStart hook cannot inject, from hooks/lib/role-context.cjs --plan; doctor adds what the narrow agents lose
-  local rc="$DEST/hooks/lib/role-context.cjs" where n p room crowded="" others="" v
+role_context_notice() { # role_context_notice [doctor]: files the SubagentStart hook cannot inject, from hooks/lib/role-context.cjs --plan per role of the installed map; doctor adds what the narrow agents lose
+  local rc="$DEST/hooks/lib/role-context.cjs" role entries where n p room crowded chunks="" big="" helpers="" others="" v T=$'\t'
+  local -A roles_of=() size_of=()
   command -v node >/dev/null 2>&1 && [ -f "$rc" ] || return 0
-  while IFS=$'\t' read -r where n p; do
-    case "$p" in .claude/rules/project/*) [ "$where" = missing ] || [ "$p" = .claude/rules/project/guides-index.md ] || others=1;; esac
-    [ "$where" = read ] || continue
-    room=$(CLAUDE_PROJECT_DIR="$TARGET" node "$rc" --room "$p" 2>/dev/null </dev/null) || continue
-    [[ $n =~ ^[0-9]+$ && $room =~ ^[0-9]+$ ]] || continue
-    if [ "$n" -le "$room" ]; then crowded="${crowded:+$crowded, }$p"; continue; fi
-    room=$(printf '%d,%03d' $((room / 1000)) $((room % 1000)))
-    if [ "$p" = CLAUDE.md ]; then echo "  warning: root CLAUDE.md is $n characters, over the $room a hook can inject: review agents are told to Read it instead. Split it, or move sections into rules/project/."
-    else echo "  warning: $p is $n characters, over the $room a hook can inject: review agents are told to Read it instead. Split it."; fi
-  done < <(CLAUDE_PROJECT_DIR="$TARGET" node "$rc" --plan adversarial-reviewer 2>/dev/null </dev/null)
-  [ -z "$crowded" ] || echo "  warning: the review agents' files need more than four chunks: $crowded are left out and named for reading."
+  while IFS=$'\t' read -r role entries; do
+    [ -n "$role" ] || continue
+    entries="$T$entries$T"   # a helper: the project index, not project-always (doctor's line)
+    case "$entries" in *"${T}rules/project/guides-index.md$T"*) case "$entries" in *"${T}project-always$T"*) ;; *) helpers="${helpers:+$helpers, }$role";; esac;; esac
+    crowded=""
+    while IFS=$'\t' read -r where n p; do
+      [ "$where" = read ] || continue
+      room=$(CLAUDE_PROJECT_DIR="$TARGET" node "$rc" --room "$p" 2>/dev/null </dev/null) || continue
+      [[ $n =~ ^[0-9]+$ && $room =~ ^[0-9]+$ ]] || continue
+      if [ "$n" -le "$room" ]; then crowded="${crowded:+$crowded, }$p"; continue; fi
+      [ -n "${size_of[$p]+x}" ] || { big="$big$p"$'\n'; size_of[$p]="$n $room"; }   # one line per file, its roles in map order
+      roles_of[$p]="${roles_of[$p]:+${roles_of[$p]}, }$role"
+    done < <(CLAUDE_PROJECT_DIR="$TARGET" node "$rc" --plan "$role" 2>/dev/null </dev/null)
+    [ -z "$crowded" ] || chunks="$chunks  warning: $role's files need more than four chunks: $crowded are left out and named for reading."$'\n'
+  done < <(CLAUDE_PROJECT_DIR="$TARGET" node "$rc" --roles 2>/dev/null </dev/null)
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    read -r n room <<< "${size_of[$p]}"; room=$(printf '%d,%03d' $((room / 1000)) $((room % 1000)))
+    if [ "$p" = CLAUDE.md ]; then echo "  warning: root CLAUDE.md is $n characters, over the $room a hook can inject: ${roles_of[$p]} are told to Read it instead. Split it, or move sections into rules/project/."
+    else echo "  warning: $p is $n characters, over the $room a hook can inject: ${roles_of[$p]} are told to Read it instead. Split it."; fi
+  done <<< "$big"
+  printf '%s' "$chunks"
   [ "${1:-}" = doctor ] || return 0
-  [ -z "$others" ] || echo "  role context: web-reader, searcher, writer, runner receive rules/project/guides-index.md only (no other load: always project rule)"
+  while IFS= read -r p; do [ -z "$p" ] || [ "$p" = .claude/rules/project/guides-index.md ] || others=1; done < <(CLAUDE_PROJECT_DIR="$TARGET" node "$rc" --project-always 2>/dev/null </dev/null)
+  [ -z "$others" ] || [ -z "$helpers" ] || echo "  role context: $helpers receive rules/project/guides-index.md only (no other load: always project rule)"
   v=$(claude --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true)
   [ -n "$v" ] && version_lt "$v" 2.1.271 && echo "  role context: Claude Code $v ignores omitClaudeMd (needs 2.1.271): the saving is inactive"
   return 0

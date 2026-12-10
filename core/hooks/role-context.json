@@ -1,8 +1,4 @@
 {
-  "adversarial-reviewer": ["rules/research-discipline.md", "rules/packs/*/index.md", "project-always", "root-claude-md"],
-  "review-judge": ["rules/research-discipline.md", "rules/packs/*/index.md", "project-always", "root-claude-md"],
-  "research-critic": ["rules/research-discipline.md", "rules/packs/*/index.md", "project-always", "root-claude-md"],
-  "research-judge": ["rules/research-discipline.md", "rules/packs/*/index.md", "project-always", "root-claude-md"],
   "web-reader": ["rules/research-discipline.md", "rules/packs/*/index.md", "rules/project/guides-index.md"],
   "searcher": ["rules/research-discipline.md", "rules/packs/*/index.md", "rules/project/guides-index.md"],
   "writer": ["rules/research-discipline.md", "rules/packs/*/index.md", "rules/project/guides-index.md"],

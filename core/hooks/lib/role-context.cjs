@@ -2,6 +2,8 @@
 // role-context.cjs <chunk>      SubagentStart hook logic; hooks/role-context.sh runs it once per chunk (1-4)
 // role-context.cjs --plan <agent>   prints "<where>\t<bytes>\t<path>" per resolved file
 // role-context.cjs --room <path>    prints the most bytes that file (repo-relative) can inject: above it, it fits no chunk
+// role-context.cjs --roles          prints "<agent>\t<entry>\t<entry>…" per mapped agent, in map order
+// role-context.cjs --project-always prints the repo-relative files the word `project-always` resolves to
 //
 // Looks the dispatched agent_type up in <project>/.claude/hooks/role-context.json and emits that role's
 // files as additionalContext, so a role gets the rule text it acts on without choosing to Read it.
@@ -33,6 +35,9 @@
 // --room: CHUNK_MAX minus the header line and that file's own overhead (its separator line and the one or
 // two newlines after its text, by whether the text ends with one; an absent file counts as ending with one).
 // install.sh warns about a `read` file over its room: a crowded-out file is within it.
+//
+// --roles and --project-always: install.sh runs --plan for each role --roles lists, and asks
+// --project-always whether the project has load: always rules that no helper role receives.
 //
 // Never fails a dispatch: every path exits 0. Stdin that is not a SubagentStart JSON with agent_type →
 // nothing. An unreadable map → nothing, one line in .claude/logs/role-context.log. Any other error →
@@ -237,6 +242,16 @@ if (arg === "--plan") {
   } catch (e) { process.stderr.write("role-context --plan: " + e.message + "\n"); }
 } else if (arg === "--room") {
   if (agentArg) process.stdout.write(room(agentArg) + "\n");
+} else if (arg === "--roles") {
+  try {
+    const map = loadMap();
+    for (const agent of Object.keys(map)) {
+      try { process.stdout.write([agent, ...roleEntries(map, agent)].join("\t") + "\n"); }
+      catch (e) { process.stderr.write("role-context --roles: " + e.message + "\n"); }
+    }
+  } catch (e) { process.stderr.write("role-context --roles: " + e.message + "\n"); }
+} else if (arg === "--project-always") {
+  for (const n of projectAlways()) process.stdout.write(".claude/rules/project/" + n + "\n");
 } else {
   // Bounded read: an open, silent stdin must never hang a dispatch.
   let input = "", done = false;

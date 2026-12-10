@@ -99,10 +99,17 @@ and no `rules/`. `hooks/role-context.sh`, registered as four SubagentStart hooks
 [`hooks/role-context.json`](../hooks/role-context.json) lists for the dispatched agent instead. The
 team peers get `guides/team-contract.md` the same way, on top of what they load.
 
+The narrow agents are `web-reader`, `searcher`, `writer` and `runner`. The review and research
+agents (`adversarial-reviewer`, `review-judge`, `research-critic`, `research-judge`) deliberately
+load everything: narrowed, they found fewer defects in a replay of a past review and could not see
+the rules of the user's own `CLAUDE.md`. Their dispatch saving was about a tenth of what a thorough
+hunter spends, so it did not pay for the lost findings.
+
 - **The map**: `{ "<agent>": [<entry>, …] }`. An entry is a path relative to `.claude/` with at most
   one `*`, or one of two words: `project-always` (every `rules/project/*.md` with `load: always`,
   `guides-index.md` first) and `root-claude-md` (the repo's own `CLAUDE.md`). An entry with a `..`
-  segment or an absolute path is skipped. An agent not in the map gets nothing.
+  segment or an absolute path is skipped. An agent not in the map gets nothing. No shipped entry
+  uses either word now; they stay for a future narrow role.
 - **Chunks**: whole files, in list order, first-fit into four chunks of at most 9,000 UTF-8 bytes,
   header included. A file is never cut.
 - **Fallback lines**: chunk 1 ends with `Read <path> before you start.` for each file that fits no
@@ -113,12 +120,13 @@ team peers get `guides/team-contract.md` the same way, on top of what they load.
 - **Log**: `.claude/logs/role-context.log` (an unreadable map, a skipped entry, any other error).
   `node .claude/hooks/lib/role-context.cjs --plan <agent>` shows where each file lands; install,
   `--update` and `--doctor` warn about a file too large to inject.
-- **Making an agent narrow**: add `omitClaudeMd: true` to its frontmatter and a map entry
-  (harness-check fails a narrow agent without one), then audit every sentence of the `load: always`
-  rules the role acts on: each one is injected, written into the agent file, or enforced by a hook.
-  List `rules/packs/*/index.md` in the entry: pack indexes are `load: always`, so a narrow role
-  without them loses their pins (the versioned docs URLs) and the rules they list. Give the agent
-  file the fallback clause.
+- **Making an agent narrow**: for an agent that judges work, first replay a past review with it
+  narrowed and with full loading, and narrow it only if it finds as much. Add `omitClaudeMd: true`
+  to its frontmatter and a map entry (harness-check fails a narrow agent without one), then audit
+  every sentence of the `load: always` rules the role acts on: each one is injected, written into
+  the agent file, or enforced by a hook. List `rules/packs/*/index.md` in the entry: pack indexes
+  are `load: always`, so a narrow role without them loses their pins (the versioned docs URLs) and
+  the rules they list. Give the agent file the fallback clause.
 
 ## Maintaining the harness
 
