@@ -3103,8 +3103,10 @@ TDX=$(mktemp -d); TDR="$TDX/repo"; mkdir -p "$TDR"; TDR=$(cd "$TDR" && pwd -P)
 git -C "$TDR" init -q; git -C "$TDR" config user.email hc@local; git -C "$TDR" config user.name harness-check
 mkdir -p "$TDR/src" "$TDR/tests" "$TDR/X.Tests" "$TDR/docs" "$TDR/doc" "$TDR/assets" "$TDR/notes dir" "$TDR/.claude"
 TDF="src/a.ts src/a.test.ts tests/b.py X.Tests/C.cs docs/d.md README.md src/keep.ts src/gone.ts .claude/h.md
-     requirements.txt CMakeLists.txt docs/api.ts doc/conf.py src/ABTest.ts src/FooTest.java src/del.ts src/old.ts"
-for f in $TDF; do printf 'one\n' > "$TDR/$f"; done
+     requirements.txt CMakeLists.txt docs/api.ts doc/conf.py src/ABTest.ts src/FooTest.java src/del.ts src/old.ts
+     openapi-spec.yaml src/ab-test.ts src/ABTests/x.ts src/specs/schema.ts src/a.spec.ts tests/helpers.ts spec/a_spec.rb
+     src/__tests__/a.js test_x.py foo_test.go"
+for f in $TDF; do mkdir -p "$TDR/$(dirname "$f")"; printf 'one\n' > "$TDR/$f"; done
 for f in "src/my file.ts" "src/also spaced.ts" src/keep2.ts; do printf 'one\n' > "$TDR/$f"; done
 for f in a b; do printf 'B\000\001\002one' > "$TDR/assets/$f.bin"; done
 git -C "$TDR" add -A; git -C "$TDR" commit -qm base; TDB=$(git -C "$TDR" rev-parse HEAD)
@@ -3141,10 +3143,26 @@ tdl code src/del.ts && ok "tree-delta: a file deleted since the snapshot is list
 TDO=$(cd "$TDR" && bash "$TD" "$TDB" "$TDX/r9" 2>/dev/null); TDRC=$?
 { [ "$TDRC" = 0 ] && [ "$(printf '%s\n' "$TDO" | head -1)" = '# no snapshot' ]; } && ok "tree-delta: a missing snapshot prints '# no snapshot' first, exit 0" || fail "tree-delta without a snapshot: rc $TDRC, first line '$(printf '%s\n' "$TDO" | head -1)'"
 for kp in code:src/a.ts test:src/a.test.ts test:tests/b.py test:X.Tests/C.cs doc:docs/d.md doc:README.md code:src/keep.ts code:src/new.ts code:src/new2.ts \
-          code:requirements.txt code:CMakeLists.txt code:docs/api.ts code:doc/conf.py code:src/ABTest.ts test:src/FooTest.java; do
+          code:requirements.txt code:CMakeLists.txt code:docs/api.ts code:doc/conf.py code:src/ABTest.ts test:src/FooTest.java \
+          code:openapi-spec.yaml code:src/ab-test.ts code:src/ABTests/x.ts code:src/specs/schema.ts test:src/a.spec.ts test:tests/helpers.ts \
+          test:spec/a_spec.rb test:src/__tests__/a.js test:test_x.py test:foo_test.go; do
   tdl "${kp%%:*}" "${kp#*:}" && ok "tree-delta without a snapshot lists ${kp#*:} as ${kp%%:*}" || fail "tree-delta without a snapshot: no '${kp%%:*}<TAB>${kp#*:}' in '$(printf '%s' "$TDO" | paste -sd';')'"
 done
 [ ! -e "$TDX/r9" ] && ok "tree-delta created no snapshot folder" || fail "tree-delta created $TDX/r9"
+# fix round 2: the snapshot and tree-delta list the same paths (both --no-renames), so a rename made before the
+# review, staged or committed, is not reported with nothing changed since
+printf '%s\n' "$TDSNAP" | grep -qF 'diff --no-renames --name-only' && ok "adversarial-review.md snapshot block lists files with --no-renames" || fail "adversarial-review.md snapshot block lists files with rename detection (tree-delta uses --no-renames)"
+sed -n '/^### The loop/,/^### Report/p' "$AR" | tr '\n' ' ' | sed 's/  */ /g' | grep -qF 'both sides list a rename as its two paths' && ok "adversarial-review.md says why the snapshot and tree-delta both use --no-renames" || fail "adversarial-review.md never says why the snapshot uses --no-renames"
+TDN="$TDX/ren"; mkdir -p "$TDN/src"; git -C "$TDN" init -q; git -C "$TDN" config user.email hc@local; git -C "$TDN" config user.name harness-check
+for f in b d x; do printf 'one\n' > "$TDN/src/$f.ts"; done
+git -C "$TDN" add -A; git -C "$TDN" commit -qm base; TDNB=$(git -C "$TDN" rev-parse HEAD)
+git -C "$TDN" mv src/d.ts src/e.ts; git -C "$TDN" commit -qm 'rename, committed before the review'; git -C "$TDN" mv src/b.ts src/c.ts
+(cd "$TDN" && D="$TDX/ren-r1" BASE="$TDNB" bash -c "$TDSNAP") >/dev/null 2>&1
+TDO=$(cd "$TDN" && bash "$TD" "$TDNB" "$TDX/ren-r1" 2>/dev/null)
+[ -d "$TDX/ren-r1/files" ] && [ -z "$TDO" ] && ok "tree-delta: a rename staged and one committed before the snapshot, nothing changed since: nothing listed" || fail "tree-delta right after a snapshot with renames listed: '$(printf '%s' "$TDO" | paste -sd';')'"
+git -C "$TDN" mv src/x.ts src/y.ts
+TDO=$(cd "$TDN" && bash "$TD" "$TDNB" "$TDX/ren-r1" 2>/dev/null)
+[ "$(printf '%s\n' "$TDO" | paste -sd';')" = "$(printf 'code\tsrc/x.ts;code\tsrc/y.ts')" ] && ok "tree-delta: a rename after that snapshot lists exactly its two paths" || fail "tree-delta: a rename after the snapshot gave '$(printf '%s' "$TDO" | paste -sd';')', want src/x.ts and src/y.ts"
 rm -rf "$TDX"
 # the readiness agent (Task 3): finds the reviewed tree, runs tree-delta, dispatches the prover, writes its file
 RDA="$AG/readiness.md"; RDG="$H/guides/readiness.md"; RDC="$H/commands/readiness.md"
@@ -3160,6 +3178,7 @@ done
 printf '%s' "$RDT" | grep -qF 'subagent_type: "adversarial-reviewer"' && fail "readiness.md dispatches a hunter" || ok "readiness.md never dispatches adversarial-reviewer"
 # fix round 1: one way to run the script (M7); the reply is the status block alone, the note inside it (M3);
 # only a finished review counts (M4), the rule in the guide, the agent pointing at it
+sed -n 's/^description: //p' "$RDA" 2>/dev/null | grep -qF 'ends with a readiness note' && fail "readiness.md description says it ends with a readiness note (the note is inside the status block)" || ok "readiness.md description puts the readiness note in the status block, not after it"
 RDB=$(sed -n '/^## Boundaries/,/^## Procedure/p' "$RDA" 2>/dev/null | tr '\n' ' ' | sed 's/  */ /g')
 { printf '%s' "$RDB" | grep -qF 'cd <source_tree> && bash <session root>/.claude/scripts/tree-delta.sh' && ! printf '%s' "$RDB" | grep -qF '`bash .claude/scripts/tree-delta.sh`'; } \
   && ok "readiness.md § Boundaries names the step-5 form of tree-delta.sh only" || fail "readiness.md § Boundaries names another way of running tree-delta.sh than step 5's"

@@ -21,15 +21,23 @@ cd "$TOP" || exit 2
 HAVE=0; [ -d "$SNAP/files" ] && [ -f "$SNAP/untracked.sha256" ] && HAVE=1
 
 kind() { # kind <path>: doc, test or code. When unsure, code: an unreviewed change must not drop out of the delta.
-  local p="/$1" b="${1##*/}"
+  local p="/$1" b="${1##*/}" x
+  x=${b##*.}; [ "$x" = "$b" ] && x=
   # doc: markup only, plus a few named plain-text files, wherever they sit (requirements.txt,
   # CMakeLists.txt and code under docs/ are code)
   case "$b" in
     *.md|*.mdx|*.markdown|*.rst|*.adoc) echo doc; return ;;
     LICENSE|LICENSE.txt|NOTICE|NOTICE.txt|AUTHORS|AUTHORS.txt|CHANGELOG|CHANGELOG.txt|README|README.txt) echo doc; return ;;
   esac
-  case "$p" in */test/*|*/tests/*|*/__tests__/*|*/spec/*|*/specs/*|*.Tests/*|*.Test/*|*Tests/*) echo test; return ;; esac
-  case "$b" in *.test.*|*.spec.*|*_test.*|*_spec.*|*-test.*|*-spec.*|test_*) echo test; return ;; esac
+  # a test folder: a segment that is exactly test, tests, __tests__, spec or e2e, or a .NET X.Tests / X.Test
+  # project (src/specs/ and src/ABTests/ are code)
+  case "$p" in */test/*|*/tests/*|*/__tests__/*|*/spec/*|*/e2e/*|*?.Tests/*|*?.Test/*) echo test; return ;; esac
+  # a test file name, and only for a source file (openapi-spec.yaml and src/ab-test.ts are code)
+  case "$x" in
+    js|jsx|ts|tsx|mjs|cjs|mts|cts|py|rb|go|rs|php|cs|java|kt|kts|scala|swift|groovy|c|cc|cpp|h|hpp|m|mm|dart|ex|exs|clj|lua|vue|svelte) ;;
+    *) echo code; return ;;
+  esac
+  case "$b" in *.test.*|*.spec.*|*_test.*|*_spec.*|test_*) echo test; return ;; esac
   # a bare Test/Tests suffix is a test only where that is the convention (src/ABTest.ts is code)
   case "$b" in *Test.cs|*Tests.cs|*Test.java|*Tests.java|*Test.kt|*Tests.kt|*Test.scala|*Tests.scala|*Test.swift|*Tests.swift|*Test.groovy|*Tests.groovy) echo test; return ;; esac
   echo code

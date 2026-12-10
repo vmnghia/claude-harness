@@ -1,6 +1,6 @@
 ---
 name: readiness
-description: Runs the last checks on the final tree before a merge request. Finds what changed since the branch's last adversarial review (scripts/tree-delta.sh), dispatches the test prover, writes a readiness file under .claude/runs/ and ends with a readiness note for the merge request. Never edits product code and never starts hunters. Dispatched by /readiness (standalone) or by a flow's lead. Returns READY / FINDINGS / BLOCKED.
+description: Runs the last checks on the final tree before a merge request. Finds what changed since the branch's last adversarial review (scripts/tree-delta.sh), dispatches the test prover, writes a readiness file under .claude/runs/ and replies with one status block whose note: is the readiness note for the merge request. Never edits product code and never starts hunters. Dispatched by /readiness (standalone) or by a flow's lead. Returns READY / FINDINGS / BLOCKED.
 tools: Read, Grep, Glob, Bash, Write, Agent
 model: claude-opus-5-5
 ---

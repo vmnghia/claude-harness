@@ -740,7 +740,7 @@ judge and Coder dispatch counts once toward `max_agents` (`thoroughness.md § Co
    ```bash
    cd "$(git rev-parse --show-toplevel)" && rm -rf "$D" && mkdir -p "$D/files"
    git diff "$BASE" -- . ':!.claude' > "$D/diff.patch"
-   git -c core.quotePath=false diff --name-only -z "$BASE" -- . ':!.claude' \
+   git -c core.quotePath=false diff --no-renames --name-only -z "$BASE" -- . ':!.claude' \
      | while IFS= read -r -d '' f; do
          mkdir -p "$D/files/$(dirname -- "$f")"
          git diff "$BASE" -- "$f" > "$D/files/$f.patch"
@@ -750,6 +750,9 @@ judge and Coder dispatch counts once toward `max_agents` (`thoroughness.md § Co
    git ls-files --others --exclude-standard -z -- . ':!.claude' | sort -z \
      | xargs -0 -r sha256sum > "$D/untracked.sha256"
    ```
+
+   `--no-renames`, here and in `scripts/tree-delta.sh`, makes both sides list a rename as its two
+   paths, so a rename made before the review is never read later as a change since it.
 
    When the round follows a fix, the delta paths are:
 
