@@ -2841,13 +2841,14 @@ pvown() { [ "$(pvsum "$PVT")" = "$PVS0" ] && [ "$(git -C "$PVT" status --porcela
 PVS0=$(pvsum "$PVT"); PVST0=$(git -C "$PVT" status --porcelain); PVBR0=$(git -C "$PVT" branch --list)
 pvex() { if [ -f "$PVT/.git/info/exclude" ]; then sha1sum < "$PVT/.git/info/exclude"; else echo absent; fi; }; PVEX0=$(pvex)
 pvtagged() { for p in /proc/[0-9]*; do tr '\0' '\n' 2>/dev/null < "$p/environ" | grep -q "^PROVER_RUN=$1-" && echo "${p#/proc/}"; done; }   # pvtagged <id>: pids carrying that worktree's run tag
-pv open --tree "$PVT"; PVW=$(pvj worktree); PVID=$(pvj id)
+pv open --tree "$PVT"; PVW=$(pvj worktree); PVID=$(pvj id); PVIG=$(pvj ignored)
 { [ "$PVRC" = 0 ] && [ -d "$PVW" ] && [ "$(dirname "$PVW")" = "$PVT/.claude/worktrees" ] && [ "$(basename "$PVW")" = "prover-$PVID" ]; } \
   && ok "open: prints {worktree, id}, the worktree is <tree>/.claude/worktrees/prover-<id>" || fail "open: rc $PVRC, '$PVOUT'"
 { grep -qxF 'module.exports.VERSION = 2;' "$PVW/lib.js" 2>/dev/null && [ "$(cat "$PVW/notes.txt" 2>/dev/null)" = untracked ] && [ ! -e "$PVW/ignored.log" ]; } \
   && ok "open: the worktree holds the tracked edit and the untracked file, not the ignored one" || fail "open: tracked edit, untracked file or ignored file wrong in '$PVW'"
 pvown && ok "open: the owner's tree is unchanged (files, git status --porcelain, git branch --list)" || fail "open changed the owner's tree: status '$(git -C "$PVT" status --porcelain | paste -sd';')', branches '$(git -C "$PVT" branch --list | paste -sd';')'"
 [ "$(git -C "$PVW" rev-parse --abbrev-ref HEAD 2>/dev/null)" = HEAD ] && ok "open: the worktree is detached (no branch created)" || fail "open: the worktree is on a branch"
+[ "$PVIG" = true ] && ok "open: ignored: true (the new .claude/worktrees/.gitignore covers the worktree)" || fail "open: ignored is '$PVIG', want true"
 PVWS0=$(pvsum "$PVW")
 pvpatch() { printf -- "$2" > "$PVX/$1.diff"; }   # pvpatch <name> <printf text>
 pvpatch add 'diff --git a/lib.js b/lib.js\n--- a/lib.js\n+++ b/lib.js\n@@ -1,3 +1,3 @@\n function add(a, b) {\n-  return a + b;\n+  return a - b;\n }\n'
@@ -2904,6 +2905,17 @@ pv try --worktree "$PVW" --patch "$PVX/mul.diff" --cmd "$PVALL" --timeout 30
 pv try --worktree "$PVW" --patch "$PVX/mul.diff" --cmd 'touch junk.txt; node test.js' --timeout 30
 { [ "$(pvj result)" = survived ] && [ "$(pvj clean)" = true ] && [ ! -e "$PVW/junk.txt" ] && [ "$(pvsum "$PVW")" = "$PVWS0" ]; } \
   && ok "a file the test command wrote is removed by the restore" || fail "junk: result '$(pvj result)', clean '$(pvj clean)', junk.txt $([ -e "$PVW/junk.txt" ] && echo left || echo gone)"
+# an untracked file made before the first try (by setup or the baseline) is restored by content, not just by name
+pv open --tree "$PVT"; PVWG=$(pvj worktree)
+pv run --worktree "$PVWG" --cmd 'printf "module.exports = 1;\n" > gen.js'
+pvpatch gen 'diff --git a/gen.js b/gen.js\n--- a/gen.js\n+++ b/gen.js\n@@ -1 +1 @@\n-module.exports = 1;\n+module.exports = 2;\n'
+pv try --worktree "$PVWG" --patch "$PVX/gen.diff" --cmd 'node test.js' --timeout 30; PVG1=$(pvj result)/$(pvj clean)
+grep -qxF 'module.exports = 1;' "$PVWG/gen.js" 2>/dev/null && PVG1="$PVG1/restored" || PVG1="$PVG1/$(cat "$PVWG/gen.js" 2>/dev/null || echo missing)"
+pv try --worktree "$PVWG" --patch "$PVX/mul.diff" --cmd 'printf "x\n" >> gen.js; node test.js' --timeout 30; PVG2=$(pvj result)/$(pvj clean)
+grep -qxF 'module.exports = 1;' "$PVWG/gen.js" 2>/dev/null && [ "$(wc -l < "$PVWG/gen.js")" = 1 ] && PVG2="$PVG2/restored" || PVG2="$PVG2/changed"
+{ [ "$PVG1" = survived/true/restored ] && [ "$PVG2" = survived/true/restored ]; } \
+  && ok "an untracked file from before the first try is restored by content after a patch and after a test that appended to it" || fail "untracked baseline content: patched '$PVG1', appended '$PVG2' (want survived/true/restored)"
+pv close --worktree "$PVWG"
 # the sweep after a run kills only processes tagged with this worktree's run (PROVER_RUN), also one that left the group
 if [ -d /proc/self ] && command -v setsid >/dev/null 2>&1; then
   (cd "$PVW" && exec sleep 20) & PVU=$!; sleep 0.2
@@ -2957,7 +2969,14 @@ touch -d '20 minutes ago' "$PVWT/prover-spike" "$PVWT/prover-0badc0de" "$PVWT/pr
 # a crash between the marker and the record: a registered worktree, a marker naming a dead owner, no record
 sleep 0 & PVDP=$!; wait "$PVDP"
 git -C "$PVT" worktree add -q --detach "$PVWT/prover-deadbeef" 2>/dev/null
-printf '{"id":"deadbeef","owner":{"pid":%s,"start":"","comm":"node"},"created":%s}\n' "$PVDP" "$(($(date +%s) * 1000))" > "$PVWT/.prover-deadbeef.json"
+printf '{"id":"deadbeef","owner":{"pid":%s,"start":"","comm":"node"},"created":%s,"gitdir":"%s"}\n' "$PVDP" "$(($(date +%s) * 1000))" "$(git -C "$PVWT/prover-deadbeef" rev-parse --absolute-git-dir 2>/dev/null)" > "$PVWT/.prover-deadbeef.json"
+# a plain prover-<8 hex> folder; hand-made worktrees and a folder beside a stale marker that names nothing created ("gitdir": null) or another worktree
+mkdir -p "$PVWT/prover-abcdef12"; printf 'mine\n' > "$PVWT/prover-abcdef12/n.txt"
+for h in c0ffee00 c0ffee01; do git -C "$PVT" worktree add -q --detach "$PVWT/prover-$h" 2>/dev/null; printf 'wip\n' > "$PVWT/prover-$h/wip.txt"; done
+mkdir -p "$PVWT/prover-0ddba11a"; printf 'mine\n' > "$PVWT/prover-0ddba11a/n.txt"
+pvmark() { printf '{"id":"%s","owner":{"pid":%s,"start":"","comm":"node"},"created":%s,"gitdir":%s}\n' "$1" "$PVDP" "$(($(date +%s) * 1000))" "$2" > "$PVWT/.prover-$1.json"; }
+pvmark c0ffee00 null; pvmark c0ffee01 '"/nonexistent/.git/worktrees/prover-c0ffee01"'; pvmark 0ddba11a '"/nonexistent/.git/worktrees/prover-0ddba11a"'
+touch -d '20 minutes ago' "$PVWT/prover-abcdef12" "$PVWT/prover-c0ffee00" "$PVWT/prover-c0ffee01" "$PVWT/prover-0ddba11a"
 PVREC="$(git -C "$PVW3" rev-parse --absolute-git-dir 2>/dev/null)/prover.json"
 node -e 'const fs=require("fs"),f=process.argv[1],j=JSON.parse(fs.readFileSync(f,"utf8"));j.heartbeat=0;fs.writeFileSync(f,JSON.stringify(j))' "$PVREC" 2>/dev/null
 pv open --tree "$PVT"; PVW4=$(pvj worktree)
@@ -2968,10 +2987,20 @@ if [ -d /proc/self ]; then { [ -n "$PVORPH" ] && [ -z "$(pvtagged "$PVID3")" ]; 
   && ok "open keeps a hand-made, locked prover-* worktree with uncommitted work, an unrecorded prover-<hex> worktree and a plain prover-notes/ folder" || fail "open removed a prover-* it did not make: spike $([ -f "$PVWT/prover-spike/wip.txt" ] && echo kept || echo GONE), 0badc0de $([ -d "$PVWT/prover-0badc0de" ] && echo kept || echo GONE), notes $([ -f "$PVWT/prover-notes/n.txt" ] && echo kept || echo GONE)"
 { [ ! -e "$PVWT/prover-deadbeef" ] && [ ! -e "$PVWT/.prover-deadbeef.json" ] && ! git -C "$PVT" worktree list | grep -qF prover-deadbeef; } \
   && ok "open cleans a crash between the marker and the record (the marker's owner is dead)" || fail "open kept the crashed prover-deadbeef ($([ -e "$PVWT/prover-deadbeef" ] && echo folder) $([ -e "$PVWT/.prover-deadbeef.json" ] && echo marker))"
+{ [ -f "$PVWT/prover-abcdef12/n.txt" ] && [ -f "$PVWT/prover-c0ffee00/wip.txt" ] && [ -f "$PVWT/prover-c0ffee01/wip.txt" ] && [ -f "$PVWT/prover-0ddba11a/n.txt" ] \
+    && git -C "$PVT" worktree list | grep -qF "$PVWT/prover-c0ffee00 " && git -C "$PVT" worktree list | grep -qF "$PVWT/prover-c0ffee01 "; } \
+  && ok "open keeps a plain prover-<8 hex> folder, and hand-made worktrees and a folder beside a stale marker that does not name them" || fail "open removed a prover-<hex> it did not make: abcdef12 $([ -d "$PVWT/prover-abcdef12" ] && echo kept || echo GONE), c0ffee00 $([ -d "$PVWT/prover-c0ffee00" ] && echo kept || echo GONE), c0ffee01 $([ -d "$PVWT/prover-c0ffee01" ] && echo kept || echo GONE), 0ddba11a $([ -d "$PVWT/prover-0ddba11a" ] && echo kept || echo GONE)"
+for h in c0ffee00 c0ffee01; do git -C "$PVT" worktree remove --force "$PVWT/prover-$h" 2>/dev/null; done
+rm -rf "$PVWT/prover-abcdef12" "$PVWT/prover-0ddba11a"; rm -f "$PVWT"/.prover-*.json
 git -C "$PVT" worktree unlock "$PVWT/prover-spike" 2>/dev/null; git -C "$PVT" worktree remove --force "$PVWT/prover-spike" 2>/dev/null
 git -C "$PVT" worktree add -q --detach "$PVWT/prover-handmade" 2>/dev/null; printf 'wip\n' > "$PVWT/prover-handmade/wip.txt"; pv close --worktree "$PVWT/prover-handmade"
 { [ "$(pvj removed)" = false ] && [ -f "$PVWT/prover-handmade/wip.txt" ]; } && ok "close leaves an unlocked prover-* worktree that open did not make (no record)" || fail "close removed a hand-made worktree: '$PVOUT'"
 git -C "$PVT" worktree remove --force "$PVWT/prover-handmade" 2>/dev/null
+pv open --tree "$PVT"; PVWL=$(pvj worktree); printf 'keep\n' > "$PVWL/keep.txt" 2>/dev/null; git -C "$PVT" worktree lock "$PVWL" 2>/dev/null
+pv close --worktree "$PVWL"
+{ [ "$(pvj removed)" = false ] && [ -f "$PVWL/keep.txt" ] && git -C "$PVT" worktree list --porcelain | grep -qxF "worktree $PVWL"; } \
+  && ok "close leaves a locked prover worktree: removed: false, its files and its registration intact" || fail "close on a locked worktree: '$PVOUT', keep.txt $([ -f "$PVWL/keep.txt" ] && echo kept || echo GONE)"
+git -C "$PVT" worktree unlock "$PVWL" 2>/dev/null; pv close --worktree "$PVWL"
 git -C "$PVT" worktree remove --force "$PVWT/prover-0badc0de" 2>/dev/null; rm -rf "$PVWT/prover-notes"
 # a worktree whose restore fails: that try is not_run with clean: false, and every later try refuses until close
 if [ "$(id -u)" != 0 ]; then
@@ -2986,6 +3015,17 @@ for w in "$PVW" "$PVW4"; do pv close --worktree "$w"; done
 { [ "$(pvj removed)" = true ] && [ ! -e "$PVW" ] && [ ! -e "$PVW4" ] && ! git -C "$PVT" worktree list | grep -qF '/prover-'; } \
   && ok "close: {removed: true}, the folder is gone and git worktree list no longer names it" || fail "close: '$PVOUT'; left: $(git -C "$PVT" worktree list | grep -F '/prover-' | paste -sd';')"
 pvown && ok "the owner's tree is unchanged after the whole run" || fail "the owner's tree changed during the run"
+pvtree() { mkdir -p "$1" && git -C "$1" init -q && git -C "$1" -c user.email=hc@local -c user.name=hc commit -q --allow-empty -m base; }
+PVT2="$PVX/tree2"; pvtree "$PVT2"; mkdir -p "$PVT2/.claude/worktrees"; printf '# mine\n' > "$PVT2/.claude/worktrees/.gitignore"
+pv open --tree "$PVT2"; PVW2=$(pvj worktree); PVIG2=$(pvj ignored)
+{ [ "$PVIG2" = false ] && [ "$(cat "$PVT2/.claude/worktrees/.gitignore")" = '# mine' ]; } \
+  && ok "open reports ignored: false when an existing .claude/worktrees/.gitignore does not cover the worktree, and leaves that file alone" || fail "existing .gitignore: ignored '$PVIG2' (want false), file now '$(cat "$PVT2/.claude/worktrees/.gitignore" | paste -sd' ')'"
+[ -n "$PVW2" ] && [ "$PVW2" != "<none>" ] && pv close --worktree "$PVW2"
+PVT3="$PVX/tree3"; pvtree "$PVT3"; mkdir -p "$PVT3/.claude" "$PVX/elsewhere"; ln -s "$PVX/elsewhere" "$PVT3/.claude/worktrees"
+pv open --tree "$PVT3"
+{ [ "$PVRC" = 2 ] && pvj error | grep -q '^refused: ' && [ -z "$(ls -A "$PVX/elsewhere")" ]; } \
+  && ok "open refuses a symlinked .claude/worktrees and writes nothing through it" || fail "symlinked .claude/worktrees: rc $PVRC, '$(printf '%s' "$PVOUT" | head -c 150)', written there: '$(ls -A "$PVX/elsewhere" | paste -sd' ')'"
+[ -d "$PVX/elsewhere" ] && for w in "$PVX"/elsewhere/prover-*; do [ -d "$w" ] && git -C "$PVT3" worktree remove --force "$w" 2>/dev/null; done
 { [ "$(pvex)" = "$PVEX0" ] && [ "$(cat "$PVT/.claude/worktrees/.gitignore" 2>/dev/null)" = '*' ]; } \
   && ok "the repo's .git/info/exclude is byte-identical; .claude/worktrees/.gitignore holds '*'" || fail "info/exclude $([ "$(pvex)" = "$PVEX0" ] && echo unchanged || echo CHANGED), .claude/worktrees/.gitignore '$(cat "$PVT/.claude/worktrees/.gitignore" 2>/dev/null)'"
 [ -n "$PVLIVE" ] && kill "$PVLIVE" 2>/dev/null
@@ -2996,7 +3036,7 @@ if [ -f "$TPA" ]; then ok "agents/test-prover.md exists"; else fail "agents/test
 { [ -f "$TPA" ] && ! fm "$TPA" | grep -q '^omitClaudeMd:'; } && ok "test-prover has no omitClaudeMd" || fail "test-prover is missing or has omitClaudeMd"
 [ "$(model_of "$TPA" 2>/dev/null)" = claude-opus-5-5 ] && ok "test-prover model claude-opus-5-5" || fail "test-prover model is '$(model_of "$TPA" 2>/dev/null)'"
 TPT=$(tr '\n' ' ' 2>/dev/null < "$TPA")
-for tok in 'prover.cjs open' 'prover.cjs run' 'prover.cjs try' 'prover.cjs close' 'revert first' 'per_hunk' 'max_mutants' 'no Tests command' 'no prover recipe' 'measurement lock' 'baseline tests fail' \
+for tok in 'ignored: false' 'prover.cjs open' 'prover.cjs run' 'prover.cjs try' 'prover.cjs close' 'revert first' 'per_hunk' 'max_mutants' 'no Tests command' 'no prover recipe' 'measurement lock' 'baseline tests fail' \
            'not a deletion to ask about' 'never-fails' 'killed | survived | not_run' 'revert | negate | constant | remove-call' 'RAN | SKIPPED | BLOCKED' 'worktree_removed' '3 × the baseline'; do
   printf '%s' "$TPT" | grep -qF -- "$tok" && ok "test-prover.md names '$tok'" || fail "test-prover.md never names '$tok'"
 done
@@ -3010,7 +3050,7 @@ if [ "$H" = "$ROOT/core" ]; then   # the template exists in the harness source r
   printf '%s' "$PTJ" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);process.exit("prover" in j&&j.prover===null&&"readiness" in j&&j.readiness===null?0:1)})' 2>/dev/null \
     && ok "project template: harness keys prover and readiness, both null" || fail "project template: the json harness block lacks \"prover\": null or \"readiness\": null"
   PTT=$(tr '\n' ' ' < "$ROOT/project-template/project.md")
-  for tok in '.claude/worktrees/.gitignore' '{"setup", "test_one"}' '"max_iter": 2, "max_mutants": 20, "per_hunk": 3' 'workspace' "load the worktree's source"; do
+  for tok in '`ignored: false`' '.claude/worktrees/.gitignore' '{"setup", "test_one"}' '"max_iter": 2, "max_mutants": 20, "per_hunk": 3' 'workspace' "load the worktree's source"; do
     printf '%s' "$PTT" | grep -qF -- "$tok" && ok "project template names '$tok' beside the keys" || fail "project template never names '$tok'"
   done
 fi

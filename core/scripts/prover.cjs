@@ -2,11 +2,11 @@
 // prover.cjs <subcommand> …   The test prover's worktree actions (agents/test-prover.md). Every write the
 // prover makes goes through here, into a throwaway worktree, never into the tree it was opened on.
 //
-//   open  --tree <dir>                                          → {"worktree", "id", "stale_removed"}
+//   open  --tree <dir>                                          → {"worktree", "id", "ignored", "stale_removed"}
 //   run   --worktree <dir> --cmd <command> [--timeout <s>]      → {"exit", "seconds", "timed_out", "tail", "left_running"}
 //   try   --worktree <dir> --patch <file> --cmd <command> --timeout <s>
 //                       → {"applied", "result": "killed|survived|not_run", "reason", "exit", "seconds", "timed_out", "tail", "clean", "left_running"}
-//   close --worktree <dir>                                      → {"removed": true}
+//   close --worktree <dir>                                      → {"removed": true}; a locked worktree, or one without a record, is left alone
 //
 // Each prints one JSON object. Exit 0, also when the action failed ({"error": …}); exit 2 for wrong usage,
 // including a --worktree that is not a linked git worktree at <tree>/.claude/worktrees/prover-<id> (real path).
@@ -14,9 +14,12 @@
 // open: removes stale prover worktrees of the tree (below), writes the marker .claude/worktrees/.prover-<id>.json,
 // then `git worktree add --detach` at HEAD, applies `git diff HEAD --binary`, copies every untracked,
 // non-ignored file, stages the result in the worktree's own index (the clean state), writes the owner record
-// <worktree git dir>/prover.json and deletes the marker. The marker covers a crash between add and record.
+// <worktree git dir>/prover.json and deletes the marker. The marker covers a crash between add and record: it
+// says "gitdir": null until add returns, then the worktree's git dir, so it only ever names what add created.
 // It creates .claude/worktrees/.gitignore holding `*` when that file is absent, so the owner's `git status`
-// does not change; nothing else in the owner's repo is written. Repo hooks are off for every git call
+// does not change; an existing one is never touched, and "ignored" says whether git ignores the worktree.
+// It refuses a .claude or .claude/worktrees that is a symlink (it would write outside the tree). Nothing
+// else in the owner's repo is written. Repo hooks are off for every git call
 // (core.hooksPath=/dev/null).
 //
 // Owner: the script runs once per subcommand from an agent's Bash tool, so its own pid and its shell's are
@@ -25,7 +28,7 @@
 // time (a reused pid is not the owner). A session can outlive an agent that was stopped mid-run, so run
 // and try also refresh a heartbeat (every 30 s while a command runs). A worktree is stale when its owner
 // is gone or its heartbeat is older than LEASE_MS; the next open removes it. Only a worktree named
-// prover-<8 hex> with this script's record (or, without one, its marker) is ever removed, never a locked one:
+// prover-<8 hex> whose .git points at the git dir its record or marker names is ever removed, never a locked one:
 // .claude/worktrees/ is shared with Claude Code's own worktrees and with anything a person puts there.
 //
 // run: `bash -c <command>` in the worktree, stdin closed, in its own process group, its environment tagged
@@ -35,11 +38,13 @@
 // still remains (want 0). The same sweep runs before a command, and before open removes a stale worktree.
 //
 // try: refuses (not_run) a patch that names a path outside the worktree, under .claude/ or .git, or through a
-// symlinked folder, and one that does not apply. The first try records the untracked, non-ignored files as part
-// of the clean state (the setup may have made some). Before applying, the files the patch will create go into
+// symlinked folder, and one that does not apply. The first try records the untracked, non-ignored files, with
+// their content (written to the object store to restore from), as part of the clean state (the setup may have
+// made some). Before applying, the files the patch will create go into
 // the record (pending), so a later try can undo a run that died. Then it applies, runs, restores (index and
-// files; created files and any untracked file beyond the recorded set are deleted) and verifies: clean is
-// true only when the index, the files and the untracked set match the clean state. Exit ≠ 0 or a timeout
+// files; created files and any untracked file beyond the recorded set are deleted, a recorded one rewritten
+// from its blob) and verifies: clean is true only when the index, the files and the untracked files with
+// their content match the clean state. Exit ≠ 0 or a timeout
 // is killed, exit 0 survived. A restore that fails makes that try not_run and marks the worktree dirty:
 // every later try refuses until close and a new open.
 "use strict";
@@ -144,19 +149,29 @@ function lock(wt) { // one subcommand at a time per worktree: an agent may send 
 process.on("exit", () => { if (lockFile) try { fs.unlinkSync(lockFile); } catch (e) { /* worktree removed */ } });
 
 // --- stale worktrees -----------------------------------------------------------------------------------
-function staleReason(wt, base, registered) { // null = keep. Only this script's record, or its marker, can make one stale
-  const id = path.basename(wt).slice("prover-".length);
+function gitdirOf(wt) { // the git dir a worktree's .git file points at (real path when it exists), or null
+  const f = path.join(wt, ".git"), st = lstat(f);
+  if (!st || !st.isFile()) return null;
+  let m; try { m = fs.readFileSync(f, "utf8").match(/^gitdir: (.+)$/m); } catch (e) { return null; }
+  if (!m) return null;
+  const g = path.resolve(wt, m[1].trim());
+  return real(g) || g;
+}
+function judge(wt, base, registered) { // null = keep; {why, dir} = stale: dir false means only the marker goes
+  const id = path.basename(wt).slice("prover-".length), gd = gitdirOf(wt);
   const rec = registered ? readRecord(wt) : null; // an unregistered folder would resolve to the owner's .git
-  if (rec) {
-    if (!alive(rec.owner)) return "owner process " + (rec.owner && rec.owner.pid) + " is gone";
-    if (Date.now() - (rec.heartbeat || 0) > LEASE_MS) return "no heartbeat for " + LEASE_MS / 60000 + " minutes";
+  if (rec && rec.id === id && (!rec.gitdir || rec.gitdir === gd)) {
+    if (!alive(rec.owner)) return { why: "owner process " + (rec.owner && rec.owner.pid) + " is gone", dir: true };
+    if (Date.now() - (rec.heartbeat || 0) > LEASE_MS) return { why: "no heartbeat for " + LEASE_MS / 60000 + " minutes", dir: true };
     return null;
   }
   const m = readJson(markerPath(base, id));
   if (!m) return null; // neither record nor marker: not ours, never removed
-  if (!alive(m.owner)) return "open was interrupted (marker owner " + (m.owner && m.owner.pid) + " is gone)";
-  if (Date.now() - (m.created || 0) > LEASE_MS) return "open was interrupted (marker older than " + LEASE_MS / 60000 + " minutes)";
-  return null;
+  let why = null;
+  if (!alive(m.owner)) why = "open was interrupted (marker owner " + (m.owner && m.owner.pid) + " is gone)";
+  else if (Date.now() - (m.created || 0) > LEASE_MS) why = "open was interrupted (marker older than " + LEASE_MS / 60000 + " minutes)";
+  if (!why) return null;
+  return { why, dir: !!m.gitdir && m.gitdir === gd }; // the folder goes only when it is the worktree add created
 }
 function removeDir(base, wt) { // only a real folder named prover-<8 hex> directly in <tree>/.claude/worktrees
   const st = lstat(wt);
@@ -164,27 +179,29 @@ function removeDir(base, wt) { // only a real folder named prover-<8 hex> direct
 }
 function removeStale(tree, base) {
   const removed = [], entries = worktreeEntries(tree).slice(1), registered = entries.map((e) => e.path);
-  const drop = (wt, why, isRegistered) => {
+  const drop = (wt, verdict, isRegistered) => {
     const id = path.basename(wt).slice("prover-".length);
-    sweep(id); // a test the dead run left running
-    if (isRegistered) git(tree, ["worktree", "remove", "--force", wt]);
-    removeDir(base, wt);
+    if (verdict.dir) {
+      sweep(id); // a test the dead run left running
+      if (isRegistered) git(tree, ["worktree", "remove", "--force", wt]);
+      removeDir(base, wt);
+      removed.push({ worktree: wt, reason: verdict.why });
+    }
     try { fs.unlinkSync(markerPath(base, id)); } catch (e) { /* none */ }
-    removed.push({ worktree: wt, reason: why });
   };
   for (const e of entries) {
     if (path.dirname(e.path) !== base || !ID_RE.test(path.basename(e.path)) || e.locked || !lstat(e.path)) continue;
-    const why = staleReason(e.path, base, true);
-    if (why) drop(e.path, why, true);
+    const v = judge(e.path, base, true);
+    if (v) drop(e.path, v, true);
   }
   for (const name of fs.readdirSync(base)) {
     const wt = path.join(base, name), st = lstat(wt);
     if (ID_RE.test(name) && st && st.isDirectory() && !st.isSymbolicLink() && !registered.includes(wt)) { // a crash before git registered it
-      const why = staleReason(wt, base, false);
-      if (why) drop(wt, why, false);
+      const v = judge(wt, base, false);
+      if (v) drop(wt, v, false);
     }
     const m = name.match(/^\.prover-([0-9a-f]{8})\.json$/); // a marker whose folder never appeared
-    if (m && !lstat(path.join(base, "prover-" + m[1])) && staleReason(path.join(base, "prover-" + m[1]), base, false)) {
+    if (m && !lstat(path.join(base, "prover-" + m[1])) && judge(path.join(base, "prover-" + m[1]), base, false)) {
       try { fs.unlinkSync(wt); } catch (e) { /* raced */ }
     }
   }
@@ -222,15 +239,24 @@ function open(a) {
   if (!top.ok || real(top.out.trim()) !== tree) usage("refused: " + tree + " is not the top of a git work tree");
   const head = git(tree, ["rev-parse", "--verify", "HEAD^{commit}"]);
   if (!head.ok) out({ error: "no commit to start from: " + head.err });
-  const base = path.join(tree, ".claude", "worktrees");
+  const dot = path.join(tree, ".claude"), base = path.join(dot, "worktrees");
+  for (const d of [dot, base]) {
+    const st = lstat(d);
+    if (st && (st.isSymbolicLink() || !st.isDirectory())) usage("refused: " + d + " is a symbolic link or not a folder; open writes only inside <tree>/.claude/worktrees");
+  }
   fs.mkdirSync(base, { recursive: true });
+  if (real(base) !== base) usage("refused: " + base + " resolves to " + real(base) + ", outside the tree");
   ensureIgnored(base);
   const removed = removeStale(tree, base);
   const id = crypto.randomBytes(4).toString("hex"), wt = path.join(base, "prover-" + id), marker = markerPath(base, id), owner = findOwner();
-  fs.writeFileSync(marker, JSON.stringify({ id, owner, created: Date.now() }) + "\n", { flag: "wx" });
+  const created = Date.now();
+  fs.writeFileSync(marker, JSON.stringify({ id, owner, created, gitdir: null }) + "\n", { flag: "wx" }); // nothing created yet
   const add = git(tree, ["worktree", "add", "--detach", "--quiet", wt, head.out.trim()]);
   if (!add.ok) { try { fs.unlinkSync(marker); } catch (e) { /* gone */ } out({ error: "git worktree add: " + add.err, stale_removed: removed }); }
+  const gitdir = gitdirOf(wt);
   try {
+    if (!gitdir) throw new Error("the new worktree has no .git file");
+    fs.writeFileSync(marker, JSON.stringify({ id, owner, created, gitdir }) + "\n"); // now it names what add made
     const diff = git(tree, ["-c", "color.ui=false", "diff", "HEAD", "--binary", "--no-ext-diff", "--no-textconv", "--no-relative",
       "--ignore-submodules=all", "--src-prefix=a/", "--dst-prefix=b/"]);
     if (!diff.ok) throw new Error("git diff HEAD: " + diff.err);
@@ -238,14 +264,14 @@ function open(a) {
     const copied = copyUntracked(tree, wt);
     const st = git(wt, ["add", "-A"]), t = git(wt, ["write-tree"]);
     if (!st.ok || !t.ok) throw new Error("recording the clean state: " + (st.err || t.err));
-    writeRecord(wt, { id, tree, head: head.out.trim(), untracked_copied: copied, clean_tree: t.out.trim(), owner, heartbeat: Date.now() });
+    writeRecord(wt, { id, tree, head: head.out.trim(), untracked_copied: copied, clean_tree: t.out.trim(), owner, gitdir, heartbeat: Date.now() });
     fs.unlinkSync(marker);
   } catch (e) {
     git(tree, ["worktree", "remove", "--force", wt]); removeDir(base, wt); git(tree, ["worktree", "prune"]);
     try { fs.unlinkSync(marker); } catch (e2) { /* gone */ }
     out({ error: "open failed, worktree removed: " + e.message, stale_removed: removed });
   }
-  out({ worktree: wt, id, stale_removed: removed });
+  out({ worktree: wt, id, ignored: git(tree, ["check-ignore", "-q", path.relative(tree, wt)]).ok, stale_removed: removed });
 }
 
 // --- running a command ---------------------------------------------------------------------------------
@@ -375,11 +401,27 @@ function unsafePath(wt, p) {
 }
 const tracked = (wt, p) => git(wt, ["ls-files", "--", ":(literal)" + p]).out.trim() !== "";
 const untrackedNow = (wt) => git(wt, ["ls-files", "--others", "--exclude-standard", "-z"]).out.split("\0").filter(Boolean).sort();
+function untrackedState(wt, write) { // {path: "<blob>:<mode>" | "l:<target>" | "d"}; write = keep the blobs to restore from
+  const state = {}, files = [];
+  for (const p of untrackedNow(wt)) {
+    const f = path.join(wt, p), st = lstat(f);
+    if (!st) continue;
+    if (st.isSymbolicLink()) state[p] = "l:" + fs.readlinkSync(f);
+    else if (st.isFile()) { files.push(p); state[p] = ":" + (st.mode & 0o777).toString(8); }
+    else state[p] = "d";
+  }
+  if (files.length) {
+    const h = git(wt, ["hash-object", "--no-filters", ...(write ? ["-w"] : []), "--stdin-paths"], files.join("\n") + "\n").out.split("\n");
+    files.forEach((p, i) => { state[p] = (h[i] || "?") + state[p]; });
+  }
+  return state;
+}
+const sameState = (a, b) => { const ka = Object.keys(a).sort(), kb = Object.keys(b).sort(); return ka.join("\0") === kb.join("\0") && ka.every((k) => a[k] === b[k]); };
 function isClean(wt, rec, created) {
   const t = git(wt, ["write-tree"]);
   if (!t.ok || t.out.trim() !== rec.clean_tree) return false;
   if (!git(wt, ["diff", "--quiet", "--no-ext-diff"]).ok) return false;
-  if (rec.untracked && untrackedNow(wt).join("\0") !== rec.untracked.join("\0")) return false;
+  if (rec.untracked && !sameState(untrackedState(wt, false), rec.untracked)) return false;
   return created.every((p) => tracked(wt, p) || !lstat(path.join(wt, p)));
 }
 function removeInside(wt, rel) { // a file or folder inside the worktree, then its parents while empty
@@ -392,7 +434,19 @@ function restore(wt, rec, created) {
   if (git(wt, ["write-tree"]).out.trim() !== rec.clean_tree) git(wt, ["read-tree", rec.clean_tree]);
   git(wt, ["restore", "--worktree", "--quiet", "--", ":/"]);
   for (const p of created) if (!unsafePath(wt, p) && !tracked(wt, p)) removeInside(wt, p);
-  if (rec.untracked) { const keep = new Set(rec.untracked); for (const p of untrackedNow(wt)) if (!keep.has(p)) removeInside(wt, p); }
+  if (!rec.untracked) return;
+  const now = untrackedState(wt, false);
+  for (const p of Object.keys(now)) if (!(p in rec.untracked)) removeInside(wt, p);
+  for (const [p, v] of Object.entries(rec.untracked)) { // a recorded file the patch or the test changed: back from its blob
+    if (now[p] === v || v === "d") continue;
+    const f = path.join(wt, p);
+    try {
+      if (lstat(f)) fs.rmSync(f, { recursive: true, force: true });
+      fs.mkdirSync(path.dirname(f), { recursive: true });
+      if (v.startsWith("l:")) fs.symlinkSync(v.slice(2), f);
+      else { const [sha, mode] = v.split(":"); fs.writeFileSync(f, git(wt, ["cat-file", "blob", sha]).buf); fs.chmodSync(f, parseInt(mode, 8)); }
+    } catch (e) { /* isClean reports what stays */ }
+  }
 }
 let applied = null; // {wt, created} while a mutant is in the worktree, for the signal handler
 function settle(wt, created) { // restore, verify, and record the outcome: true when clean
@@ -422,7 +476,7 @@ async function tryMutant(a) {
     if (!settle(wt, pending)) notRun("the worktree is not in its clean state and could not be restored: close it and open a new one", false);
     rec = readRecord(wt);
   }
-  if (!rec.untracked) rec = updateRecord(wt, (r) => { r.untracked = untrackedNow(wt); }); // the clean state, setup included
+  if (!rec.untracked) rec = updateRecord(wt, (r) => { r.untracked = untrackedState(wt, true); }); // the clean state, setup included
   const chk = git(wt, ["apply", "--check", "-"], patch);
   if (!chk.ok) notRun("the patch does not apply: " + chk.err.split("\n")[0], isClean(wt, rec, []));
   const created = pp.list.filter((p) => !lstat(path.join(wt, p)));
@@ -445,8 +499,10 @@ function close(a) {
   const { wt, tree } = resolveWorktree(a.worktree);
   lock(wt);
   if (!readRecord(wt)) out({ removed: false, error: "no prover record: open did not make this worktree, left alone" });
+  if (worktreeEntries(tree).some((e) => e.path === wt && e.locked)) out({ removed: false, error: "the worktree is locked: left alone (git worktree unlock it first)" });
   sweep(path.basename(wt).slice("prover-".length));
   const r = git(tree, ["worktree", "remove", "--force", wt]); // never --force twice: a locked worktree stays
+  if (!r.ok && worktreeList(tree).includes(wt)) out({ removed: false, error: r.err || "git worktree remove failed" }); // git kept it: so do we
   lockFile = null;
   removeDir(path.join(tree, ".claude", "worktrees"), wt);
   git(tree, ["worktree", "prune"]);

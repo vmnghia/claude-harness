@@ -59,7 +59,9 @@ command's own (`--timeout` + 60 s, in ms, at most 600000). Never cap a test run 
 timeout: the script's own timeout kills the whole process group and restores the worktree.
 
 1. **Open.** `node .claude/scripts/prover.cjs open --tree <source_tree>` → `{worktree, id}`.
-   An `error` → `BLOCKED` with it. From here on, every way out passes through step 7.
+   An `error` → `BLOCKED` with it. `ignored: false` in the reply of `open` → say in `notes` that the worktree shows in the
+   owner's `git status` (an existing `.claude/worktrees/.gitignore` does not cover it). From here on,
+   every way out passes through step 7.
 2. **Setup.** `node .claude/scripts/prover.cjs run --worktree <worktree> --cmd '<setup>' --timeout 540`.
    Exit ≠ 0 → close, `BLOCKED`, with the `tail`.
 3. **Baseline.** `node .claude/scripts/prover.cjs run --worktree <worktree> --cmd '<Tests command>' --timeout 540`.
