@@ -14,6 +14,8 @@ step and say so; they never guess a value.
   "heavy_commands": null,
   "lint_on_request_only": false,
   "thoroughness": null,
+  "prover": null,
+  "readiness": null,
   "packs": null
 }
 ```
@@ -33,6 +35,18 @@ step and say so; they never guess a value.
 - `thoroughness`: optional sizes for the teams, see `guides/thoroughness.md § Input`:
   `{"preset": …, "width": {…}, "dry_rounds": …, "max_agents": …}`; any key may be absent; `null` =
   the guide's `standard`.
+- `prover`: how the test prover (`agents/test-prover.md`) prepares its throwaway worktree,
+  `{"setup", "test_one"}`. `setup` runs once inside `.claude/worktrees/prover-<id>/`, three
+  folders below the project root (e.g. `ln -s ../../../node_modules node_modules`); `test_one`
+  runs one test file, `{file}` in it replaced by the file's path (e.g. `npx vitest run {file}`;
+  absent = the Tests command). `null` = no recipe: the prover is skipped.
+
+  **The recipe must make tests load the worktree's source**, or every mutant seems to survive. A
+  symlinked `node_modules` is right for a single-package project and wrong for a workspace
+  (monorepo): there the sibling packages would load from the main tree, so `setup` installs the
+  dependencies inside the worktree instead (e.g. `npm ci`, `pnpm install --frozen-lockfile`).
+- `readiness`: limits for the readiness checks, `{"max_iter": 2, "max_mutants": 20, "per_hunk": 3}`
+  (fix rounds, mutants per run, mutants per changed hunk); any key may be absent; `null` = those values.
 - `packs`: which stack packs `install.sh` installs. `browser` (driving and testing a UI in a real
   browser), `node-ts` (Node and TypeScript conventions), `react` (React components and hooks),
   `nextjs` (Next.js apps). `null` = every pack, `[]` = core only. `react` requires `node-ts`;
