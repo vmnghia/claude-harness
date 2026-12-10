@@ -225,7 +225,7 @@ Coder, tester, reviewer and planner keep the shared instructions. Their gap is t
   an oversized project file yields its `Read` line; an unmapped `agent_type` yields nothing; an
   unreadable map yields exit 0; `settings.json` registers the four entries.
 - The installer's size warning: fixtures with a root `CLAUDE.md` at its room and one byte over,
-  an oversized `load: always` project rule, and a review role that needs five chunks.
+  an oversized `load: always` project rule, and a role that needs five chunks.
 - No agent file tells its role to Read a file its map entry injects.
 - Ceilings: `CLAUDE.md` 6,500 characters; `guides/team-contract.md` 8,500; the sum of core
   `load: always` rules, set to its value when this work lands, so growth needs an edited number.
