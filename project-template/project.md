@@ -39,7 +39,8 @@ step and say so; they never guess a value.
   `{"setup", "test_one"}`. `setup` runs once inside `.claude/worktrees/prover-<id>/`, three
   folders below the project root (e.g. `ln -s ../../../node_modules node_modules`); `test_one`
   runs one test file, `{file}` in it replaced by the file's path (e.g. `npx vitest run {file}`;
-  absent = the Tests command). `null` = no recipe: the prover is skipped.
+  absent = the Tests command). `null` = no recipe: the prover is skipped. The prover creates
+  `.claude/worktrees/.gitignore` (holding `*`) when it is absent, so its worktrees stay out of `git status`.
 
   **The recipe must make tests load the worktree's source**, or every mutant seems to survive. A
   symlinked `node_modules` is right for a single-package project and wrong for a workspace

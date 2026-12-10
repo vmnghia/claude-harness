@@ -11,29 +11,40 @@
 // Each prints one JSON object. Exit 0, also when the action failed ({"error": …}); exit 2 for wrong usage,
 // including a --worktree that is not a linked git worktree at <tree>/.claude/worktrees/prover-<id> (real path).
 //
-// open: removes stale prover-* worktrees of the tree (below), then `git worktree add --detach` at HEAD, applies
-// `git diff HEAD --binary`, copies every untracked, non-ignored file, stages the result in the worktree's own
-// index (the clean state) and writes the owner record <worktree git dir>/prover.json. It adds
-// /.claude/worktrees/ to the repo's .git/info/exclude when nothing ignores it, so the owner's `git status`
-// does not change. Repo hooks are off for every git call (core.hooksPath=/dev/null).
+// open: removes stale prover worktrees of the tree (below), writes the marker .claude/worktrees/.prover-<id>.json,
+// then `git worktree add --detach` at HEAD, applies `git diff HEAD --binary`, copies every untracked,
+// non-ignored file, stages the result in the worktree's own index (the clean state), writes the owner record
+// <worktree git dir>/prover.json and deletes the marker. The marker covers a crash between add and record.
+// It creates .claude/worktrees/.gitignore holding `*` when that file is absent, so the owner's `git status`
+// does not change; nothing else in the owner's repo is written. Repo hooks are off for every git call
+// (core.hooksPath=/dev/null).
 //
 // Owner: the script runs once per subcommand from an agent's Bash tool, so its own pid and its shell's are
 // dead as soon as it returns. The owner is the nearest ancestor that is not a shell or a wrapper (bash,
 // sh, env, timeout, bwrap…): the Claude Code session that runs the agent. It is recorded with its start
 // time (a reused pid is not the owner). A session can outlive an agent that was stopped mid-run, so run
 // and try also refresh a heartbeat (every 30 s while a command runs). A worktree is stale when its owner
-// is gone or its heartbeat is older than LEASE_MS; the next open removes it.
+// is gone or its heartbeat is older than LEASE_MS; the next open removes it. Only a worktree named
+// prover-<8 hex> with this script's record (or, without one, its marker) is ever removed, never a locked one:
+// .claude/worktrees/ is shared with Claude Code's own worktrees and with anything a person puts there.
 //
-// run: `bash -c <command>` in the worktree, stdin closed, in its own process group. On timeout the group gets
-// SIGTERM, then SIGKILL. After any exit the group is killed and waited for, and on Linux every process whose
-// working directory is inside the worktree is killed too; left_running counts what still remains (want 0).
+// run: `bash -c <command>` in the worktree, stdin closed, in its own process group, its environment tagged
+// PROVER_RUN=<id>-<nonce>. On timeout the group gets SIGTERM, then SIGKILL. After any exit the group is killed
+// and waited for, and on Linux every process carrying this worktree's tag is killed too (the tag survives
+// setsid and double forks; a process the prover did not start never carries it); left_running counts what
+// still remains (want 0). The same sweep runs before a command, and before open removes a stale worktree.
 //
 // try: refuses (not_run) a patch that names a path outside the worktree, under .claude/ or .git, or through a
-// symlinked folder, and one that does not apply. Otherwise applies it, runs, restores the clean state
-// (index and files; files the patch added are deleted) and verifies it: clean is true only when the index,
-// the files and the patch's paths match the clean state. Exit ≠ 0 or a timeout is killed, exit 0 survived.
+// symlinked folder, and one that does not apply. The first try records the untracked, non-ignored files as part
+// of the clean state (the setup may have made some). Before applying, the files the patch will create go into
+// the record (pending), so a later try can undo a run that died. Then it applies, runs, restores (index and
+// files; created files and any untracked file beyond the recorded set are deleted) and verifies: clean is
+// true only when the index, the files and the untracked set match the clean state. Exit ≠ 0 or a timeout
+// is killed, exit 0 survived. A restore that fails makes that try not_run and marks the worktree dirty:
+// every later try refuses until close and a new open.
 "use strict";
 const fs = require("fs"), path = require("path"), cp = require("child_process"), crypto = require("crypto");
+const ID_RE = /^prover-[0-9a-f]{8}$/; // the names open makes; nothing else is ever removed
 const LEASE_MS = 15 * 60 * 1000, BEAT_MS = 30 * 1000, TAIL_LINES = 40, KEEP_BYTES = 256 * 1024, RUN_TIMEOUT_S = 900;
 const WRAPPERS = new Set(["sh", "bash", "zsh", "dash", "ksh", "fish", "env", "timeout", "nohup", "bwrap", "sandbox-exec"]);
 const USAGE = "usage: prover.cjs open --tree <dir> | run --worktree <dir> --cmd <command> [--timeout <s>] | " +
@@ -43,7 +54,10 @@ for (const k of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR",
 
 class Usage extends Error {}
 const usage = (msg) => { throw new Usage(msg); };
-function out(obj, code = 0) { fs.writeSync(1, JSON.stringify(obj) + "\n"); process.exit(code); }
+function out(obj, code = 0) {
+  try { fs.writeSync(1, JSON.stringify(obj) + "\n"); } catch (e) { /* the reader is gone (EPIPE): nobody to tell */ }
+  process.exit(code);
+}
 const real = (p) => { try { return fs.realpathSync(p); } catch (e) { return null; } };
 const lstat = (p) => { try { return fs.lstatSync(p); } catch (e) { return null; } };
 
@@ -51,10 +65,15 @@ function git(cwd, args, input) {
   const r = cp.spawnSync("git", ["-c", "core.hooksPath=/dev/null", ...args], { cwd, input, maxBuffer: 1 << 30 });
   return { ok: r.status === 0, out: r.stdout ? r.stdout.toString() : "", buf: r.stdout, err: r.stderr ? r.stderr.toString().trim() : String(r.error || "") };
 }
-function worktreeList(tree) { // real paths, the main worktree first
-  const r = git(tree, ["worktree", "list", "--porcelain"]);
-  return r.out.split("\n").filter((l) => l.startsWith("worktree ")).map((l) => { const p = l.slice(9); return real(p) || p; });
+function worktreeEntries(tree) { // [{path (real), locked}], the main worktree first
+  const r = git(tree, ["worktree", "list", "--porcelain"]), list = [];
+  for (const l of r.out.split("\n")) {
+    if (l.startsWith("worktree ")) { const p = l.slice(9); list.push({ path: real(p) || p, locked: false }); }
+    else if ((l === "locked" || l.startsWith("locked ")) && list.length) list[list.length - 1].locked = true;
+  }
+  return list;
 }
+const worktreeList = (tree) => worktreeEntries(tree).map((e) => e.path);
 
 // --- the worktree check: every subcommand that takes --worktree goes through it -------------------------
 function resolveWorktree(arg) {
@@ -100,7 +119,16 @@ function writeRecord(wt, rec) {
   const f = path.join(adminDir(wt), "prover.json");
   fs.writeFileSync(f + ".tmp", JSON.stringify(rec) + "\n"); fs.renameSync(f + ".tmp", f);
 }
-function beat(wt) { const rec = readRecord(wt); if (rec) { rec.heartbeat = Date.now(); try { writeRecord(wt, rec); } catch (e) { /* removed under us */ } } }
+function updateRecord(wt, fn) { // read fresh, change, write; null when there is no record
+  const rec = readRecord(wt);
+  if (!rec) return null;
+  fn(rec);
+  try { writeRecord(wt, rec); } catch (e) { /* removed under us */ }
+  return rec;
+}
+const beat = (wt) => updateRecord(wt, (r) => { r.heartbeat = Date.now(); });
+const markerPath = (base, id) => path.join(base, ".prover-" + id + ".json");
+function readJson(f) { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch (e) { return null; } }
 
 let lockFile = null;
 function lock(wt) { // one subcommand at a time per worktree: an agent may send two Bash calls at once
@@ -116,42 +144,58 @@ function lock(wt) { // one subcommand at a time per worktree: an agent may send 
 process.on("exit", () => { if (lockFile) try { fs.unlinkSync(lockFile); } catch (e) { /* worktree removed */ } });
 
 // --- stale worktrees -----------------------------------------------------------------------------------
-function staleReason(wt) {
-  const rec = readRecord(wt);
-  if (!rec) { const st = lstat(wt); return st && Date.now() - st.mtimeMs > LEASE_MS ? "no owner record" : null; }
-  if (!alive(rec.owner)) return "owner process " + (rec.owner && rec.owner.pid) + " is gone";
-  if (Date.now() - (rec.heartbeat || 0) > LEASE_MS) return "no heartbeat for " + LEASE_MS / 60000 + " minutes";
+function staleReason(wt, base, registered) { // null = keep. Only this script's record, or its marker, can make one stale
+  const id = path.basename(wt).slice("prover-".length);
+  const rec = registered ? readRecord(wt) : null; // an unregistered folder would resolve to the owner's .git
+  if (rec) {
+    if (!alive(rec.owner)) return "owner process " + (rec.owner && rec.owner.pid) + " is gone";
+    if (Date.now() - (rec.heartbeat || 0) > LEASE_MS) return "no heartbeat for " + LEASE_MS / 60000 + " minutes";
+    return null;
+  }
+  const m = readJson(markerPath(base, id));
+  if (!m) return null; // neither record nor marker: not ours, never removed
+  if (!alive(m.owner)) return "open was interrupted (marker owner " + (m.owner && m.owner.pid) + " is gone)";
+  if (Date.now() - (m.created || 0) > LEASE_MS) return "open was interrupted (marker older than " + LEASE_MS / 60000 + " minutes)";
   return null;
 }
-function removeDir(tree, base, wt) { // only a real folder named prover-* directly in <tree>/.claude/worktrees
+function removeDir(base, wt) { // only a real folder named prover-<8 hex> directly in <tree>/.claude/worktrees
   const st = lstat(wt);
-  if (st && st.isDirectory() && !st.isSymbolicLink() && path.dirname(wt) === base && /^prover-/.test(path.basename(wt))) fs.rmSync(wt, { recursive: true, force: true });
+  if (st && st.isDirectory() && !st.isSymbolicLink() && path.dirname(wt) === base && ID_RE.test(path.basename(wt))) fs.rmSync(wt, { recursive: true, force: true });
 }
 function removeStale(tree, base) {
-  const removed = [], registered = worktreeList(tree);
-  for (const wt of registered.slice(1)) {
-    if (path.dirname(wt) !== base || !/^prover-/.test(path.basename(wt)) || !lstat(wt)) continue;
-    const why = staleReason(wt);
-    if (!why) continue;
-    git(tree, ["worktree", "remove", "--force", "--force", wt]); removeDir(tree, base, wt);
+  const removed = [], entries = worktreeEntries(tree).slice(1), registered = entries.map((e) => e.path);
+  const drop = (wt, why, isRegistered) => {
+    const id = path.basename(wt).slice("prover-".length);
+    sweep(id); // a test the dead run left running
+    if (isRegistered) git(tree, ["worktree", "remove", "--force", wt]);
+    removeDir(base, wt);
+    try { fs.unlinkSync(markerPath(base, id)); } catch (e) { /* none */ }
     removed.push({ worktree: wt, reason: why });
+  };
+  for (const e of entries) {
+    if (path.dirname(e.path) !== base || !ID_RE.test(path.basename(e.path)) || e.locked || !lstat(e.path)) continue;
+    const why = staleReason(e.path, base, true);
+    if (why) drop(e.path, why, true);
   }
-  for (const name of fs.readdirSync(base)) { // a folder git no longer knows (a crash between add and register)
+  for (const name of fs.readdirSync(base)) {
     const wt = path.join(base, name), st = lstat(wt);
-    if (!/^prover-/.test(name) || !st || !st.isDirectory() || registered.includes(wt) || Date.now() - st.mtimeMs <= LEASE_MS) continue;
-    removeDir(tree, base, wt); removed.push({ worktree: wt, reason: "not a registered worktree" });
+    if (ID_RE.test(name) && st && st.isDirectory() && !st.isSymbolicLink() && !registered.includes(wt)) { // a crash before git registered it
+      const why = staleReason(wt, base, false);
+      if (why) drop(wt, why, false);
+    }
+    const m = name.match(/^\.prover-([0-9a-f]{8})\.json$/); // a marker whose folder never appeared
+    if (m && !lstat(path.join(base, "prover-" + m[1])) && staleReason(path.join(base, "prover-" + m[1]), base, false)) {
+      try { fs.unlinkSync(wt); } catch (e) { /* raced */ }
+    }
   }
   git(tree, ["worktree", "prune"]);
   return removed;
 }
 
 // --- open ----------------------------------------------------------------------------------------------
-function ensureExcluded(tree) {
-  if (cp.spawnSync("git", ["check-ignore", "-q", ".claude/worktrees/prover-probe/"], { cwd: tree }).status === 0) return;
-  const common = path.resolve(tree, git(tree, ["rev-parse", "--git-common-dir"]).out.trim()), ex = path.join(common, "info", "exclude");
-  fs.mkdirSync(path.dirname(ex), { recursive: true });
-  const prev = fs.existsSync(ex) ? fs.readFileSync(ex, "utf8") : "";
-  fs.appendFileSync(ex, (prev && !prev.endsWith("\n") ? "\n" : "") + "/.claude/worktrees/\n");
+function ensureIgnored(base) { // a self-ignoring .gitignore keeps the owner's `git status` unchanged; never overwritten
+  const f = path.join(base, ".gitignore");
+  if (!lstat(f)) fs.writeFileSync(f, "*\n", { flag: "wx" });
 }
 function copyUntracked(tree, wt) {
   const ls = git(tree, ["ls-files", "--others", "--exclude-standard", "-z"]);
@@ -180,11 +224,12 @@ function open(a) {
   if (!head.ok) out({ error: "no commit to start from: " + head.err });
   const base = path.join(tree, ".claude", "worktrees");
   fs.mkdirSync(base, { recursive: true });
-  ensureExcluded(tree);
+  ensureIgnored(base);
   const removed = removeStale(tree, base);
-  const id = crypto.randomBytes(4).toString("hex"), wt = path.join(base, "prover-" + id);
+  const id = crypto.randomBytes(4).toString("hex"), wt = path.join(base, "prover-" + id), marker = markerPath(base, id), owner = findOwner();
+  fs.writeFileSync(marker, JSON.stringify({ id, owner, created: Date.now() }) + "\n", { flag: "wx" });
   const add = git(tree, ["worktree", "add", "--detach", "--quiet", wt, head.out.trim()]);
-  if (!add.ok) out({ error: "git worktree add: " + add.err, stale_removed: removed });
+  if (!add.ok) { try { fs.unlinkSync(marker); } catch (e) { /* gone */ } out({ error: "git worktree add: " + add.err, stale_removed: removed }); }
   try {
     const diff = git(tree, ["-c", "color.ui=false", "diff", "HEAD", "--binary", "--no-ext-diff", "--no-textconv", "--no-relative",
       "--ignore-submodules=all", "--src-prefix=a/", "--dst-prefix=b/"]);
@@ -193,9 +238,11 @@ function open(a) {
     const copied = copyUntracked(tree, wt);
     const st = git(wt, ["add", "-A"]), t = git(wt, ["write-tree"]);
     if (!st.ok || !t.ok) throw new Error("recording the clean state: " + (st.err || t.err));
-    writeRecord(wt, { id, tree, head: head.out.trim(), untracked_copied: copied, clean_tree: t.out.trim(), owner: findOwner(), heartbeat: Date.now() });
+    writeRecord(wt, { id, tree, head: head.out.trim(), untracked_copied: copied, clean_tree: t.out.trim(), owner, heartbeat: Date.now() });
+    fs.unlinkSync(marker);
   } catch (e) {
-    git(tree, ["worktree", "remove", "--force", "--force", wt]); removeDir(tree, base, wt); git(tree, ["worktree", "prune"]);
+    git(tree, ["worktree", "remove", "--force", wt]); removeDir(base, wt); git(tree, ["worktree", "prune"]);
+    try { fs.unlinkSync(marker); } catch (e2) { /* gone */ }
     out({ error: "open failed, worktree removed: " + e.message, stale_removed: removed });
   }
   out({ worktree: wt, id, stale_removed: removed });
@@ -215,16 +262,22 @@ async function reapGroup(pgid) { // TERM, then KILL; true when the group is empt
   return !groupAlive(pgid);
 }
 function ancestors() { const a = new Set([process.pid]); for (let p = process.ppid, n = 0; p > 1 && n < 32; n++) { a.add(p); const i = procInfo(p); if (!i) break; p = i.ppid; } return a; }
-function inWorktree(wt) { // Linux: pids whose working directory is inside the worktree (escaped the group with setsid), never our own chain
-  const pids = [], mine = ancestors();
+function tagged(id) { // Linux: pids whose environment carries PROVER_RUN=<id>-…, a run of this worktree; never our own chain
+  const pids = [], mine = ancestors(), needle = Buffer.from("\0PROVER_RUN=" + id + "-");
   let names = [];
   try { names = fs.readdirSync("/proc"); } catch (e) { return pids; }
   for (const n of names) {
     if (!/^\d+$/.test(n) || mine.has(Number(n))) continue;
-    let cwd; try { cwd = fs.readlinkSync("/proc/" + n + "/cwd"); } catch (e) { continue; }
-    if (cwd === wt || cwd.startsWith(wt + "/")) pids.push(Number(n));
+    let env; try { env = fs.readFileSync("/proc/" + n + "/environ"); } catch (e) { continue; }
+    if (Buffer.concat([Buffer.from([0]), env]).includes(needle)) pids.push(Number(n));
   }
   return pids;
+}
+function sweep(id) { // SIGKILL every tagged process of this worktree (one run at a time holds the lock: any other is an orphan); returns how many remain
+  let pids = tagged(id);
+  for (const p of pids) try { process.kill(p, "SIGKILL"); } catch (e) { /* gone */ }
+  for (let i = 0; i < 20 && pids.length; i++) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50); pids = tagged(id); }
+  return pids.length;
 }
 function tailOf(buf) {
   const text = buf.toString("utf8").replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "").replace(/\r\n/g, "\n");
@@ -233,11 +286,13 @@ function tailOf(buf) {
   return lines.slice(-TAIL_LINES).join("\n");
 }
 function exec(wt, cmd, timeoutS) {
+  const id = path.basename(wt).slice("prover-".length), tag = id + "-" + crypto.randomBytes(4).toString("hex");
+  sweep(id); // what a dead run left running must not race this one
   return new Promise((resolve) => {
     const t0 = process.hrtime.bigint();
     let buf = Buffer.alloc(0), timedOut = false;
     const keep = (d) => { buf = Buffer.concat([buf, d]); if (buf.length > KEEP_BYTES) buf = buf.subarray(buf.length - KEEP_BYTES); };
-    const child = cp.spawn("bash", ["-c", cmd], { cwd: wt, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+    const child = cp.spawn("bash", ["-c", cmd], { cwd: wt, detached: true, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, PROVER_RUN: tag } });
     running = child.pid;
     child.stdout.on("data", keep); child.stderr.on("data", keep);
     const timer = setTimeout(() => {
@@ -251,14 +306,12 @@ function exec(wt, cmd, timeoutS) {
       finished = true;
       clearTimeout(timer); clearInterval(beater);
       const empty = child.pid ? await reapGroup(child.pid) : true;
-      let strays = inWorktree(wt);
-      for (const p of strays) try { process.kill(p, "SIGKILL"); } catch (e) { /* gone */ }
-      if (strays.length) { await sleep(200); strays = inWorktree(wt); }
+      const strays = sweep(id);
       running = null;
       child.stdout.destroy(); child.stderr.destroy();
       if (spawnErr) keep(Buffer.from("\n" + String(spawnErr)));
       resolve({ exit: code, signal: sig || null, seconds: Number((Number(process.hrtime.bigint() - t0) / 1e9).toFixed(2)),
-        timed_out: timedOut, tail: tailOf(buf), left_running: (empty ? 0 : 1) + strays.length });
+        timed_out: timedOut, tail: tailOf(buf), left_running: (empty ? 0 : 1) + strays });
     };
     child.on("error", (e) => finish(null, null, e));
     child.on("exit", (code, sig) => setTimeout(() => finish(code, sig), 50)); // let the pipes drain
@@ -321,50 +374,66 @@ function unsafePath(wt, p) {
   return null;
 }
 const tracked = (wt, p) => git(wt, ["ls-files", "--", ":(literal)" + p]).out.trim() !== "";
-function isClean(wt, rec, paths) {
+const untrackedNow = (wt) => git(wt, ["ls-files", "--others", "--exclude-standard", "-z"]).out.split("\0").filter(Boolean).sort();
+function isClean(wt, rec, created) {
   const t = git(wt, ["write-tree"]);
   if (!t.ok || t.out.trim() !== rec.clean_tree) return false;
   if (!git(wt, ["diff", "--quiet", "--no-ext-diff"]).ok) return false;
-  return paths.every((p) => tracked(wt, p) || !lstat(path.join(wt, p)));
+  if (rec.untracked && untrackedNow(wt).join("\0") !== rec.untracked.join("\0")) return false;
+  return created.every((p) => tracked(wt, p) || !lstat(path.join(wt, p)));
 }
-function restore(wt, rec, paths) {
+function removeInside(wt, rel) { // a file or folder inside the worktree, then its parents while empty
+  const f = path.join(wt, rel);
+  if (!f.startsWith(wt + "/")) return;
+  try { fs.rmSync(f, { recursive: true, force: true }); } catch (e) { return; } // isClean reports what stays
+  for (let d = path.dirname(f); d.startsWith(wt + "/"); d = path.dirname(d)) { try { fs.rmdirSync(d); } catch (e) { break; } }
+}
+function restore(wt, rec, created) {
   if (git(wt, ["write-tree"]).out.trim() !== rec.clean_tree) git(wt, ["read-tree", rec.clean_tree]);
   git(wt, ["restore", "--worktree", "--quiet", "--", ":/"]);
-  for (const p of paths) {
-    if (unsafePath(wt, p) || tracked(wt, p)) continue;
-    const f = path.join(wt, p), st = lstat(f);
-    if (st && !st.isDirectory()) fs.rmSync(f, { force: true });
-    for (let d = path.dirname(f); d.startsWith(wt + "/"); d = path.dirname(d)) { try { fs.rmdirSync(d); } catch (e) { break; } }
-  }
+  for (const p of created) if (!unsafePath(wt, p) && !tracked(wt, p)) removeInside(wt, p);
+  if (rec.untracked) { const keep = new Set(rec.untracked); for (const p of untrackedNow(wt)) if (!keep.has(p)) removeInside(wt, p); }
 }
-let applied = null; // {wt, rec, paths} while a mutant is in the worktree, for the signal handler
+let applied = null; // {wt, created} while a mutant is in the worktree, for the signal handler
+function settle(wt, created) { // restore, verify, and record the outcome: true when clean
+  const rec = readRecord(wt);
+  restore(wt, rec, created);
+  const clean = isClean(wt, rec, created);
+  updateRecord(wt, (r) => { if (clean) delete r.pending; else r.dirty = "the restore did not reach the clean state"; });
+  return clean;
+}
 async function tryMutant(a) {
   const { wt } = resolveWorktree(a.worktree);
   if (!a.patch) usage("--patch is required");
   if (!a.cmd) usage("--cmd is required");
   const timeoutS = seconds(a.timeout, "timeout");
-  const rec = readRecord(wt);
-  if (!rec || !rec.clean_tree) out({ error: "no prover record in this worktree: make it with prover.cjs open" });
+  if (!readRecord(wt) || !readRecord(wt).clean_tree) out({ error: "no prover record in this worktree: make it with prover.cjs open" });
   lock(wt); beat(wt);
-  const notRun = (reason, clean) => out({ applied: false, result: "not_run", reason, exit: null, seconds: 0, timed_out: false, tail: "", clean });
+  const notRun = (reason, clean, wasApplied = false) => out({ applied: wasApplied, result: "not_run", reason, exit: null, seconds: 0, timed_out: false, tail: "", clean });
+  let rec = readRecord(wt);
+  if (rec.dirty) notRun("the worktree could not be restored earlier (" + rec.dirty + "): close it and open a new one", false);
   let patch;
   try { patch = fs.readFileSync(a.patch); } catch (e) { notRun("the patch file cannot be read: " + e.message, isClean(wt, rec, [])); }
   const pp = patchPaths(wt, patch);
   if (pp.error) notRun(pp.error, isClean(wt, rec, []));
   for (const p of pp.list) { const why = unsafePath(wt, p); if (why) notRun(why, isClean(wt, rec, [])); }
-  if (!isClean(wt, rec, pp.list)) {
-    restore(wt, rec, pp.list);
-    if (!isClean(wt, rec, pp.list)) notRun("the worktree is not in its clean state and could not be restored", false);
+  const pending = rec.pending || []; // the files a run that died had created
+  if (pending.length || !isClean(wt, rec, [])) {
+    if (!settle(wt, pending)) notRun("the worktree is not in its clean state and could not be restored: close it and open a new one", false);
+    rec = readRecord(wt);
   }
+  if (!rec.untracked) rec = updateRecord(wt, (r) => { r.untracked = untrackedNow(wt); }); // the clean state, setup included
   const chk = git(wt, ["apply", "--check", "-"], patch);
-  if (!chk.ok) notRun("the patch does not apply: " + chk.err.split("\n")[0], isClean(wt, rec, pp.list));
-  applied = { wt, rec, paths: pp.list };
+  if (!chk.ok) notRun("the patch does not apply: " + chk.err.split("\n")[0], isClean(wt, rec, []));
+  const created = pp.list.filter((p) => !lstat(path.join(wt, p)));
+  updateRecord(wt, (r) => { r.pending = created; }); // before the apply: a run that dies is undone by the next try
+  applied = { wt, created };
   const ap = git(wt, ["apply", "-"], patch);
-  if (!ap.ok) { restore(wt, rec, pp.list); applied = null; notRun("the patch does not apply: " + ap.err.split("\n")[0], isClean(wt, rec, pp.list)); }
+  if (!ap.ok) { const clean = settle(wt, created); applied = null; notRun("the patch does not apply: " + ap.err.split("\n")[0], clean); }
   const r = await exec(wt, a.cmd, timeoutS);
-  restore(wt, rec, pp.list); applied = null;
-  const clean = isClean(wt, rec, pp.list);
+  const clean = settle(wt, created); applied = null;
   beat(wt);
+  if (!clean) notRun("the worktree could not be restored after the run: close it and open a new one", false, true);
   const killed = r.timed_out || r.exit !== 0;
   const reason = r.timed_out ? "timed out after " + timeoutS + " s" : killed ? "the tests failed (exit " + (r.exit === null ? r.signal : r.exit) + ")" : "the tests passed with the mutant";
   out({ applied: true, result: killed ? "killed" : "survived", reason, exit: r.exit, ...(r.signal ? { signal: r.signal } : {}), seconds: r.seconds,
@@ -375,9 +444,11 @@ async function tryMutant(a) {
 function close(a) {
   const { wt, tree } = resolveWorktree(a.worktree);
   lock(wt);
-  const r = git(tree, ["worktree", "remove", "--force", "--force", wt]);
+  if (!readRecord(wt)) out({ removed: false, error: "no prover record: open did not make this worktree, left alone" });
+  sweep(path.basename(wt).slice("prover-".length));
+  const r = git(tree, ["worktree", "remove", "--force", wt]); // never --force twice: a locked worktree stays
   lockFile = null;
-  removeDir(tree, path.join(tree, ".claude", "worktrees"), wt);
+  removeDir(path.join(tree, ".claude", "worktrees"), wt);
   git(tree, ["worktree", "prune"]);
   const gone = !lstat(wt) && !worktreeList(tree).includes(wt);
   out(gone ? { removed: true } : { removed: false, error: r.err || "the worktree is still there" });
@@ -388,7 +459,7 @@ for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"]) {
   process.on(sig, () => {
     if (running) signalGroup(running, "SIGKILL");
     let clean = null;
-    if (applied) { try { restore(applied.wt, applied.rec, applied.paths); clean = isClean(applied.wt, applied.rec, applied.paths); } catch (e) { clean = false; } }
+    if (applied) { try { clean = settle(applied.wt, applied.created); } catch (e) { clean = false; } }
     out({ error: "interrupted by " + sig, ...(clean === null ? {} : { clean }) }, 1);
   });
 }
