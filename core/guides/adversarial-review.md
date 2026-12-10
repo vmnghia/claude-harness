@@ -140,23 +140,36 @@ failure mode of model reviewers.
 
 ### What you set aside
 
-A suspected defect you decide not to report (the gate said no, the false-positive list covers
-it, or you could not name a trigger) goes in your hunt reply's `set_aside`, one entry each:
-`{file, line, what, why}`, `why` being the reason you did not report it. Never drop one
-silently: a defect you noticed and judged "not a finding" is exactly what no other hunter can
-challenge unless you list it. List only what you suspected; an entry is not a finding and needs
-no trigger.
+A suspected defect in behaviour you decide not to report (the gate said no, the false-positive
+list covers it, or you could not name a trigger) goes in your hunt reply's `set_aside`, one entry
+each: `{file, line, what, why}`, `why` being the reason you did not report it. Items the
+false-positive list names as style or preference are not set-aside entries: do not list them.
+Never drop one silently: a defect you noticed and judged "not a finding" is exactly what no
+other hunter can challenge unless you list it. List only what you suspected; an entry is not a
+finding and needs no trigger.
 
 In cross-examination you rule on every entry of every other hunter's `set_aside`, after
 re-reading the cited code: `AGREE` (it is not a finding) or `PROMOTE` (it is one; give the
-severity and the reason, naming the trigger).
-A `PROMOTE` makes the entry a finding of the round (the orchestrator writes it in finding shape
-from the entry and the ruling's `severity` and `reason`), its id
-continuing the promoter's own sequence; its asserter is the promoter; the hunter that set it aside
-counts as ruling `FALSE_POSITIVE` with its `why`. The existing debate rules apply in the same round:
-at `N = 2` that one ruling comes from the hunter that set it aside, which is therefore the
-designated challenger, and no other hunter rules on the finding.
+severity and a `reason` that cites file:line and names the trigger).
 Hypothetical edge cases with no trigger are still not findings: do not `PROMOTE` one.
+
+A `PROMOTE` makes the entry a finding of the round, one finding however many hunters promote it:
+its asserter is the lowest-letter promoter, its id continuing that promoter's own sequence, its
+severity that promoter's. The orchestrator writes it in finding shape without judging content:
+`issue` is the entry's `what`; `trigger` and `evidence` are the asserter's `reason`;
+`provenance: inferred`; `consequence` and `suggestion` read
+`to be stated in the asserter's first turn`, and the asserter's first turn states them.
+Its `N−1` rulings are taken from the replies already in hand, with no further `RULINGS` request
+(it is not an `added` finding): the hunter that set it aside counts as ruling `FALSE_POSITIVE`
+with its `why`; every `AGREE` counts as `FALSE_POSITIVE` with its `reason`; every other
+`PROMOTE` counts as `VALID` at its severity (a different severity is a re-grade, § Procedure,
+A round, step 2). These rulings count as written: § Debate rules' evidence test does not turn a
+`FALSE_POSITIVE` among them into `UNCLEAR`. From there the existing debate rules apply in the
+same round (tally, designated challenger, turns, judge): at `N = 2` the one ruling comes from the
+hunter that set the entry aside, which is therefore the designated challenger.
+
+An entry every other hunter `AGREE`s on is recorded in the case file with the replies and is not
+a finding; it does not count as a new finding for a dry round (`thoroughness.md § Dry rounds`).
 
 ### False positives to skip
 
@@ -392,6 +405,8 @@ CHALLENGE. `new_evidence` is required; rate what you answer with `peer_added_evi
 "The other hunter" is, per finding, the asserter or its designated challenger (§ Debate rules).
 The asserter's first turn message on a finding also carries the other rulings on it: "Other
 hunters' rulings on <id>, as evidence: <their rulings, verbatim>."
+On a promoted finding (§ Finding discipline, What you set aside) the set-aside entry is relayed as
+its author's ruling, and each `set_aside_rulings` entry on it as that hunter's ruling.
 
 ### Turn reply
 
@@ -469,10 +484,11 @@ summary: <one line>
 The research critique ([`research-workflow.md` § Critique](research-workflow.md#critique))
 reuses the shapes above and the Debate rules; this subsection lists only what differs, so each
 shape keeps one home. Everything else is the hunter shape with `agent: research-critic` and
-`role: critic-A | … | critic-H`: the hunt reply (minus `questions[]` and `probed`, since the
-critique has no delta and the author answers in the rebuttal), the cross-examination message
-and reply, the turn reply. In every shape, `outside_repo` reads `outside_run`, and evidence is
-of the research kind: `path:line@sha`, a `results.txt` marker, a URL with its
+`role: critic-A | … | critic-H`: the hunt reply (minus `questions[]`, `probed` and `set_aside`,
+since the critique has no delta, the author answers in the rebuttal, and set-aside lists are for
+hunters only), the cross-examination message (carrying no set-aside lists) and reply (minus
+`set_aside_rulings`), the turn reply. In every shape, `outside_repo` reads `outside_run`, and
+evidence is of the research kind: `path:line@sha`, a `results.txt` marker, a URL with its
 `verify-quote.sh` result, a scratchpad script and its output.
 
 **Critique finding** (in place of § Finding: `target` and `claim` replace `file`, `line` and
@@ -622,13 +638,13 @@ judge and Coder dispatch counts once toward `max_agents` (`thoroughness.md § Co
    recorded `CLEAN (unprobed: <files>)` in the synthesis, not `CLEAN`. A delta file no hunter
    covered blocks `APPROVED` (§ The loop step 2, Uncovered delta).
 2. **Cross-examine.** Send each hunter the other hunters' findings and `set_aside` lists, grouped
-   by hunter (by agent id). Append every reply. A `PROMOTE` ruling turns the entry into a finding
-   of this round (§ Finding discipline, What you set aside), entering the open set with the
-   promoter as asserter and the hunter that set it aside as a `FALSE_POSITIVE` ruling; the
-   steps below then treat it like any other finding. Tally each finding's rulings by § Debate rules, N-way
-   cross-examination. A finding a majority rules `VALID`, every such ruling at the asserter's
-   own severity, is `AGREED` at once, no turn needed. A majority `VALID` with a re-graded
-   severity among its votes goes to the asserter for one turn:
+   by hunter (by agent id). Append every reply. A set-aside entry any hunter `PROMOTE`s
+   becomes one finding of this round, written and given its rulings as § Finding discipline,
+   What you set aside says; the steps below then treat it like any other finding. Tally each
+   finding's rulings by § Debate rules, N-way cross-examination. A finding a majority rules
+   `VALID`, every such ruling at the asserter's own severity, is `AGREED` at once, no turn
+   needed. A majority `VALID` with a re-graded severity among its votes goes to the asserter for
+   one turn:
    `CLARIFY` carrying the re-graded severity accepts it (`AGREED` at the new severity; when
    re-graders disagree, the lowest-letter re-grader's severity is the one that counts);
    `MAINTAIN` with evidence keeps it open like any other finding, its designated challenger the

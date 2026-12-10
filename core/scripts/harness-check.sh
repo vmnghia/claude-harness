@@ -1328,16 +1328,43 @@ vq 2 "IPv6 loopback refused"    "https://[::1]/"                           "priv
 vq 2 "unspecified refused"      "https://0.0.0.0/"                         "private|unspecified"
 vq 0 "data: positive control"   "data:text/html,$(printf 'a%.0s' $(seq 1 250)) hello world" "MATCH"
 
-# readiness Task 1: hunters list what they set aside; the others rule on it
+# readiness Task 1: hunters list what they set aside; the others rule on it. Section-scoped pins
+# (one line per section, whitespace squeezed) on the sentences that carry the behaviour.
+ar_sec() { sed -n "/$1/,/$2/p" "$3" 2>/dev/null | tr '\n' ' ' | sed 's/  */ /g'; }
 grep -qE 'set_aside: \[\].*\{file, line, what, why\}' "$AR" && ok "adversarial-review.md: hunt reply carries set_aside: [] {file, line, what, why}" || fail "adversarial-review.md: hunt reply lacks set_aside: [] {file, line, what, why}"
-grep -qE 'set_aside_rulings: \[\].*\{hunter, index, ruling: AGREE \| PROMOTE, severity, reason\}' "$AR" && grep -qF 'AGREE | PROMOTE' "$AR" && ok "adversarial-review.md: cross-examination reply carries set_aside_rulings with AGREE | PROMOTE" || fail "adversarial-review.md: cross-examination reply lacks set_aside_rulings with AGREE | PROMOTE"
-for tok in 'A `PROMOTE` makes the entry a finding of the round' "continuing the promoter's own sequence" 'its asserter is the promoter' 'counts as ruling `FALSE_POSITIVE` with its `why`' 'existing debate rules apply in the same round' 'hypothetical edge cases' 'An input an outside party can craft (a URL, a header, a payload) is a trigger.'; do
-  grep -qF -- "$tok" "$AR" 2>/dev/null && ok "adversarial-review.md § Finding discipline: '$tok'" || fail "adversarial-review.md lacks '$tok'"
+grep -qE 'set_aside_rulings: \[\].*\{hunter, index, ruling: AGREE \| PROMOTE, severity, reason\}' "$AR" && ok "adversarial-review.md: cross-examination reply carries set_aside_rulings with AGREE | PROMOTE" || fail "adversarial-review.md: cross-examination reply lacks set_aside_rulings with AGREE | PROMOTE"
+FDS=$(ar_sec '^## Finding discipline' '^## Debate rules' "$AR")
+for tok in 'An input an outside party can craft (a URL, a header, a payload) is a trigger.' 'hypothetical edge cases with no trigger are the primary failure mode'; do
+  printf '%s\n' "$FDS" | grep -qF -- "$tok" && ok "adversarial-review.md § Finding discipline: '$tok'" || fail "adversarial-review.md § Finding discipline lacks '$tok'"
 done
-grep -qE 'cross-examination message.*set_aside|set_aside.*cross-examination message' "$AR" && ok "adversarial-review.md: the cross-examination message carries the others' set_aside lists" || fail "adversarial-review.md: cross-examination message does not carry the others' set_aside lists"
-for tok in 'set_aside' 'set_aside_rulings' 'every suspected defect' 'PROMOTE'; do
-  grep -qF -- "$tok" "$HUNTER" 2>/dev/null && ok "adversarial-reviewer mentions $tok" || fail "adversarial-reviewer never mentions $tok"
+SAS=$(ar_sec '^### What you set aside' '^### False positives to skip' "$AR")
+for tok in 'suspected defect in behaviour' 'Items the false-positive list names as style or preference are not set-aside entries: do not list them.' \
+           'a `reason` that cites file:line and names the trigger' 'Hypothetical edge cases with no trigger are still not findings: do not `PROMOTE` one.' \
+           'A `PROMOTE` makes the entry a finding of the round, one finding however many hunters promote it' 'its asserter is the lowest-letter promoter' \
+           "its id continuing that promoter's own sequence" "to be stated in the asserter's first turn" 'no further `RULINGS` request' \
+           'the hunter that set it aside counts as ruling `FALSE_POSITIVE` with its `why`' 'every `AGREE` counts as `FALSE_POSITIVE` with its `reason`' \
+           'every other `PROMOTE` counts as `VALID` at its severity' 'These rulings count as written' 'existing debate rules apply in the same round' \
+           'does not count as a new finding for a dry round'; do
+  printf '%s\n' "$SAS" | grep -qF -- "$tok" && ok "adversarial-review.md § What you set aside: '$tok'" || fail "adversarial-review.md § What you set aside lacks '$tok'"
 done
+ar_sec '^### A round' '^### The loop' "$AR" | grep -qF 'becomes one finding of this round' \
+  && ok "adversarial-review.md § A round step 2 names the promotion" || fail "adversarial-review.md § A round step 2 never names the promotion"
+ar_sec '^### Cross-examination message' '^### Cross-examination reply' "$AR" | grep -qF '`set_aside` list' \
+  && ok "adversarial-review.md: the cross-examination message carries the others' set_aside lists" || fail "adversarial-review.md: cross-examination message does not carry the others' set_aside lists"
+TMS=$(ar_sec '^### Turn message' '^### Turn reply' "$AR")
+for tok in "the set-aside entry is relayed as its author's ruling" "as that hunter's ruling"; do
+  printf '%s\n' "$TMS" | grep -qF -- "$tok" && ok "adversarial-review.md § Turn message relays a promoted finding: '$tok'" || fail "adversarial-review.md § Turn message lacks '$tok'"
+done
+CVS=$(ar_sec '^### Critique variants' '^## Procedure' "$AR")
+for tok in 'minus `questions[]`, `probed` and `set_aside`' 'carrying no set-aside lists' 'minus `set_aside_rulings`'; do
+  printf '%s\n' "$CVS" | grep -qF -- "$tok" && ok "adversarial-review.md § Critique variants: critics carry no set-aside fields ('$tok')" || fail "adversarial-review.md § Critique variants lacks '$tok'"
+done
+HPS=$(ar_sec '^## Input' '^## What you do NOT do' "$HUNTER")
+for tok in 'set_aside_rulings' 'every suspected defect' 'PROMOTE' 'cites file:line' 'its designated challenger follows guide § Debate rules (at `N = 2`, its author)' 'findings and their `set_aside` lists, grouped by hunter'; do
+  printf '%s\n' "$HPS" | grep -qF -- "$tok" && ok "adversarial-reviewer mentions $tok" || fail "adversarial-reviewer never mentions $tok"
+done
+printf '%s\n' "$HPS" | grep -qF 'its author is its designated challenger' \
+  && fail "adversarial-reviewer still makes a set-aside entry's author its designated challenger at any N" || ok "adversarial-reviewer: the designated challenger of a promoted entry follows § Debate rules"
 
 echo "== 5g. Team flow (2026-10-22) =="
 # ai-workflow.md is the lead's contract: § Team protocol subsections and § Procedure; the peers' part

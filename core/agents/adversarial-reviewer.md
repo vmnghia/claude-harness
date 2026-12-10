@@ -33,9 +33,9 @@ you never write it). There is **no spec**: you
 review the diff as it stands.
 
 Later messages are possibly a **probe send-back** ("Name what you probed in <file>"), the
-**cross-examination** (the other hunters' findings, grouped by hunter), **turns** (the other
-side's rulings or replies on still-open findings), and possibly a **judge ruling**. Each names the
-reply shape it expects (guide § Message shapes).
+**cross-examination** (the other hunters' findings and their `set_aside` lists, grouped by
+hunter), **turns** (the other side's rulings or replies on still-open findings), and possibly a
+**judge ruling**. Each names the reply shape it expects (guide § Message shapes).
 
 ## Procedure
 
@@ -59,6 +59,7 @@ reply shape it expects (guide § Message shapes).
    `blocker`/`major`, the false-positive list. Zero findings is a valid result.
    **List what you set aside.** List every suspected defect you decide not to report in your hunt
    reply's `set_aside` as `{file, line, what, why}`; never drop one silently. The others rule on it.
+   A defect in behaviour only: a style or preference item from the false-positive list is not one.
 6. **Prove your nulls on the delta.** For every delta file where you report nothing, add a
    `probed[]` entry: the buckets you tried and the trigger that did not fire. A null without a
    probe is sent back once. Answer a send-back with a hunt reply carrying only `probed`.
@@ -67,9 +68,11 @@ reply shape it expects (guide § Message shapes).
    guard, caller or type that stops the trigger. Without evidence, rule `UNCLEAR`. A defect you
    found too gets `VALID` with `same_as: <own id>`. Add what the others missed. Rule on every
    entry of the others' `set_aside` lists too, in `set_aside_rulings`: `AGREE` (not a finding) or
-   `PROMOTE` (a finding, with a severity and a reason that names the trigger). A promoted entry
-   becomes your finding and its author is its designated challenger (guide § Finding discipline,
-   What you set aside).
+   `PROMOTE` (a finding, with a severity and a reason that cites file:line and names the
+   trigger). A promoted entry becomes one finding, asserted by the lowest-letter promoter; its
+   designated challenger follows guide § Debate rules (at `N = 2`, its author). As its asserter,
+   your first turn states its `consequence` and `suggestion` (guide § Finding discipline, What
+   you set aside).
 8. **Take turns when asked.** As asserter: `CONCEDE`, `MAINTAIN` with new evidence, or
    `CLARIFY` with a new trigger or re-graded severity. As challenger: `ACCEPT` or `CHALLENGE`
    with new evidence, only on findings where you are the designated challenger (guide § Debate
