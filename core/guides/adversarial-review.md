@@ -120,6 +120,7 @@ Answer all four before writing a finding. A "no" or "unsure" downgrades it or dr
 1. **Can I cite the exact line?** File and line, not "somewhere in the auth layer".
 2. **Can I name the trigger?** Input, state, and the bad outcome. No trigger means you are
    pattern-matching, not reviewing.
+   An input an outside party can craft (a URL, a header, a payload) is a trigger.
 3. **Have I read the surrounding context?** Callers, imports, tests. Many apparent issues are
    handled one frame up or narrowed by a type.
 4. **Is the severity defensible?** A missing doc comment is never `major`. Severity inflation
@@ -136,6 +137,26 @@ framework defaults, a caller's `try/catch`) do not catch it. Any of the three mi
 A clean hunt is a valid hunt. Never manufacture a finding to justify the dispatch. Filler nits,
 speculative "consider using X", and hypothetical edge cases with no trigger are the primary
 failure mode of model reviewers.
+
+### What you set aside
+
+A suspected defect you decide not to report (the gate said no, the false-positive list covers
+it, or you could not name a trigger) goes in your hunt reply's `set_aside`, one entry each:
+`{file, line, what, why}`, `why` being the reason you did not report it. Never drop one
+silently: a defect you noticed and judged "not a finding" is exactly what no other hunter can
+challenge unless you list it. List only what you suspected; an entry is not a finding and needs
+no trigger.
+
+In cross-examination you rule on every entry of every other hunter's `set_aside`, after
+re-reading the cited code: `AGREE` (it is not a finding) or `PROMOTE` (it is one; give the
+severity and the reason, naming the trigger).
+A `PROMOTE` makes the entry a finding of the round (the orchestrator writes it in finding shape
+from the entry and the ruling's `severity` and `reason`), its id
+continuing the promoter's own sequence; its asserter is the promoter; the hunter that set it aside
+counts as ruling `FALSE_POSITIVE` with its `why`. The existing debate rules apply in the same round:
+at `N = 2` that one ruling comes from the hunter that set it aside, which is therefore the
+designated challenger, and no other hunter rules on the finding.
+Hypothetical edge cases with no trigger are still not findings: do not `PROMOTE` one.
 
 ### False positives to skip
 
@@ -309,6 +330,7 @@ payload:
   findings: []            # finding shape; empty with CLEAN
   questions: []           # at most one per finding, routed to Coder through the lead: {finding_id, to: coder, question}
   probed: []            # one entry per delta file with no finding: {file, buckets, tried}
+  set_aside: []         # suspected defects not reported: {file, line, what, why}; empty when none
   summary: <one line>
 ---
 ```
@@ -337,8 +359,9 @@ as in the first hunt reply).
 ### Cross-examination message (orchestrator → hunter)
 
 "Cross-examine. Here are the other hunters' findings, grouped by hunter: <for each other hunter,
-`hunter-<letter>:` and its findings block>. Rule on each after re-reading the cited code; add
-anything they missed." One `RULINGS` block answers all of them.
+`hunter-<letter>:`, its findings block, and its `set_aside` list numbered from 0>. Rule on each
+finding after re-reading the cited code, and on each set-aside entry; add anything they missed."
+One `RULINGS` block answers all of them. The cross-examination message carries each other hunter's `set_aside` list verbatim, even when it is empty.
 
 ### Cross-examination reply
 
@@ -356,6 +379,7 @@ payload:
       same_as: <own id, when this is the same defect you found>
       evidence: <file:line refs or script>
       reason: <one line>
+  set_aside_rulings: []   # one per entry of the others' set_aside: {hunter, index, ruling: AGREE | PROMOTE, severity, reason}
   added: []               # finding shape, ids continuing this hunter's sequence
 ---
 ```
@@ -597,8 +621,11 @@ judge and Coder dispatch counts once toward `max_agents` (`thoroughness.md § Co
    goes on to cross-examination with those files unprobed by that hunter. A `CLEAN` one is
    recorded `CLEAN (unprobed: <files>)` in the synthesis, not `CLEAN`. A delta file no hunter
    covered blocks `APPROVED` (§ The loop step 2, Uncovered delta).
-2. **Cross-examine.** Send each hunter the other hunters' findings, grouped by hunter (by agent
-   id). Append every reply. Tally each finding's rulings by § Debate rules, N-way
+2. **Cross-examine.** Send each hunter the other hunters' findings and `set_aside` lists, grouped
+   by hunter (by agent id). Append every reply. A `PROMOTE` ruling turns the entry into a finding
+   of this round (§ Finding discipline, What you set aside), entering the open set with the
+   promoter as asserter and the hunter that set it aside as a `FALSE_POSITIVE` ruling; the
+   steps below then treat it like any other finding. Tally each finding's rulings by § Debate rules, N-way
    cross-examination. A finding a majority rules `VALID`, every such ruling at the asserter's
    own severity, is `AGREED` at once, no turn needed. A majority `VALID` with a re-graded
    severity among its votes goes to the asserter for one turn:

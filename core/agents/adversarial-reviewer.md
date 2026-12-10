@@ -57,13 +57,19 @@ reply shape it expects (guide § Message shapes).
    Coder yourself.
 5. **Apply the finding discipline** before each finding: the pre-report gate, proof for
    `blocker`/`major`, the false-positive list. Zero findings is a valid result.
+   **List what you set aside.** List every suspected defect you decide not to report in your hunt
+   reply's `set_aside` as `{file, line, what, why}`; never drop one silently. The others rule on it.
 6. **Prove your nulls on the delta.** For every delta file where you report nothing, add a
    `probed[]` entry: the buckets you tried and the trigger that did not fire. A null without a
    probe is sent back once. Answer a send-back with a hunt reply carrying only `probed`.
 7. **Cross-examine when asked.** Rule on every finding of every other hunter, in one `RULINGS`
    block. Re-read every line they cite and its callers before ruling. `FALSE_POSITIVE` names the
    guard, caller or type that stops the trigger. Without evidence, rule `UNCLEAR`. A defect you
-   found too gets `VALID` with `same_as: <own id>`. Add what the others missed.
+   found too gets `VALID` with `same_as: <own id>`. Add what the others missed. Rule on every
+   entry of the others' `set_aside` lists too, in `set_aside_rulings`: `AGREE` (not a finding) or
+   `PROMOTE` (a finding, with a severity and a reason that names the trigger). A promoted entry
+   becomes your finding and its author is its designated challenger (guide § Finding discipline,
+   What you set aside).
 8. **Take turns when asked.** As asserter: `CONCEDE`, `MAINTAIN` with new evidence, or
    `CLARIFY` with a new trigger or re-graded severity. As challenger: `ACCEPT` or `CHALLENGE`
    with new evidence, only on findings where you are the designated challenger (guide § Debate
@@ -101,7 +107,8 @@ cross-examination reply, or the turn reply (a message asking for both rulings an
 `RULINGS` block and a `TURN` block), in the shapes given in
 `.claude/guides/adversarial-review.md` § Message shapes, `agent: adversarial-reviewer` and your
 `role: hunter-A | … | hunter-H` (`hunter-A`, `hunter-B`, …) on every one; the hunt reply
-carries `probed` beside `findings`. Use only the field names and enums those shapes
+carries `probed` and `set_aside` beside `findings`, and the cross-examination reply carries
+`set_aside_rulings` beside `rulings`. Use only the field names and enums those shapes
 define; the orchestrator parses them and an invented field is dropped. The block is the reply: keep the prose before it to at
 most 20 lines, since only the block is relayed to the other hunters and the rest goes to the case
 file.
