@@ -621,7 +621,8 @@ judge and Coder dispatch counts once toward `max_agents` (`thoroughness.md § Co
    take `git diff <base>` plus `git status`. Empty: final block `NO_DIFF`, nothing written.
 3. Create the case file (§ Case file) with `review_iter: 0`, `round_kind: fix`,
    `dry_rounds: 0`, `dry_streak: 0`, `dispatched: 0`, the resolved `knobs:`
-   (`thoroughness.md § Input`) and the `tree` hash. Take round 1's snapshot (§ The loop step 5);
+   (`thoroughness.md § Input`), the `branch:` and the `tree` hash. The readiness agent finds the
+   last review of a branch by `branch:` (`readiness.md` § The checks). Take round 1's snapshot (§ The loop step 5);
    round 1 carries `delta: none`.
 
 ### A round
@@ -797,7 +798,8 @@ about $X": `M` is the bound on rounds from `thoroughness.md § Dry rounds`, `W` 
 ### Resume
 
 `--resume [<case-file>]`: read the state block of the given file, else the newest
-`.claude/runs/*-adversarial-*.md`. Recompute `tree`. A case file that holds `## Final` is
+`.claude/runs/*-adversarial-*.md` whose first fenced block is keyed `state:` (a readiness file,
+keyed `readiness:`, is never a case file, whatever its slug). Recompute `tree`. A case file that holds `## Final` is
 finished: when `tree` matches, report its status and stop unless the file was named explicitly.
 If it differs, say so and restart the
 current round on the new tree. Either way, start the current round again with **fresh** hunters
@@ -833,6 +835,7 @@ state:
   dispatched: 0                                 # agent dispatches so far (§ The loop, ceiling)
   knobs: {…}                                    # resolved once (thoroughness.md § Input)
   base: <resolved sha>
+  branch: <name>                                # `git branch --show-current` in the reviewed tree; null when detached
   tree: <sha256 over `git diff <base>` followed by every untracked, non-ignored file (see below)>
   hunters: {A: <agent id>, B: <agent id>, …}    # the current round's
   findings:

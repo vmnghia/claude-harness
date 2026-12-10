@@ -6,5 +6,7 @@
   "coder": ["guides/team-contract.md"],
   "tester": ["guides/team-contract.md"],
   "reviewer": ["guides/team-contract.md"],
-  "planner": ["guides/team-contract.md"]
+  "planner": ["guides/team-contract.md"],
+  "readiness": ["guides/readiness.md"],
+  "test-prover": ["guides/readiness.md"]
 }

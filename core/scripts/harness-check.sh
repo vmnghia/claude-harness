@@ -1366,6 +1366,12 @@ done
 printf '%s\n' "$HPS" | grep -qF 'its author is its designated challenger' \
   && fail "adversarial-reviewer still makes a set-aside entry's author its designated challenger at any N" || ok "adversarial-reviewer: the designated challenger of a promoted entry follows § Debate rules"
 
+# readiness Task 3: the case file names its branch, so the readiness agent finds the review of this branch
+sed -n '/^## Case file/,/^## Tool/p' "$AR" 2>/dev/null | grep -qE '^  branch: ' \
+  && ok "adversarial-review.md: the case-file state block has branch:" || fail "adversarial-review.md: the case-file state block lacks branch:"
+ar_sec '^### Before the first round' '^### A round' "$AR" | grep -qF '`branch:`' \
+  && ok "adversarial-review.md § Before the first round writes branch: into the new case file" || fail "adversarial-review.md § Before the first round never writes branch:"
+
 echo "== 5g. Team flow (2026-10-22) =="
 # ai-workflow.md is the lead's contract: § Team protocol subsections and § Procedure; the peers' part
 # (§ Message shapes, § Questions) moved to team-contract.md (2026-12-08); new tokens
@@ -1441,6 +1447,24 @@ grep -qF 'quoting the spec line' "$WF" && ok "ai-workflow.md: move 1 must quote 
 grep -qF 'context is at risk' "$WF" && ok "ai-workflow.md: the lead stops with the resume command when its context is at risk" || fail "ai-workflow.md: no lead-context ceiling rule"
 for a in coder tester reviewer planner; do for tok in is_decision applies_to question_id; do grep -qF "$tok" "$H/agents/$a.md" && ok "$a mentions $tok" || fail "$a never mentions $tok (shape not pinned)"; done; done
 if [ "$H" = "$ROOT/core" ]; then grep -qF 'minted' "$ROOT/docs/2026-10-22-team-flow-design.md" && ok "team-flow design records the minted-decision incident" || fail "team-flow design lacks the minted-decision incident"; fi
+
+# readiness Task 3: a resume takes the newest run document whose first fenced block is keyed state:; a
+# readiness file (keyed readiness:) is never one, however new. The guide's own selection line runs here.
+RSL=$(sed -n '/^### Resume/,/^## Procedure/p' "$WF" | grep -m1 '^ls -t \.claude/runs/\*\.md')
+RSX=$(mktemp -d); mkdir -p "$RSX/.claude/runs"
+rsdoc() { printf '# %s\n\n```yaml\n%s:\n  mode: %s\n```\n' "$2" "$3" "$4" > "$RSX/.claude/runs/$1"; touch -d "$5" "$RSX/.claude/runs/$1"; }
+rspick() { [ -n "$RSL" ] && (cd "$RSX" && bash -c "$RSL" 2>/dev/null </dev/null); }
+rsdoc 2026-12-09-feat-x.md run state feature '2 hours ago'; rsdoc 2026-12-10-readiness-feat-x.md readiness readiness standalone 'now'
+[ "$(rspick)" = .claude/runs/2026-12-09-feat-x.md ] && ok "--resume: with a newer readiness file, the guide's selection line takes the older run document" || fail "--resume selection line '${RSL:-<not found in ai-workflow.md § Resume>}' took '$(rspick)', want .claude/runs/2026-12-09-feat-x.md"
+rsdoc 2026-12-10-feat-y.md run state feature '1 hour ago'
+[ "$(rspick)" = .claude/runs/2026-12-10-feat-y.md ] && ok "--resume selection line: positive control, the newest run document wins over an older one" || fail "--resume selection line took '$(rspick)', want .claude/runs/2026-12-10-feat-y.md (the newest run document)"
+rm -rf "$RSX"
+for c in "$FF" "$H/commands/fix-bug.md" "$H/commands/adversarial-review.md"; do
+  sed -n '/^## Resume/,/^## /p' "$c" 2>/dev/null | tr '\n' ' ' | grep -qF 'keyed `readiness:`' && ok "$(basename "$c") § Resume: a readiness file (keyed readiness:) is never a run" || fail "$(basename "$c") § Resume never says a readiness file (keyed \`readiness:\`) is not a run"
+done
+for g in "$WF" "$AR"; do
+  sed -n '/^### Resume/,/^##/p' "$g" 2>/dev/null | sed '1d' | tr '\n' ' ' | grep -qF 'keyed `readiness:`' && ok "$(basename "$g") § Resume: a readiness file (keyed readiness:) is never a run" || fail "$(basename "$g") § Resume never says a readiness file (keyed \`readiness:\`) is not a run"
+done
 
 echo "== 5h. Thoroughness knobs (2026-10-27) =="
 # guides/thoroughness.md is the single home of the knob table, presets, shared flags and angles;
@@ -2767,6 +2791,14 @@ for a in coder tester reviewer planner; do
     if(bad.length){console.log(bad.join(" | "));process.exit(1)}' "$AG/$a.md" >/dev/null \
     && ok "$a.md is not told to Read ai-workflow.md for the shared contract, nor team-contract.md (injected)" || fail "$a.md still tells its role to Read ai-workflow.md for the shared contract, or team-contract.md, which the hook injects"
 done
+# the readiness agents receive their guide (readiness Task 3): mapped like the peers, loading everything;
+# their files name the guide only in the fallback sentence, never as a Read of their own
+for a in readiness test-prover; do
+  node -e 'const t=require("fs").readFileSync(process.argv[1],"utf8").replace(/^---\n[\s\S]*?\n---\n/,"");
+    const bad=t.split(/\n\s*\n/).flatMap(p=>p.replace(/\s*\n\s*/g," ").split(/(?<=[.!?])\s+/)).filter(x=>/\bRead\b/.test(x)&&!x.includes("=== <path> ===")&&/readiness\.md/.test(x));
+    if(bad.length){console.log(bad.join(" | "));process.exit(1)}' "$AG/$a.md" >/dev/null 2>&1 && [ -f "$AG/$a.md" ] \
+    && ok "$a.md is not told to Read guides/readiness.md outside the fallback (injected)" || fail "$a.md is missing or tells its role to Read guides/readiness.md, which the hook injects"
+done
 grep -qE 'Read.*guides/team-contract\.md' "$H/commands/planner.md" && ok "commands/planner.md (inline) Reads guides/team-contract.md" || fail "commands/planner.md runs the planner inline without Reading guides/team-contract.md"
 awk '/^- \*\*Planning:\*\*/{f=1;print;next} f&&/^(- |## |$)/{exit} f' "$FF" | tr '\n' ' ' | grep -qE 'Read +`?(\.claude/)?guides/team-contract\.md' \
   && ok "feature-flow.md: inline planning Reads guides/team-contract.md" || fail "feature-flow.md: inline planning never Reads guides/team-contract.md"
@@ -3041,7 +3073,7 @@ for tok in 'ignored: false' 'prover.cjs open' 'prover.cjs run' 'prover.cjs try' 
   printf '%s' "$TPT" | grep -qF -- "$tok" && ok "test-prover.md names '$tok'" || fail "test-prover.md never names '$tok'"
 done
 printf '%s' "$TPT" | grep -qE 'git worktree (add|remove)|rm -rf' && fail "test-prover.md has a worktree action that is not prover.cjs (git worktree add/remove, rm -rf)" || ok "test-prover.md touches worktrees only through prover.cjs"
-printf '%s' "$TPT" | grep -qF 'readiness.md' && fail "test-prover.md names guides/readiness.md (it does not exist yet)" || ok "test-prover.md does not name guides/readiness.md"
+printf '%s' "$TPT" | grep -qF 'guides/readiness.md' && ok "test-prover.md names guides/readiness.md (injected for it)" || fail "test-prover.md never names guides/readiness.md (the map injects it)"
 TPROW=$(sed -n '/^## Knob table$/,/^## /p' "$TH" 2>/dev/null | grep -E '^\| `test-prover`')
 { [ -n "$TPROW" ] && [ "$(printf '%s\n' "$TPROW" | trim_cell 3)$(printf '%s\n' "$TPROW" | trim_cell 4)$(printf '%s\n' "$TPROW" | trim_cell 5)" = 111 ] && [ "$(printf '%s\n' "$TPROW" | trim_cell 6)" != "—" ]; } \
   && ok "knob table: test-prover is a singleton with a reason" || fail "knob table: no singleton row with a reason for test-prover: '$TPROW'"
@@ -3054,6 +3086,82 @@ if [ "$H" = "$ROOT/core" ]; then   # the template exists in the harness source r
     printf '%s' "$PTT" | grep -qF -- "$tok" && ok "project template names '$tok' beside the keys" || fail "project template never names '$tok'"
   done
 fi
+# scripts/tree-delta.sh (Task 3): the files whose patch differs from the reviewed round's snapshot, by kind.
+# The snapshot is taken by the guide's own block (adversarial-review.md § The loop step 5), so a change to
+# that layout breaks this fixture instead of the readiness agent's delta check.
+TD="$H/scripts/tree-delta.sh"
+check "scripts/tree-delta.sh exists" test -f "$TD"
+TDX=$(mktemp -d); TDR="$TDX/repo"; mkdir -p "$TDR"; TDR=$(cd "$TDR" && pwd -P)
+git -C "$TDR" init -q; git -C "$TDR" config user.email hc@local; git -C "$TDR" config user.name harness-check
+mkdir -p "$TDR/src" "$TDR/tests" "$TDR/X.Tests" "$TDR/docs" "$TDR/.claude"
+TDF="src/a.ts src/a.test.ts tests/b.py X.Tests/C.cs docs/d.md README.md src/keep.ts src/gone.ts .claude/h.md"
+for f in $TDF; do printf 'one\n' > "$TDR/$f"; done
+git -C "$TDR" add -A; git -C "$TDR" commit -qm base; TDB=$(git -C "$TDR" rev-parse HEAD)
+for f in $TDF; do printf 'two\n' >> "$TDR/$f"; done; printf 'new\n' > "$TDR/src/new.ts"
+TDSNAP=$(sed -n '/^ *cd "\$(git rev-parse --show-toplevel)" && rm -rf "\$D"/,/untracked\.sha256"$/{p;/untracked\.sha256"$/q;}' "$AR")
+(cd "$TDR" && D="$TDX/r1" BASE="$TDB" bash -c "$TDSNAP") >/dev/null 2>&1
+{ [ -f "$TDX/r1/files/src/a.ts.patch" ] && grep -qF 'src/new.ts' "$TDX/r1/untracked.sha256" 2>/dev/null; } \
+  && ok "tree-delta fixture: the guide's snapshot block took r1 (files/<path>.patch, untracked.sha256)" || fail "tree-delta fixture: the guide's snapshot block did not run (block not found in adversarial-review.md, or its layout changed)"
+# since the snapshot: an edit, an untouched file, a new file, a file committed unchanged, a revert, a .claude/ edit
+printf 'three\n' >> "$TDR/src/a.ts"; printf 'three\n' >> "$TDR/tests/b.py"; printf 'three\n' >> "$TDR/docs/d.md"; printf 'three\n' >> "$TDR/.claude/h.md"
+printf 'x\n' > "$TDR/src/new2.ts"; git -C "$TDR" add src/new.ts; git -C "$TDR" commit -qm 'new.ts as it was reviewed'; git -C "$TDR" restore src/gone.ts
+git -C "$TDR" status --porcelain >/dev/null 2>&1
+tdsum() { { git -C "$TDR" status --porcelain; sha256sum "$TDR/.git/index"; (cd "$TDX" && find r1 -type f -print0 | sort -z | xargs -0 sha256sum); find "$TDR" -path "$TDR/.git" -prune -o -print | sort; } 2>/dev/null; }
+TDS0=$(tdsum)
+TDO=$(cd "$TDR" && bash "$TD" "$TDB" "$TDX/r1" 2>/dev/null); TDRC=$?
+tdl() { printf '%s\n' "$TDO" | grep -qxF "$(printf '%s\t%s' "$1" "$2")"; }
+tdn() { printf '%s\n' "$TDO" | grep -qE "$(printf '\t')$1\$"; }
+[ "$TDRC" = 0 ] && ok "tree-delta.sh exits 0" || fail "tree-delta.sh exited $TDRC"
+{ tdl code src/a.ts && tdl test tests/b.py && tdl doc docs/d.md; } && ok "tree-delta: files edited since the snapshot are listed with their kind (code, test, doc)" || fail "tree-delta: an edited file is missing or has the wrong kind: '$(printf '%s' "$TDO" | paste -sd';')'"
+{ ! tdn src/keep.ts && ! tdn src/a.test.ts && ! tdn X.Tests/C.cs && ! tdn README.md; } && ok "tree-delta: files untouched since the snapshot are not listed" || fail "tree-delta: an untouched file is listed: '$(printf '%s' "$TDO" | paste -sd';')'"
+tdl code src/new2.ts && ok "tree-delta: a new file since the snapshot is listed" || fail "tree-delta: the new file src/new2.ts is missing: '$(printf '%s' "$TDO" | paste -sd';')'"
+! tdn src/new.ts && ok "tree-delta: a file reviewed untracked and committed unchanged is not listed" || fail "tree-delta: src/new.ts (committed as reviewed) is listed"
+tdl code src/gone.ts && ok "tree-delta: a file reverted since the snapshot is listed" || fail "tree-delta: the reverted src/gone.ts is missing: '$(printf '%s' "$TDO" | paste -sd';')'"
+! printf '%s\n' "$TDO" | grep -qF '.claude/' && ok "tree-delta: .claude/ is excluded, as in the snapshot" || fail "tree-delta: lists a .claude/ path"
+[ "$(tdsum)" = "$TDS0" ] && ok "tree-delta wrote nothing (status, index, snapshot and file list unchanged)" || fail "tree-delta changed the repo, its index or the snapshot"
+TDO=$(cd "$TDR" && bash "$TD" "$TDB" "$TDX/r9" 2>/dev/null); TDRC=$?
+{ [ "$TDRC" = 0 ] && [ "$(printf '%s\n' "$TDO" | head -1)" = '# no snapshot' ]; } && ok "tree-delta: a missing snapshot prints '# no snapshot' first, exit 0" || fail "tree-delta without a snapshot: rc $TDRC, first line '$(printf '%s\n' "$TDO" | head -1)'"
+for kp in code:src/a.ts test:src/a.test.ts test:tests/b.py test:X.Tests/C.cs doc:docs/d.md doc:README.md code:src/keep.ts code:src/new.ts code:src/new2.ts; do
+  tdl "${kp%%:*}" "${kp#*:}" && ok "tree-delta without a snapshot lists ${kp#*:} as ${kp%%:*}" || fail "tree-delta without a snapshot: no '${kp%%:*}<TAB>${kp#*:}' in '$(printf '%s' "$TDO" | paste -sd';')'"
+done
+[ ! -e "$TDX/r9" ] && ok "tree-delta created no snapshot folder" || fail "tree-delta created $TDX/r9"
+rm -rf "$TDX"
+# the readiness agent (Task 3): finds the reviewed tree, runs tree-delta, dispatches the prover, writes its file
+RDA="$AG/readiness.md"; RDG="$H/guides/readiness.md"; RDC="$H/commands/readiness.md"
+if [ -f "$RDA" ]; then ok "agents/readiness.md exists"; else fail "agents/readiness.md is missing"; fi
+[ "$(tools_of "$RDA" 2>/dev/null)" = "Read, Grep, Glob, Bash, Write, Agent" ] && ok "readiness tools are exactly Read, Grep, Glob, Bash, Write, Agent" || fail "readiness tools are '$(tools_of "$RDA" 2>/dev/null)', want 'Read, Grep, Glob, Bash, Write, Agent'"
+[ "$(model_of "$RDA" 2>/dev/null)" = claude-opus-5-5 ] && ok "readiness model claude-opus-5-5" || fail "readiness model is '$(model_of "$RDA" 2>/dev/null)'"
+{ [ -f "$RDA" ] && ! fm "$RDA" | grep -q '^omitClaudeMd:'; } && ok "readiness has no omitClaudeMd" || fail "readiness is missing or has omitClaudeMd"
+RDT=$(tr '\n' ' ' 2>/dev/null < "$RDA" | sed 's/  */ /g')
+for tok in 'scripts/tree-delta.sh' 'subagent_type: "test-prover"' 'source_tree' 'mode: flow | standalone' 'branch:' '# no snapshot' 'guides/readiness.md' \
+           'in one message' 'dispatches no hunter' 'never edits a product file' 'Write only your readiness file'; do
+  printf '%s' "$RDT" | grep -qF -- "$tok" && ok "readiness.md names '$tok'" || fail "readiness.md never names '$tok'"
+done
+printf '%s' "$RDT" | grep -qF 'subagent_type: "adversarial-reviewer"' && fail "readiness.md dispatches a hunter" || ok "readiness.md never dispatches adversarial-reviewer"
+# the guide: injected whole, so it holds every shape once
+check "guides/readiness.md exists" test -f "$RDG"
+RDGB=$(wc -c < "$RDG" 2>/dev/null || echo 0); RDGB=${RDGB// /}
+{ [ -f "$RDG" ] && [ "$RDGB" -le 8500 ]; } && ok "guides/readiness.md is $RDGB bytes, within its 8,500 ceiling" || fail "guides/readiness.md is missing or $RDGB bytes, over its 8,500 ceiling"
+grep -qx 'readiness:' "$RDG" 2>/dev/null && ok "guides/readiness.md: the readiness block is keyed 'readiness:'" || fail "guides/readiness.md has no block keyed 'readiness:'"
+RDGT=$(tr '\n' ' ' 2>/dev/null < "$RDG" | sed 's/  */ /g')
+for tok in '.claude/runs/YYYY-MM-DD-readiness-<slug>.md' 'never `state:`' 'agent: readiness' 'status: READY | FINDINGS | BLOCKED' 'dispatched: <n>' \
+           '{id, check, severity, file, line, issue, evidence, state}' 'ran | skipped' 'no Tests command' 'no prover recipe' 'measurement lock' 'baseline tests fail' \
+           '`P<n>`' '`D<n>`' '## Re-check' 'fixed: [' 'readiness.max_iter' '## Readiness note'; do
+  printf '%s' "$RDGT" | grep -qF -- "$tok" && ok "guides/readiness.md holds '$tok'" || fail "guides/readiness.md lacks '$tok'"
+done
+for a in readiness test-prover; do
+  node -e 'const m=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(JSON.stringify(m[process.argv[2]])===JSON.stringify(["guides/readiness.md"])?0:1)' "$RCM" "$a" \
+    && ok "role-context.json maps $a to [\"guides/readiness.md\"]" || fail "role-context.json: $a is not mapped to [\"guides/readiness.md\"]"
+done
+RDROW=$(sed -n '/^## Knob table$/,/^## /p' "$TH" 2>/dev/null | grep -E '^\| `readiness`')
+{ [ -n "$RDROW" ] && [ "$(printf '%s\n' "$RDROW" | trim_cell 3)$(printf '%s\n' "$RDROW" | trim_cell 4)$(printf '%s\n' "$RDROW" | trim_cell 5)" = 111 ] && [ "$(printf '%s\n' "$RDROW" | trim_cell 6)" != "—" ]; } \
+  && ok "knob table: readiness is a singleton with a reason" || fail "knob table: no singleton row with a reason for readiness: '$RDROW'"
+# the command: a thin dispatch in standalone mode; fixes arrive with the fix loop (Task 4)
+check "commands/readiness.md exists" test -f "$RDC"
+RDCT=$(tr '\n' ' ' 2>/dev/null < "$RDC" | sed 's/  */ /g')
+for tok in 'subagent_type: "readiness"' 'mode: standalone' '--base=<ref>' '--no-fix' 'fix: no' 'as `/adversarial-review` does'; do
+  printf '%s' "$RDCT" | grep -qF -- "$tok" && ok "commands/readiness.md names '$tok'" || fail "commands/readiness.md never names '$tok'"
+done
 
 echo "== 6. Spec/plan pair naming =="
 PAIR_OK=true

@@ -11,6 +11,10 @@ your dispatcher by your reply only.
 
 **Project guides:** Read every project guide and path-scoped rule that `.claude/rules/project/guides-index.md` lists for your role, if that file exists, before you start. Project guides are not auto-loaded.
 
+The readiness contract, [`.claude/guides/readiness.md`](../guides/readiness.md), is already in
+your context (injected at dispatch): the checks, the finding shape and the re-check your
+dispatcher works by. If you do not see a line `=== <path> ===` for a file named here, Read that file before you start.
+
 ## The one rule
 
 **You never write in the tree under test.** Every mutant, every test run and every setup step

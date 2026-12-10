@@ -1,0 +1,139 @@
+# Readiness: the final-tree checks
+
+The last checks before a merge request, run on the tree as it is now (design:
+`docs/2026-12-10-readiness-design.md` in the harness repo). The `readiness` agent owns them: it
+runs the `delta` check itself and dispatches `test-prover` for the `prover` check. This guide
+holds the shapes and rules they share; each agent's procedure is in its own file. It is
+injected at dispatch for `readiness` and `test-prover` (`hooks/role-context.json`).
+
+Consumers: `readiness`, `test-prover`, `/readiness`.
+
+## The brief
+
+`readiness` is dispatched with:
+
+```yaml
+mode: flow | standalone
+base: <ref or sha>        # the diff base; resolved by the dispatcher as /adversarial-review does
+branch: <name>            # optional: absent, the source tree's current branch
+source_tree: <absolute path>   # optional: absent, the repository root of the working directory
+fix: no                   # standalone; fixes arrive with the fix loop
+run_document: <path>      # flow only
+may_dispatch: <n>         # flow only: agents the run may still dispatch; absent, no limit
+```
+
+## The checks
+
+| Check | Run by | Inputs | Skips with |
+|---|---|---|---|
+| `prover` | `test-prover` | the non-test code hunks of `git diff <base>` (untracked files included) and the tests the diff added or changed | `no Tests command`, `no prover recipe`, `measurement lock`, `baseline tests fail` |
+| `delta` | `readiness` | the files changed since the last adversarial review of this branch | never: no review counts as everything unreviewed |
+
+Each check ends `ran | skipped`, with its reason when skipped; a check never passes by not
+running. A checker that returns `BLOCKED`, or no status block, makes the readiness status
+`BLOCKED`: its check neither ran nor skipped.
+
+**The reviewed tree.** The newest case file (`.claude/runs/*-adversarial-*.md`, by
+modification time) whose state block names this `branch:` is the last review of the branch.
+Its snapshot is `.claude/runs/<case-file stem>/r<round>/`, `round` from the same state block
+(`guides/adversarial-review.md` § The loop step 5). `scripts/tree-delta.sh <case-file base>
+<snapshot>`, run in the source tree, prints one `<kind>\t<path>` line per file changed since
+that round (`code`, `test` or `doc`); it compares against the case file's own `base:`, the one
+the snapshot was taken with. No case file for the branch, or a snapshot that is gone: it prints
+`# no snapshot` first and lists every changed file, so every changed code file counts as
+unreviewed.
+
+## Findings
+
+Every finding has one shape, `{id, check, severity, file, line, issue, evidence, state}`:
+
+- ids `P<n>` (`prover`) and `D<n>` (`delta`), numbered per readiness file and never reused;
+- `severity`: `major` for a surviving revert and for a `delta` finding, `minor` otherwise;
+- `state`: `open`, or `fixed` once a re-check no longer reproduces it.
+
+**The `delta` finding.** One `D<n>` lists every `code` line of `tree-delta.sh`'s output:
+`file` is the list of paths, `line: null`, `issue` says the code changed since the last review
+(or that no review of this branch was found), `evidence` names the case file and round compared
+(or `# no snapshot`). `test` and `doc` lines are recorded in the file, never as a finding. No
+`code` line: no `delta` finding.
+
+## Readiness file
+
+`readiness` writes `.claude/runs/YYYY-MM-DD-readiness-<slug>.md` (date from the session, slug
+from the branch, kebab-case, at most five words, `-2`, `-3` on collision), in the session's
+`.claude/runs/`. It is the only file the agent writes. Its first fenced block is keyed
+`readiness:`, never `state:`: a resume (`/feature-flow`, `/fix-bug`, `/adversarial-review`)
+takes only a file whose first block is keyed `state:`, so it never picks up a readiness file.
+
+```yaml
+readiness:
+  mode: flow | standalone
+  branch: <name>
+  base: <resolved sha>
+  tree: <sha256, as guides/adversarial-review.md § Case file computes it>
+  iteration: 0                 # re-checks done (§ Re-check)
+  dispatched: <n>              # agents dispatched by this readiness run, all iterations
+  reviewed: {case_file: <path or null>, round: <N or null>, snapshot: <path or null>}
+  checks:
+    - {check: prover, result: ran | skipped, reason: null}
+    - {check: delta, result: ran, reason: null}
+  changed_since_review: {code: [<paths>], test: [<paths>], doc: [<paths>]}
+  findings:
+    - {id: P1, check: prover, severity: major, file: src/x.ts, line: 42, issue: <one line>, evidence: <mutant diff, command, tests run>, state: open}
+    - {id: D1, check: delta, severity: major, file: [src/y.ts], line: null, issue: <one line>, evidence: <case file, round or "# no snapshot">, state: open}
+```
+
+Then, in this order: `## Readiness note` (§ Readiness note), `## Delta` (the `tree-delta.sh`
+output, verbatim), and one `## <check> reply` per checker reply, verbatim (`## prover reply`).
+A re-check rewrites the block and the note and appends its replies under
+`## Re-check <iteration>`.
+
+## Status block
+
+`readiness` ends its reply with exactly one block, and nothing after it:
+
+```yaml
+---
+agent: readiness
+status: READY | FINDINGS | BLOCKED
+readiness_file: .claude/runs/YYYY-MM-DD-readiness-<slug>.md
+mode: flow | standalone
+iteration: <n>
+dispatched: <n>
+checks: [{check: prover, result: ran | skipped, reason: null}, {check: delta, result: ran, reason: null}]
+findings: []                 # the open ones, in the shape above
+note: |
+  <the readiness note, verbatim>
+block_reason: null
+---
+```
+
+- `READY`: every check ran or skipped with a listed reason, and no finding is `open`.
+- `FINDINGS`: at least one finding is `open`.
+- `BLOCKED`: a malformed brief, an empty diff against the base, a checker `BLOCKED` or silent,
+  `tree-delta.sh` failing, the readiness file not written, or `may_dispatch` too small for the
+  checkers needed (none is dispatched then). `block_reason` says which.
+
+In a flow the lead adds `dispatched` to the run's count (`guides/thoroughness.md` § Agent
+ceiling).
+
+## Readiness note
+
+Five to ten plain lines for the merge request description, so the human reviewer can skip
+what was checked: per check what ran (mutants run, killed and survived; the files changed since
+the review, or that no review of the branch was found) and what was skipped and why; the open
+findings by id; the date. It claims nothing a check did not do.
+
+## Re-check
+
+Resumed with `fixed: [<ids>]` and the fix's `changed_files`, `readiness` re-runs only the
+checks whose inputs the fix touched:
+
+- `delta` every time (it is a script): code changed by the fix is code the review never saw;
+- `prover` when `changed_files` holds a `code` or `test` file (`tree-delta.sh`'s kinds), with
+  `focus` = the files of the fixed `P` findings plus the `code` files changed.
+
+A finding whose check re-ran and no longer reproduces becomes `fixed`; one that still does stays
+`open`; a new one gets the next id. Each re-check is `iteration + 1`. At most
+`readiness.max_iter` re-checks (`project.md`; default 2): at the cap, report what is still
+`open`.

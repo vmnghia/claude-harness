@@ -1,0 +1,39 @@
+---
+description: Readiness — the last checks on the final tree before a merge request. Finds code changed since the branch's last adversarial review and runs mutants to see whether the tests notice the changed lines; writes a readiness file and a note for the merge request.
+argument-hint: "[--base=<ref>] [--no-fix]"
+---
+
+A thin command: it resolves the base and dispatches the `readiness` agent in standalone mode.
+The checks, the shapes and the readiness file are in
+[`.claude/guides/readiness.md`](../guides/readiness.md); this file holds no procedure of its own.
+
+## Input
+
+Raw arguments: `$ARGUMENTS`. Parse out:
+
+- `--base=<ref>` → the diff base. Default: resolve it as `/adversarial-review` does
+  (`reviewer.md` § Procedure step 1: the merge-base against `origin/stable`, else
+  `origin/master`, else `master`). Resolve it to a sha with `git rev-parse --verify`; a ref
+  that does not resolve stops here, with the error.
+- `--no-fix` → report the findings and fix nothing.
+- Fix mode (no `--no-fix`) is not built yet; it arrives with the readiness fix loop. Without the
+  flag, print "Fix mode is not built yet: running as --no-fix." and go on exactly as with it.
+
+## Dispatch
+
+One `Agent` call with `subagent_type: "readiness"` and this brief (guide § The brief):
+
+```yaml
+mode: standalone
+base: <resolved sha>
+source_tree: <git rev-parse --show-toplevel>
+fix: no
+```
+
+Wait for its reply. Never edit a file, dispatch a checker or write the readiness file yourself.
+
+## Report
+
+Forward the agent's readiness note and its status block unchanged, then one line naming the
+readiness file. `FINDINGS`: list the open findings by id, severity and file. `BLOCKED`: its
+`block_reason`.

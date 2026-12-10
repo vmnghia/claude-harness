@@ -43,7 +43,8 @@ Raw arguments: `$ARGUMENTS`. Parse out:
 - **Case file:** created and written by you, and only you, per the guide § Case file. Before
   creating it, run `git check-ignore -q .claude/runs/` (trailing slash: the directory may not exist yet); when that fails, print one warning that
   the case file would be committed by a `git add .` and suggest adding `.claude/runs/` to the
-  project's `.gitignore`. Append each
+  project's `.gitignore`. Its state block names the branch (`branch:`, from
+  `git branch --show-current`). Append each
   phase's blocks verbatim as they arrive; rewrite the state block at every round boundary.
 - **Before each round**, print one line in the guide's § Report format, "round N of ≤ M, W hunters,
   about $X", an estimated cost: the fixture run cost about $4 per round on a four-file diff with no
@@ -77,8 +78,9 @@ Raw arguments: `$ARGUMENTS`. Parse out:
 
 `--resume [<case-file>]`:
 
-1. Read the state block of the given file, else the newest `.claude/runs/*-adversarial-*.md`.
-   If there is none, stop and say so. When `--no-fix` is off, run the branch gate again first.
+1. Read the state block of the given file, else the newest `.claude/runs/*-adversarial-*.md`
+   whose first fenced block is keyed `state:`: a readiness file, keyed `readiness:`, is never a
+   case file, whatever its slug. If there is none, stop and say so. When `--no-fix` is off, run the branch gate again first.
 2. Recompute `tree` with the recorded base exactly as the guide § Case file defines it: over
    `git diff <base>` **and** every untracked, non-ignored file, since a fix to a new file never
    shows in `git diff`. If it differs from the

@@ -81,7 +81,8 @@ Missing bug ticket without `--spec` or `--resume` → stop with the final block,
 ## Resume
 
 `--resume [<run-document>]`: read the state block of the given file, else the newest
-`.claude/runs/*.md` that has one, and follow the guide's § Resume: the state block's `mode`
+`.claude/runs/*.md` whose first fenced block is keyed `state:` (a readiness file, keyed
+`readiness:`, is never a run), and follow the guide's § Resume: the state block's `mode`
 decides the path, and a `feature` run document resumes as `/feature-flow` would. In its roster
 every id is dead with the old session, a research lead's id included: at `step: diagnosis` the
 guide's § Bug mode B1 says what a dead lead leaves you (never a fresh lead for an existing

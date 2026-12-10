@@ -223,8 +223,16 @@ position wakes a context.
 
 ### Resume
 
-`/feature-flow --resume [<run-document>]` and `/fix-bug --resume [<run-document>]` are the same:
-the state block's `mode` decides the path (absent means `feature`), whichever command was
+`/feature-flow --resume [<run-document>]` and `/fix-bug --resume [<run-document>]` are the same.
+Without a path, the run document is the newest `.claude/runs/*.md` whose first fenced block is
+keyed `state:`; a readiness file, keyed `readiness:`, is never a run, however new. From the
+session's root:
+
+```bash
+ls -t .claude/runs/*.md 2>/dev/null | while IFS= read -r f; do [ "$(sed -n '/^```/{n;p;q;}' "$f")" = 'state:' ] && { printf '%s\n' "$f"; break; }; done
+```
+
+The state block's `mode` decides the path (absent means `feature`), whichever command was
 typed. In bug mode, `step: diagnosis` follows § Bug mode B1 (re-scan when the recorded folder
 is settled, else its `AWAITING_HUMAN` rule); `decisions` and `planning` restart from their
 beginning with no team, and at `planning` with a `spec:` already recorded (a widening was under

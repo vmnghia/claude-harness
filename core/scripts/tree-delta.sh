@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# tree-delta.sh <base> <snapshot dir>: the files that changed since an adversarial-review round's snapshot.
+# Prints one "<kind>\t<path>" line per file whose `git diff <base>` patch differs from
+# <snapshot dir>/files/<path>.patch, or that the snapshot lacks; <kind> is code, test or doc.
+# The snapshot is the layout of guides/adversarial-review.md § The loop step 5: files/<path>.patch per
+# tracked file, untracked.sha256 for the untracked ones, .claude/ excluded (here too). Untracked files are
+# compared by that sha256; a file reviewed untracked and committed since counts as unchanged when its
+# content still has the recorded sum. A file the snapshot had and today's diff no longer has (a revert,
+# a deleted untracked file) is listed. A missing snapshot prints "# no snapshot" first and lists every
+# changed file. Run it from inside the tree under test. It writes nothing: no temp file, and
+# GIT_OPTIONAL_LOCKS=0 keeps git from refreshing the index.
+# Exit 0; 2 on wrong usage, outside a git work tree, or a base that is not a commit.
+set -u
+export GIT_OPTIONAL_LOCKS=0
+[ $# -eq 2 ] || { echo "usage: tree-delta.sh <base> <snapshot dir>" >&2; exit 2; }
+BASE=$1; SNAP=$2
+case "$SNAP" in /*) ;; *) SNAP="$PWD/$SNAP" ;; esac
+TOP=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "tree-delta: not inside a git work tree" >&2; exit 2; }
+git rev-parse --verify -q "$BASE^{commit}" >/dev/null || { echo "tree-delta: '$BASE' is not a commit" >&2; exit 2; }
+cd "$TOP" || exit 2
+HAVE=0; [ -d "$SNAP/files" ] && [ -f "$SNAP/untracked.sha256" ] && HAVE=1
+
+kind() { # kind <path>: doc, test or code
+  local p="/$1" b="${1##*/}"
+  case "$b" in *.md|*.mdx|*.markdown|*.rst|*.adoc|*.txt) echo doc; return ;; esac
+  case "$p" in */test/*|*/tests/*|*/__tests__/*|*/spec/*|*/specs/*|*.Tests/*|*.Test/*|*Tests/*) echo test; return ;; esac
+  case "$b" in *.test.*|*.spec.*|*_test.*|*_spec.*|test_*|*Tests.*|*Test.*) echo test; return ;; esac
+  case "$p" in */docs/*|*/doc/*) echo doc; return ;; esac
+  echo code
+}
+recorded() { # recorded <path>: the sha256 the snapshot recorded for that untracked path, or nothing
+  awk -v p="$1" '{ h = $1; sub(/^[0-9a-f]+  /, ""); if ($0 == p) { print h; exit } }' "$SNAP/untracked.sha256"
+}
+same_sum() { # same_sum <path>: the file exists and its content has the sum the snapshot recorded
+  local s; s=$(recorded "$1"); [ -n "$s" ] && [ -f "$1" ] && [ "$(sha256sum < "$1" | cut -d' ' -f1)" = "$s" ]
+}
+emit() { printf '%s\t%s\n' "$(kind "$1")" "$1"; }
+NL=$'\n'; DONE=$NL                     # the paths of today's change, one per line (bash 3.2: no assoc arrays)
+seen() { case "$DONE" in *"$NL$1$NL"*) return 0 ;; esac; return 1; }
+
+{
+  while IFS= read -r -d '' f; do        # tracked: today's diff against the base
+    DONE="$DONE$f$NL"
+    if [ "$HAVE" = 0 ]; then emit "$f"
+    elif [ -f "$SNAP/files/$f.patch" ]; then cmp -s <(git diff "$BASE" -- "$f") "$SNAP/files/$f.patch" || emit "$f"
+    else same_sum "$f" || emit "$f"; fi
+  done < <(git diff --name-only -z "$BASE" -- . ':!.claude')
+  while IFS= read -r -d '' f; do        # untracked now: new since the snapshot, or another content
+    DONE="$DONE$f$NL"
+    { [ "$HAVE" = 1 ] && same_sum "$f"; } || emit "$f"
+  done < <(git ls-files --others --exclude-standard -z -- . ':!.claude')
+  if [ "$HAVE" = 1 ]; then              # in the snapshot, gone from today's change
+    while IFS= read -r -d '' p; do
+      f=${p#./}; f=${f%.patch}; seen "$f" || emit "$f"
+    done < <(cd "$SNAP/files" && find . -type f -name '*.patch' -print0)
+    while IFS= read -r line; do
+      f=${line#*  }; [ -n "$f" ] && ! seen "$f" && emit "$f"
+    done < "$SNAP/untracked.sha256"
+  fi
+} | LC_ALL=C sort -u | { [ "$HAVE" = 1 ] || echo '# no snapshot'; cat; }
+exit 0
