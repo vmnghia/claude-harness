@@ -34,6 +34,7 @@ Wait for its reply. Never edit a file, dispatch a checker or write the readiness
 
 ## Report
 
-Forward the agent's readiness note and its status block unchanged, then one line naming the
-readiness file. `FINDINGS`: list the open findings by id, severity and file. `BLOCKED`: its
-`block_reason`.
+Print the agent's reply verbatim: its status block, which carries the readiness note. Add only
+two lines: the readiness-file path, and the base as you resolved it,
+`base: <sha> (merge-base with <ref>)` or `base: <sha> (--base=<ref>)`. Nothing else: no summary,
+no restated findings.

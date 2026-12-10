@@ -6,7 +6,7 @@
 # tracked file, untracked.sha256 for the untracked ones, .claude/ excluded (here too). Untracked files are
 # compared by that sha256; a file reviewed untracked and committed since counts as unchanged when its
 # content still has the recorded sum. A file the snapshot had and today's diff no longer has (a revert,
-# a deleted untracked file) is listed. A missing snapshot prints "# no snapshot" first and lists every
+# a deleted untracked file) is listed; a rename is its two paths. A missing snapshot prints "# no snapshot" first and lists every
 # changed file. Run it from inside the tree under test. It writes nothing: no temp file, and
 # GIT_OPTIONAL_LOCKS=0 keeps git from refreshing the index.
 # Exit 0; 2 on wrong usage, outside a git work tree, or a base that is not a commit.
@@ -20,12 +20,18 @@ git rev-parse --verify -q "$BASE^{commit}" >/dev/null || { echo "tree-delta: '$B
 cd "$TOP" || exit 2
 HAVE=0; [ -d "$SNAP/files" ] && [ -f "$SNAP/untracked.sha256" ] && HAVE=1
 
-kind() { # kind <path>: doc, test or code
+kind() { # kind <path>: doc, test or code. When unsure, code: an unreviewed change must not drop out of the delta.
   local p="/$1" b="${1##*/}"
-  case "$b" in *.md|*.mdx|*.markdown|*.rst|*.adoc|*.txt) echo doc; return ;; esac
+  # doc: markup only, plus a few named plain-text files, wherever they sit (requirements.txt,
+  # CMakeLists.txt and code under docs/ are code)
+  case "$b" in
+    *.md|*.mdx|*.markdown|*.rst|*.adoc) echo doc; return ;;
+    LICENSE|LICENSE.txt|NOTICE|NOTICE.txt|AUTHORS|AUTHORS.txt|CHANGELOG|CHANGELOG.txt|README|README.txt) echo doc; return ;;
+  esac
   case "$p" in */test/*|*/tests/*|*/__tests__/*|*/spec/*|*/specs/*|*.Tests/*|*.Test/*|*Tests/*) echo test; return ;; esac
-  case "$b" in *.test.*|*.spec.*|*_test.*|*_spec.*|test_*|*Tests.*|*Test.*) echo test; return ;; esac
-  case "$p" in */docs/*|*/doc/*) echo doc; return ;; esac
+  case "$b" in *.test.*|*.spec.*|*_test.*|*_spec.*|*-test.*|*-spec.*|test_*) echo test; return ;; esac
+  # a bare Test/Tests suffix is a test only where that is the convention (src/ABTest.ts is code)
+  case "$b" in *Test.cs|*Tests.cs|*Test.java|*Tests.java|*Test.kt|*Tests.kt|*Test.scala|*Tests.scala|*Test.swift|*Tests.swift|*Test.groovy|*Tests.groovy) echo test; return ;; esac
   echo code
 }
 recorded() { # recorded <path>: the sha256 the snapshot recorded for that untracked path, or nothing
@@ -44,7 +50,7 @@ seen() { case "$DONE" in *"$NL$1$NL"*) return 0 ;; esac; return 1; }
     if [ "$HAVE" = 0 ]; then emit "$f"
     elif [ -f "$SNAP/files/$f.patch" ]; then cmp -s <(git diff "$BASE" -- "$f") "$SNAP/files/$f.patch" || emit "$f"
     else same_sum "$f" || emit "$f"; fi
-  done < <(git diff --name-only -z "$BASE" -- . ':!.claude')
+  done < <(git diff --no-renames --name-only -z "$BASE" -- . ':!.claude')   # a rename is its two paths
   while IFS= read -r -d '' f; do        # untracked now: new since the snapshot, or another content
     DONE="$DONE$f$NL"
     { [ "$HAVE" = 1 ] && same_sum "$f"; } || emit "$f"

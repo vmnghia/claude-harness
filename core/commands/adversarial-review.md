@@ -79,8 +79,8 @@ Raw arguments: `$ARGUMENTS`. Parse out:
 `--resume [<case-file>]`:
 
 1. Read the state block of the given file, else the newest `.claude/runs/*-adversarial-*.md`
-   whose first fenced block is keyed `state:`: a readiness file, keyed `readiness:`, is never a
-   case file, whatever its slug. If there is none, stop and say so. When `--no-fix` is off, run the branch gate again first.
+   whose first fenced block is keyed `state:` (the guide § Resume's selection line): a readiness
+   file, keyed `readiness:`, is never a case file, whatever its slug. If there is none, stop and say so. When `--no-fix` is off, run the branch gate again first.
 2. Recompute `tree` with the recorded base exactly as the guide § Case file defines it: over
    `git diff <base>` **and** every untracked, non-ignored file, since a fix to a new file never
    shows in `git diff`. If it differs from the

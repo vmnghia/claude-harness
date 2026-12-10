@@ -33,8 +33,12 @@ Each check ends `ran | skipped`, with its reason when skipped; a check never pas
 running. A checker that returns `BLOCKED`, or no status block, makes the readiness status
 `BLOCKED`: its check neither ran nor skipped.
 
-**The reviewed tree.** The newest case file (`.claude/runs/*-adversarial-*.md`, by
-modification time) whose state block names this `branch:` is the last review of the branch.
+**The reviewed tree.** The last review of the branch is the newest case file
+(`.claude/runs/*-adversarial-*.md`, by modification time) whose state block names this
+`branch:` and that holds `## Final`: its run ended. `REVIEWED` under `--no-fix` counts, and the
+`delta` finding's `evidence` then says the review ended `REVIEWED` with findings unfixed. An
+unfinished case file is not used: the agent falls back to the newest finished one for the
+branch, else none, and the `evidence` says an unfinished review was skipped (its path and round).
 Its snapshot is `.claude/runs/<case-file stem>/r<round>/`, `round` from the same state block
 (`guides/adversarial-review.md` § The loop step 5). `scripts/tree-delta.sh <case-file base>
 <snapshot>`, run in the source tree, prints one `<kind>\t<path>` line per file changed since
@@ -73,7 +77,7 @@ readiness:
   tree: <sha256, as guides/adversarial-review.md § Case file computes it>
   iteration: 0                 # re-checks done (§ Re-check)
   dispatched: <n>              # agents dispatched by this readiness run, all iterations
-  reviewed: {case_file: <path or null>, round: <N or null>, snapshot: <path or null>}
+  reviewed: {case_file: <path or null>, round: <N or null>, snapshot: <path or null>, final: <its final status or null>}
   checks:
     - {check: prover, result: ran | skipped, reason: null}
     - {check: delta, result: ran, reason: null}
@@ -90,7 +94,8 @@ A re-check rewrites the block and the note and appends its replies under
 
 ## Status block
 
-`readiness` ends its reply with exactly one block, and nothing after it:
+`readiness` replies with exactly one block. The reply is this block only: the readiness note
+lives in its `note: |`, never printed beside it.
 
 ```yaml
 ---

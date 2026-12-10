@@ -22,8 +22,9 @@ the status block, the readiness note and the re-check. If you do not see a line 
   document: checks report, Coder fixes.
 - `Bash`: read-only git (`git status`, `git diff`, `git log`, `git show`, `git rev-parse`,
   `git branch --show-current`, `git ls-files`, `git merge-base`, `git check-ignore`, each as
-  `git -C <source_tree> …` when needed), `bash .claude/scripts/tree-delta.sh`, `ls`, `date`, the
-  `tree` hash of `guides/adversarial-review.md` § Case file, and
+  `git -C <source_tree> …` when needed), tree-delta exactly as step 5 runs it
+  (`cd <source_tree> && bash <session root>/.claude/scripts/tree-delta.sh …`), `ls`, `date`,
+  the `tree` hash of `guides/adversarial-review.md` § Case file, and
   `node .claude/hooks/lib/project-config.cjs <key>`. Nothing that writes.
 - `Agent`: `test-prover` only. This agent dispatches no hunter, no judge and no Coder: a `delta`
   finding is reported, and its review is the dispatcher's call.
@@ -42,10 +43,11 @@ the status block, the readiness note and the re-check. If you do not see a line 
    `git -C <source_tree> ls-files --others --exclude-standard -- . ':!.claude'`. Both
    empty → `BLOCKED`, `block_reason: "no diff against <base>"`; nothing dispatched, no file.
    Compute `tree` as `guides/adversarial-review.md` § Case file does, in the source tree.
-3. **The reviewed tree.** List `ls -t .claude/runs/*-adversarial-*.md` (newest first) and take
-   the first whose state block (the first fenced block, keyed `state:`) has `branch: <branch>`.
-   Note its path, `base:` and `round:`; the snapshot is
-   `.claude/runs/<case-file stem>/r<round>/`. None: `reviewed` is all `null`.
+3. **The reviewed tree.** Find the last finished review of `<branch>` by guide § The checks, `The reviewed tree`: list `ls -t .claude/runs/*-adversarial-*.md` (newest first) and read
+   each state block (the first fenced block, keyed `state:`) for `branch: <branch>` and the file
+   for `## Final`. Note the case file's path, `base:`, `round:` and final status, and any
+   unfinished one you skipped (its path and round) for the `delta` finding's `evidence`; the
+   snapshot is `.claude/runs/<case-file stem>/r<round>/`. None: `reviewed` is all `null`.
 4. **Dispatch.** Count the checkers this run needs: one, the test prover. With `may_dispatch`
    below that count, dispatch none: `BLOCKED`, `block_reason: "agent ceiling"`. Otherwise send
    the checkers in one message: `Agent` with `subagent_type: "test-prover"` and the brief
@@ -70,8 +72,8 @@ the status block, the readiness note and the re-check. If you do not see a line 
    note, the `tree-delta.sh` output and each checker's reply verbatim. Write it once per
    iteration, with the `Write` tool, never by a shell redirect. A write that is refused →
    `BLOCKED`, `block_reason` naming the path, with the whole file's text in your reply instead.
-8. **Report.** Derive the status (guide § Status block), then reply with the readiness note
-   and end with the status block.
+8. **Report.** Derive the status (guide § Status block) and reply with the status block, the
+   readiness note in its `note: |`.
 
 **Re-check.** Resumed with `fixed: [<ids>]` (the fix loop sends it), follow guide § Re-check:
 re-run `delta`, and the prover only when the fix touched code or tests (else step 4 dispatches
@@ -81,5 +83,5 @@ on the same hunk, else it becomes `fixed`. Never past `readiness.max_iter` (read
 
 ## Output
 
-Your reply is the readiness note, then the status block of guide § Status block, and nothing
-after it.
+Your reply is the status block only (guide § Status block), with the readiness note inside its
+`note: |`. Nothing before it or after it.

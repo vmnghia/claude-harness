@@ -1458,6 +1458,14 @@ rsdoc 2026-12-09-feat-x.md run state feature '2 hours ago'; rsdoc 2026-12-10-rea
 [ "$(rspick)" = .claude/runs/2026-12-09-feat-x.md ] && ok "--resume: with a newer readiness file, the guide's selection line takes the older run document" || fail "--resume selection line '${RSL:-<not found in ai-workflow.md § Resume>}' took '$(rspick)', want .claude/runs/2026-12-09-feat-x.md"
 rsdoc 2026-12-10-feat-y.md run state feature '1 hour ago'
 [ "$(rspick)" = .claude/runs/2026-12-10-feat-y.md ] && ok "--resume selection line: positive control, the newest run document wins over an older one" || fail "--resume selection line took '$(rspick)', want .claude/runs/2026-12-10-feat-y.md (the newest run document)"
+# the same for /adversarial-review --resume: a newer readiness file whose slug contains "adversarial" is not taken
+RSA=$(sed -n '/^### Resume/,/^## Case file/p' "$AR" | grep -m1 '^ls -t \.claude/runs/\*-adversarial-\*\.md')
+rsapick() { [ -n "$RSA" ] && (cd "$RSX" && bash -c "$RSA" 2>/dev/null </dev/null); }
+rm -f "$RSX"/.claude/runs/*
+rsdoc 2026-12-09-adversarial-fix-x.md case state fix '2 hours ago'; rsdoc 2026-12-10-readiness-fix-adversarial-x.md readiness readiness standalone 'now'
+[ "$(rsapick)" = .claude/runs/2026-12-09-adversarial-fix-x.md ] && ok "/adversarial-review --resume: a newer readiness file with 'adversarial' in its slug is not taken; the case file is" || fail "/adversarial-review --resume selection line '${RSA:-<not found in adversarial-review.md § Resume>}' took '$(rsapick)', want .claude/runs/2026-12-09-adversarial-fix-x.md"
+rsdoc 2026-12-10-adversarial-fix-y.md case state fix '1 hour ago'
+[ "$(rsapick)" = .claude/runs/2026-12-10-adversarial-fix-y.md ] && ok "/adversarial-review --resume selection line: positive control, the newest case file wins" || fail "/adversarial-review --resume selection line took '$(rsapick)', want .claude/runs/2026-12-10-adversarial-fix-y.md"
 rm -rf "$RSX"
 for c in "$FF" "$H/commands/fix-bug.md" "$H/commands/adversarial-review.md"; do
   sed -n '/^## Resume/,/^## /p' "$c" 2>/dev/null | tr '\n' ' ' | grep -qF 'keyed `readiness:`' && ok "$(basename "$c") § Resume: a readiness file (keyed readiness:) is never a run" || fail "$(basename "$c") § Resume never says a readiness file (keyed \`readiness:\`) is not a run"
@@ -3093,11 +3101,15 @@ TD="$H/scripts/tree-delta.sh"
 check "scripts/tree-delta.sh exists" test -f "$TD"
 TDX=$(mktemp -d); TDR="$TDX/repo"; mkdir -p "$TDR"; TDR=$(cd "$TDR" && pwd -P)
 git -C "$TDR" init -q; git -C "$TDR" config user.email hc@local; git -C "$TDR" config user.name harness-check
-mkdir -p "$TDR/src" "$TDR/tests" "$TDR/X.Tests" "$TDR/docs" "$TDR/.claude"
-TDF="src/a.ts src/a.test.ts tests/b.py X.Tests/C.cs docs/d.md README.md src/keep.ts src/gone.ts .claude/h.md"
+mkdir -p "$TDR/src" "$TDR/tests" "$TDR/X.Tests" "$TDR/docs" "$TDR/doc" "$TDR/assets" "$TDR/notes dir" "$TDR/.claude"
+TDF="src/a.ts src/a.test.ts tests/b.py X.Tests/C.cs docs/d.md README.md src/keep.ts src/gone.ts .claude/h.md
+     requirements.txt CMakeLists.txt docs/api.ts doc/conf.py src/ABTest.ts src/FooTest.java src/del.ts src/old.ts"
 for f in $TDF; do printf 'one\n' > "$TDR/$f"; done
+for f in "src/my file.ts" "src/also spaced.ts" src/keep2.ts; do printf 'one\n' > "$TDR/$f"; done
+for f in a b; do printf 'B\000\001\002one' > "$TDR/assets/$f.bin"; done
 git -C "$TDR" add -A; git -C "$TDR" commit -qm base; TDB=$(git -C "$TDR" rev-parse HEAD)
-for f in $TDF; do printf 'two\n' >> "$TDR/$f"; done; printf 'new\n' > "$TDR/src/new.ts"
+for f in $TDF "src/my file.ts" "src/also spaced.ts"; do printf 'two\n' >> "$TDR/$f"; done; printf 'new\n' > "$TDR/src/new.ts"
+for f in a b; do printf 'B\000\001\002two' > "$TDR/assets/$f.bin"; done; printf 'n\n' > "$TDR/notes dir/n x.ts"
 TDSNAP=$(sed -n '/^ *cd "\$(git rev-parse --show-toplevel)" && rm -rf "\$D"/,/untracked\.sha256"$/{p;/untracked\.sha256"$/q;}' "$AR")
 (cd "$TDR" && D="$TDX/r1" BASE="$TDB" bash -c "$TDSNAP") >/dev/null 2>&1
 { [ -f "$TDX/r1/files/src/a.ts.patch" ] && grep -qF 'src/new.ts' "$TDX/r1/untracked.sha256" 2>/dev/null; } \
@@ -3105,6 +3117,9 @@ TDSNAP=$(sed -n '/^ *cd "\$(git rev-parse --show-toplevel)" && rm -rf "\$D"/,/un
 # since the snapshot: an edit, an untouched file, a new file, a file committed unchanged, a revert, a .claude/ edit
 printf 'three\n' >> "$TDR/src/a.ts"; printf 'three\n' >> "$TDR/tests/b.py"; printf 'three\n' >> "$TDR/docs/d.md"; printf 'three\n' >> "$TDR/.claude/h.md"
 printf 'x\n' > "$TDR/src/new2.ts"; git -C "$TDR" add src/new.ts; git -C "$TDR" commit -qm 'new.ts as it was reviewed'; git -C "$TDR" restore src/gone.ts
+# and: a path with spaces, a binary file, a deletion, a rename of a changed file and of an unchanged one
+printf 'three\n' >> "$TDR/src/my file.ts"; printf 'B\000\001\002three' > "$TDR/assets/a.bin"; rm "$TDR/src/del.ts"
+git -C "$TDR" mv src/old.ts src/moved.ts; git -C "$TDR" mv src/keep2.ts src/moved2.ts
 git -C "$TDR" status --porcelain >/dev/null 2>&1
 tdsum() { { git -C "$TDR" status --porcelain; sha256sum "$TDR/.git/index"; (cd "$TDX" && find r1 -type f -print0 | sort -z | xargs -0 sha256sum); find "$TDR" -path "$TDR/.git" -prune -o -print | sort; } 2>/dev/null; }
 TDS0=$(tdsum)
@@ -3118,10 +3133,15 @@ tdl code src/new2.ts && ok "tree-delta: a new file since the snapshot is listed"
 ! tdn src/new.ts && ok "tree-delta: a file reviewed untracked and committed unchanged is not listed" || fail "tree-delta: src/new.ts (committed as reviewed) is listed"
 tdl code src/gone.ts && ok "tree-delta: a file reverted since the snapshot is listed" || fail "tree-delta: the reverted src/gone.ts is missing: '$(printf '%s' "$TDO" | paste -sd';')'"
 ! printf '%s\n' "$TDO" | grep -qF '.claude/' && ok "tree-delta: .claude/ is excluded, as in the snapshot" || fail "tree-delta: lists a .claude/ path"
+{ tdl code "src/my file.ts" && ! tdn "src/also spaced.ts" && ! tdn "notes dir/n x.ts"; } && ok "tree-delta: a path with spaces is compared like any other (edited listed; untouched tracked and untracked not)" || fail "tree-delta: paths with spaces mishandled: '$(printf '%s' "$TDO" | paste -sd';')'"
+{ tdl code assets/a.bin && ! tdn assets/b.bin; } && ok "tree-delta: a binary file changed since the snapshot is listed, an untouched one is not" || fail "tree-delta: binary files mishandled: '$(printf '%s' "$TDO" | paste -sd';')'"
+tdl code src/del.ts && ok "tree-delta: a file deleted since the snapshot is listed" || fail "tree-delta: the deleted src/del.ts is missing: '$(printf '%s' "$TDO" | paste -sd';')'"
+{ tdl code src/old.ts && tdl code src/moved.ts && tdl code src/keep2.ts && tdl code src/moved2.ts; } && ok "tree-delta: a rename since the snapshot lists both paths (of a changed file and of an unchanged one)" || fail "tree-delta: a git mv since the snapshot lost a path: '$(printf '%s' "$TDO" | paste -sd';')'"
 [ "$(tdsum)" = "$TDS0" ] && ok "tree-delta wrote nothing (status, index, snapshot and file list unchanged)" || fail "tree-delta changed the repo, its index or the snapshot"
 TDO=$(cd "$TDR" && bash "$TD" "$TDB" "$TDX/r9" 2>/dev/null); TDRC=$?
 { [ "$TDRC" = 0 ] && [ "$(printf '%s\n' "$TDO" | head -1)" = '# no snapshot' ]; } && ok "tree-delta: a missing snapshot prints '# no snapshot' first, exit 0" || fail "tree-delta without a snapshot: rc $TDRC, first line '$(printf '%s\n' "$TDO" | head -1)'"
-for kp in code:src/a.ts test:src/a.test.ts test:tests/b.py test:X.Tests/C.cs doc:docs/d.md doc:README.md code:src/keep.ts code:src/new.ts code:src/new2.ts; do
+for kp in code:src/a.ts test:src/a.test.ts test:tests/b.py test:X.Tests/C.cs doc:docs/d.md doc:README.md code:src/keep.ts code:src/new.ts code:src/new2.ts \
+          code:requirements.txt code:CMakeLists.txt code:docs/api.ts code:doc/conf.py code:src/ABTest.ts test:src/FooTest.java; do
   tdl "${kp%%:*}" "${kp#*:}" && ok "tree-delta without a snapshot lists ${kp#*:} as ${kp%%:*}" || fail "tree-delta without a snapshot: no '${kp%%:*}<TAB>${kp#*:}' in '$(printf '%s' "$TDO" | paste -sd';')'"
 done
 [ ! -e "$TDX/r9" ] && ok "tree-delta created no snapshot folder" || fail "tree-delta created $TDX/r9"
@@ -3138,6 +3158,16 @@ for tok in 'scripts/tree-delta.sh' 'subagent_type: "test-prover"' 'source_tree' 
   printf '%s' "$RDT" | grep -qF -- "$tok" && ok "readiness.md names '$tok'" || fail "readiness.md never names '$tok'"
 done
 printf '%s' "$RDT" | grep -qF 'subagent_type: "adversarial-reviewer"' && fail "readiness.md dispatches a hunter" || ok "readiness.md never dispatches adversarial-reviewer"
+# fix round 1: one way to run the script (M7); the reply is the status block alone, the note inside it (M3);
+# only a finished review counts (M4), the rule in the guide, the agent pointing at it
+RDB=$(sed -n '/^## Boundaries/,/^## Procedure/p' "$RDA" 2>/dev/null | tr '\n' ' ' | sed 's/  */ /g')
+{ printf '%s' "$RDB" | grep -qF 'cd <source_tree> && bash <session root>/.claude/scripts/tree-delta.sh' && ! printf '%s' "$RDB" | grep -qF '`bash .claude/scripts/tree-delta.sh`'; } \
+  && ok "readiness.md § Boundaries names the step-5 form of tree-delta.sh only" || fail "readiness.md § Boundaries names another way of running tree-delta.sh than step 5's"
+RDO=$(sed -n '/^## Output/,$p' "$RDA" 2>/dev/null | tr '\n' ' ' | sed 's/  */ /g')
+{ printf '%s' "$RDO" | grep -qF 'Your reply is the status block only' && printf '%s' "$RDO" | grep -qF '`note: |`' && ! printf '%s' "$RDT" | grep -qF 'reply with the readiness note'; } \
+  && ok "readiness.md: the reply is the status block only, the note inside its note: |" || fail "readiness.md: the reply still prints the readiness note outside the status block"
+sed -n '/^3\. \*\*The reviewed tree/,/^4\. /p' "$RDA" 2>/dev/null | tr '\n' ' ' | grep -qF 'guide § The checks, `The reviewed tree`' \
+  && ok "readiness.md step 3 points at the guide's reviewed-tree rule" || fail "readiness.md step 3 does not point at guide § The checks, The reviewed tree"
 # the guide: injected whole, so it holds every shape once
 check "guides/readiness.md exists" test -f "$RDG"
 RDGB=$(wc -c < "$RDG" 2>/dev/null || echo 0); RDGB=${RDGB// /}
@@ -3149,6 +3179,12 @@ for tok in '.claude/runs/YYYY-MM-DD-readiness-<slug>.md' 'never `state:`' 'agent
            '`P<n>`' '`D<n>`' '## Re-check' 'fixed: [' 'readiness.max_iter' '## Readiness note'; do
   printf '%s' "$RDGT" | grep -qF -- "$tok" && ok "guides/readiness.md holds '$tok'" || fail "guides/readiness.md lacks '$tok'"
 done
+RDGR=$(sed -n '/^\*\*The reviewed tree\.\*\*/,/^## /p' "$RDG" 2>/dev/null | tr '\n' ' ' | sed 's/  */ /g')
+for tok in 'holds `## Final`' 'An unfinished case file is not used' 'falls back to the newest finished one' 'unfinished review was skipped (its path and round)' 'ended `REVIEWED` with findings unfixed'; do
+  printf '%s' "$RDGR" | grep -qF -- "$tok" && ok "guides/readiness.md § The reviewed tree: '$tok'" || fail "guides/readiness.md § The reviewed tree lacks '$tok'"
+done
+RDGS=$(sed -n '/^## Status block/,/^## Readiness note/p' "$RDG" 2>/dev/null | tr '\n' ' ' | sed 's/  */ /g')
+printf '%s' "$RDGS" | grep -qF 'The reply is this block only' && ok "guides/readiness.md § Status block: the reply is the block only (the note lives in note: |)" || fail "guides/readiness.md § Status block does not say the reply is the block only"
 for a in readiness test-prover; do
   node -e 'const m=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(JSON.stringify(m[process.argv[2]])===JSON.stringify(["guides/readiness.md"])?0:1)' "$RCM" "$a" \
     && ok "role-context.json maps $a to [\"guides/readiness.md\"]" || fail "role-context.json: $a is not mapped to [\"guides/readiness.md\"]"
@@ -3159,9 +3195,11 @@ RDROW=$(sed -n '/^## Knob table$/,/^## /p' "$TH" 2>/dev/null | grep -E '^\| `rea
 # the command: a thin dispatch in standalone mode; fixes arrive with the fix loop (Task 4)
 check "commands/readiness.md exists" test -f "$RDC"
 RDCT=$(tr '\n' ' ' 2>/dev/null < "$RDC" | sed 's/  */ /g')
-for tok in 'subagent_type: "readiness"' 'mode: standalone' '--base=<ref>' '--no-fix' 'fix: no' 'as `/adversarial-review` does'; do
+for tok in 'subagent_type: "readiness"' 'mode: standalone' '--base=<ref>' '--no-fix' 'fix: no' 'as `/adversarial-review` does' \
+           "Print the agent's reply verbatim" 'base: <sha> (merge-base with <ref>)'; do
   printf '%s' "$RDCT" | grep -qF -- "$tok" && ok "commands/readiness.md names '$tok'" || fail "commands/readiness.md never names '$tok'"
 done
+printf '%s' "$RDCT" | grep -qF 'list the open findings' && fail "commands/readiness.md still restates the findings (invites paraphrase)" || ok "commands/readiness.md does not restate the agent's reply"
 
 echo "== 6. Spec/plan pair naming =="
 PAIR_OK=true

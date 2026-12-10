@@ -799,7 +799,13 @@ about $X": `M` is the bound on rounds from `thoroughness.md § Dry rounds`, `W` 
 
 `--resume [<case-file>]`: read the state block of the given file, else the newest
 `.claude/runs/*-adversarial-*.md` whose first fenced block is keyed `state:` (a readiness file,
-keyed `readiness:`, is never a case file, whatever its slug). Recompute `tree`. A case file that holds `## Final` is
+keyed `readiness:`, is never a case file, whatever its slug). From the session's root:
+
+```bash
+ls -t .claude/runs/*-adversarial-*.md 2>/dev/null | while IFS= read -r f; do [ "$(sed -n '/^```/{n;p;q;}' "$f")" = 'state:' ] && { printf '%s\n' "$f"; break; }; done
+```
+
+Recompute `tree`. A case file that holds `## Final` is
 finished: when `tree` matches, report its status and stop unless the file was named explicitly.
 If it differs, say so and restart the
 current round on the new tree. Either way, start the current round again with **fresh** hunters
