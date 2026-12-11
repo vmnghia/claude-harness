@@ -1,5 +1,5 @@
 ---
-description: Readiness — the last checks on the final tree before a merge request. Finds code changed since the branch's last adversarial review and runs mutants to see whether the tests notice the changed lines; with fixes on, a fresh Coder fixes what it found and it re-checks; writes a readiness file and a note for the merge request.
+description: Readiness — the last checks on the final tree before a merge request. Finds code changed since the branch's last adversarial review and runs mutants to see whether the tests notice the changed lines, and checks that what the diff's docs claim is true; with fixes on, a fresh Coder fixes what it found and it re-checks; writes a readiness file and a note for the merge request.
 argument-hint: "[--base=<ref>] [--no-fix]"
 ---
 

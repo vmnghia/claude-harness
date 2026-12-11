@@ -8,10 +8,12 @@ production web app, then made project-agnostic.
   `/coder`, `/tester`, `/reviewer`) or end to end (`/feature-flow`), with fix loops and iteration
   caps. For a bug, `/fix-bug` runs the same team from the diagnosis to a fix proven against its
   repro: red before the fix, green after. Agents never commit, push or create branches.
-- **Readiness:** before a merge request, `/readiness` (also the last check of `/feature-flow` and
-  `/fix-bug`) looks at the final tree: code changed since its last review, changed lines no test
-  would notice when broken, and doc lines that are no longer true. Unless `--no-fix`, a fresh Coder
-  fixes what it finds; it writes a short note for the merge request.
+- **Readiness:** before a merge request, `/readiness` checks the final tree for code changed since
+  the last review, changed lines the tests would not notice, and doc and comment lines that are no
+  longer true. A fresh Coder fixes the last two (`--no-fix` skips it); unreviewed code stays open,
+  with the review command to run. After an approved review, `/feature-flow` and `/fix-bug` run the
+  same checks: the team's Coder fixes, and a review round covers the unreviewed code. Either way it
+  writes a short note for the merge request.
 - **Research team:** `/research` frames a question with you, then a lead dispatches a searcher,
   a web reader, an incident investigator (with a browser repro driver), a designer and a writer,
   and writes a findings file where every claim carries its provenance.

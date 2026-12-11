@@ -97,8 +97,9 @@ reaches only sessions started afterwards. Test agent and hook changes in a fresh
 Agents with `omitClaudeMd: true` in their frontmatter (Claude Code ≥ 2.1.271) load no `CLAUDE.md`
 and no `rules/`. `hooks/role-context.sh`, registered as four SubagentStart hooks, injects what
 [`hooks/role-context.json`](../hooks/role-context.json) lists for the dispatched agent instead. The
-team peers get `guides/team-contract.md` the same way, on top of what they load, and `readiness`,
-`test-prover` and `fact-checker` get `guides/readiness.md`.
+team peers get `guides/team-contract.md` the same way and `readiness`, `test-prover` and
+`fact-checker` get `guides/readiness.md`; none of them sets `omitClaudeMd`, so the file comes on
+top of `CLAUDE.md` and the rules.
 
 The narrow agents are `web-reader`, `searcher`, `writer` and `runner`. The review and research
 agents (`adversarial-reviewer`, `review-judge`, `research-critic`, `research-judge`) deliberately

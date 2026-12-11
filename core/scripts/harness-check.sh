@@ -3575,8 +3575,14 @@ HMRC=$(sed -n '/^## Role context$/,/^## /p' "$HM" | tr '\n' ' ')
 for tok in '`readiness`' '`test-prover`' '`fact-checker`' '`guides/readiness.md`'; do
   printf '%s' "$HMRC" | grep -qF -- "$tok" && ok "harness-maintenance.md § Role context names $tok" || fail "harness-maintenance.md § Role context never names $tok"
 done
+printf '%s' "$HMRC" | sed 's/\. /.\n/g' | grep -F '`fact-checker`' | grep -qF '`omitClaudeMd`' && ok "harness-maintenance.md § Role context: the sentence naming the readiness roles says how they stand to omitClaudeMd" || fail "harness-maintenance.md § Role context: the readiness roles sit in the omitClaudeMd paragraph without saying they do not set it"
+sed -n 's/^description: //p' "$RDC" | grep -qiE '\bdocs?\b' && ok "commands/readiness.md description names the facts check (the diff's docs)" || fail "commands/readiness.md description never mentions the docs check"
 if [ "$H" = "$ROOT/core" ]; then
   grep -qF '`/readiness`' "$ROOT/README.md" && ok "README.md describes /readiness" || fail "README.md never names /readiness"
+  # fix round 1: a fresh Coder is /readiness's; in the flows the team's Coder fixes (ai-workflow.md step 7)
+  RMRB=$(sed -n '/^- \*\*Readiness:\*\*/,/^\(- \*\*\|$\)/p' "$ROOT/README.md" | sed '$d' | tr '\n' ' ')
+  { printf '%s' "$RMRB" | grep -qF "team's Coder" && ! printf '%s' "$RMRB" | sed 's/.*`\/feature-flow`//' | grep -qF 'fresh Coder'; } \
+    && ok "README.md readiness bullet: a fresh Coder only for /readiness, the team's Coder in the flows" || fail "README.md readiness bullet: says a fresh Coder fixes in the flows, or never names the team's Coder: '$RMRB'"
 fi
 
 echo "== 6. Spec/plan pair naming =="
