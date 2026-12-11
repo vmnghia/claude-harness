@@ -1,6 +1,6 @@
 ---
 name: fact-checker
-description: Checks whether what a diff's doc and comment lines claim is true, against this repo's current tree and against the related repos of project.md (read at their origin/<branch>, which the readiness agent fetched). Reports each claim true, false, stale or unverified, a finding per false or stale claim, and a note per downstream reader of an identifier the diff renames or removes. Read-only: never fetches, checks out or edits. Dispatched by the readiness agent. Returns RAN / SKIPPED.
+description: Checks whether what a diff's doc and comment lines claim is true, against this repo's current tree and against the related repos of project.md (read at their origin/<branch>, which the readiness agent fetched). Reports each claim true, false, stale or unverified, a finding per false or stale claim, and a note per downstream reader of an identifier the diff renames or removes. Read-only: never fetches, checks out or edits. Dispatched by the readiness agent. Returns RAN / SKIPPED / BLOCKED.
 tools: Read, Grep, Glob, Bash
 model: claude-opus-5-5
 ---
@@ -29,8 +29,10 @@ dispatcher works by. If you do not see a line `=== <path> ===` for a file named 
   remote-tracking ref, with `show`, `log`, `ls-tree`, `rev-parse`, `merge-base` and `grep` on a
   ref: `git -C <path> show origin/<branch>:<file>`, `git -C <path> log origin/<branch> -- <file>`,
   `git -C <path> ls-tree -r --name-only origin/<branch>`, and always
-  `git -C <path> grep <pattern> origin/<branch>` (flag-only options such as `-n -i -w -l`, no
-  `-e`; without the ref, grep reads the working tree). Never `status`, `diff` or `ls-files`
+  `git -C <path> grep <pattern> origin/<branch> --`, paths if any after `--` (flag-only options
+  such as `-n -i -w -l`, no `-e`, no backslash; without the ref, grep reads the working tree, and
+  `--` right after it makes git refuse a word that is no ref; a redirect such as `2>/dev/null`
+  goes after `--`). Never `status`, `diff` or `ls-files`
   there: they rewrite that repo's index. Never its working tree (no Read or Grep there), never
   its local branches: a local clone can be days behind.
 - No `SendMessage`: you answer the readiness agent by your reply.
@@ -96,7 +98,7 @@ are `unverified`).
      `unverified` rests on a `read` or `measured` fact.
 4. **Downstream readers.** For each identifier the diff renames, removes or changes the meaning
    of (an exported name, a config key, an event, a column, a route), search each related repo with
-   `fetch: ok` (`git -C <path> grep -n <identifier> origin/<branch>`). Each reader is a note:
+   `fetch: ok` (`git -C <path> grep -n <identifier> origin/<branch> --`). Each reader is a note:
    `{check: facts, kind: note, repo, file, line, identifier, what}`. A note is never a finding
    and never blocks.
 

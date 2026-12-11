@@ -690,7 +690,7 @@ rgate 0 "fact-checker: a related repo under the root: show" "git -C $RPROJ/vendo
 rgate 0 "fact-checker: git -C <related> rev-parse"    "git -C $RREL rev-parse --verify origin/main"   $FC "$RPROJ"
 rgate 0 "fact-checker: git -C <related> merge-base"   "git -C $RREL merge-base origin/main HEAD"      $FC "$RPROJ"
 rgate 0 "fact-checker: git -C <related> grep, quoted pattern" "git -C $RREL grep -n -w 'two words' origin/main -- src" $FC "$RPROJ"
-rgate 0 "fact-checker: git -C <related> grep origin/<b>:<dir>" "git -C $RREL grep -il foo origin/main:src" $FC "$RPROJ"
+rgate 0 "fact-checker: git -C <related> grep origin/<b>:<dir> --" "git -C $RREL grep -il foo origin/main:src --" $FC "$RPROJ"
 rgate 2 "fact-checker: git -C <related> grep, no tree-ish (working tree)" "git -C $RREL grep -n foo"  $FC "$RPROJ"
 rgate 2 "fact-checker: git -C <related> grep, pattern only after --" "git -C $RREL grep foo -- origin/main" $FC "$RPROJ"
 rgate 2 "fact-checker: git -C <related> grep --untracked" "git -C $RREL grep --untracked foo origin/main" $FC "$RPROJ"
@@ -716,6 +716,28 @@ rgate 2 "fact-checker: node scratchpad script"        "node $RSCR/adv/p.js"     
 rgate 2 "fact-checker: cd <root> && git log"          "cd $RPROJ && git log"                          $FC "$RPROJ"
 rgate 2 "fact-checker: git from an unlisted cwd"      "git log"                                       $FC "$RUNL"
 rgate 0 "hunter: git -C <unlisted> still passes"      "git -C $RUNL log"                              adversarial-reviewer "$RPROJ"
+# final review (I1): a folder inside a related repo is that repo (the deeper of the root and a related path
+# wins); git grep there takes an origin/ tree-ish of plain characters with `--` right after it (git then
+# refuses a word that is no ref), and no backslash; the root listed in related_repos is still this repo
+mkdir -p "$RREL/sub" "$RPROJ/vendor/inrel/sub"
+rgate 2 "fact-checker: a folder inside a related repo under the root: status" "git -C $RPROJ/vendor/inrel/sub status" $FC "$RPROJ"
+rgate 2 "fact-checker: a folder inside a related repo: diff"     "git -C $RREL/sub diff"                         $FC "$RPROJ"
+rgate 2 "fact-checker: a folder inside a related repo: ls-files" "git -C $RREL/sub ls-files -m"                 $FC "$RPROJ"
+rgate 0 "fact-checker: a folder inside a related repo: show"     "git -C $RREL/sub show origin/main:x"           $FC "$RPROJ"
+rgate 2 "fact-checker: related grep foo\\ origin/main (one word to bash)" "git -C $RREL grep foo\\ origin/main" $FC "$RPROJ"
+rgate 2 "fact-checker: related grep foo\\ origin/main --"       "git -C $RREL grep foo\\ origin/main --"       $FC "$RPROJ"
+rgate 2 "fact-checker: related grep origin/main2 (a path without --)" "git -C $RREL grep foo origin/main2"      $FC "$RPROJ"
+rgate 2 "fact-checker: related grep 'origin/*'"                  "git -C $RREL grep foo 'origin/*'"              $FC "$RPROJ"
+rgate 2 "fact-checker: related grep 'origin/*' --"               "git -C $RREL grep foo 'origin/*' --"           $FC "$RPROJ"
+rgate 2 "fact-checker: related grep, a flag between tree-ish and --" "git -C $RREL grep foo origin/main -n --"  $FC "$RPROJ"
+rgate 2 "fact-checker: related grep, a redirect before --"       "git -C $RREL grep -n foo origin/main 2>/dev/null" $FC "$RPROJ"
+rgate 0 "fact-checker: related grep, -- then a redirect (the agent file's form)" "git -C $RREL grep -n foo origin/main -- 2>/dev/null" $FC "$RPROJ"
+rgate 0 "fact-checker: related grep origin/<b> -- <path>"        "git -C $RREL grep -n foo origin/main -- src"   $FC "$RPROJ"
+rgproj "[{\"name\": \"self\", \"path\": \"$RPROJ\", \"branch\": \"main\"}, {\"name\": \"other\", \"path\": \"$RREL\", \"branch\": \"main\"}]"
+rgate 0 "fact-checker: the root listed as related: git -C <root> diff (step 1)" "git -C $RPROJ diff abc123 -- . ':!.claude'" $FC "$RPROJ"
+rgate 0 "fact-checker: the root listed as related: git -C <root> ls-files (step 1)" "git -C $RPROJ ls-files --others --exclude-standard -- . ':!.claude'" $FC "$RPROJ"
+rgate 0 "fact-checker: the root listed as related: git diff from the root" "git diff abc123 -- . ':!.claude'"   $FC "$RPROJ"
+rgate 2 "fact-checker: the root listed as related: another related repo still denies status" "git -C $RREL status" $FC "$RPROJ"
 rgproj null
 rgate 2 "fact-checker: related_repos null → -C <former related> denied" "git -C $RREL log"           $FC "$RPROJ"
 rgate 0 "fact-checker: related_repos null → git log here passes" "git log -1"                        $FC "$RPROJ"
@@ -3584,6 +3606,27 @@ if [ "$H" = "$ROOT/core" ]; then
   { printf '%s' "$RMRB" | grep -qF "team's Coder" && ! printf '%s' "$RMRB" | sed 's/.*`\/feature-flow`//' | grep -qF 'fresh Coder'; } \
     && ok "README.md readiness bullet: a fresh Coder only for /readiness, the team's Coder in the flows" || fail "README.md readiness bullet: says a fresh Coder fixes in the flows, or never names the team's Coder: '$RMRB'"
 fi
+# final review (2026-12-11): the rulings of the whole-branch review, each pinned where it lives
+RDT=$(tr '\n' ' ' 2>/dev/null < "$RDA" | sed 's/  */ /g'); TPT=$(tr '\n' ' ' 2>/dev/null < "$TPA" | sed 's/  */ /g')
+FCT=$(tr '\n' ' ' 2>/dev/null < "$FCA" | sed 's/  */ /g'); RDGT=$(tr '\n' ' ' 2>/dev/null < "$RDG" | sed 's/  */ /g')
+rdsec() { sed -n "/$1/,/$2/p" "$3" 2>/dev/null | tr '\n' ' ' | sed 's/  */ /g'; }   # rdsec <from> <to> <file>: one line, spaces squeezed
+RDA1=$(rdsec '^1\. \*\*Brief' '^2\. ' "$RDA"); RDA3=$(rdsec '^3\. \*\*The reviewed tree' '^4\. ' "$RDA"); RDA4=$(rdsec '^4\. \*\*Dispatch' '^5\. ' "$RDA")
+RDA5=$(rdsec '^5\. \*\*The delta check' '^6\. ' "$RDA"); RDA6=$(rdsec '^6\. \*\*Wait' '^7\. ' "$RDA"); RDA8=$(rdsec '^8\. \*\*Report' '^\*\*Re-check' "$RDA")
+RDAR=$(rdsec '^\*\*Re-check\.\*\*' '^\*\*Fix\*\*' "$RDA"); RDAF=$(rdsec '^\*\*Fix\*\*' '^## Output' "$RDA")
+RDGC=$(awk '/^## /{f=($0=="## Re-check");next} f' "$RDG" 2>/dev/null | tr '\n' ' ' | sed 's/  */ /g')
+RDGS=$(rdsec '^## Status block' '^## Readiness note' "$RDG"); RDGR=$(rdsec '^\*\*The reviewed tree\.\*\*' '^## ' "$RDG")
+TPB=$(rdsec '^## The brief' '^## Before anything runs' "$TPA"); TPP=$(rdsec '^## Procedure' '^## Findings' "$TPA"); TPO=$(sed -n '/^## Output/,$p' "$TPA" 2>/dev/null | tr '\n' ' ' | sed 's/  */ /g')
+rdpin() { # rdpin <label> <text> <token>...: each token is in the text
+  local label="$1" text="$2" tok; shift 2
+  for tok in "$@"; do printf '%s' "$text" | grep -qF -- "$tok" && ok "$label: '$tok'" || fail "$label lacks '$tok'"; done
+}
+# -- final review, the gate (I1: the agent file shows the grep form the gate allows, -- right after the
+# tree-ish) and the fact checker's description (M5)
+rdpin "fact-checker.md (I1)" "$FCT" 'git -C <path> grep <pattern> origin/<branch> --' 'git -C <path> grep -n <identifier> origin/<branch> --' 'after `--`'
+grep -F '`review-bash-gate.sh`' "$HM" | grep -qF 'origin/<branch> --' && ok "harness-maintenance.md Hooks row: the related grep form ends in -- (I1)" || fail "harness-maintenance.md Hooks row: the related grep form lacks -- (I1)"
+grep -qF 'origin/<branch> -- [<paths>]' "$RGATE" && ok "review-bash-gate.sh: header and deny text show -- after the tree-ish (I1)" || fail "review-bash-gate.sh never shows -- after the tree-ish (I1)"
+sed -n 's/^description: //p' "$FCA" | grep -qF 'Returns RAN / SKIPPED / BLOCKED.' && ok "fact-checker.md description: RAN / SKIPPED / BLOCKED (M5)" || fail "fact-checker.md description does not name BLOCKED (M5)"
+
 
 echo "== 6. Spec/plan pair naming =="
 PAIR_OK=true
