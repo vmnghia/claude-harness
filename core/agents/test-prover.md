@@ -34,16 +34,22 @@ worktree is not yours: leave it (the next `prover.cjs open` removes the ones who
 - `base`: the diff base (a ref or commit). **Required.**
 - `source_tree`: absolute path of the tree under test. Absent: the repository root of your
   working directory.
-- `focus` (optional): files to limit the mutants to.
+- `focus` (optional, a re-check): files to limit the mutants to. `focus` and `focus_tests` are
+  read only together with `since`: without `since`, ignore both (a first check mutates the
+  whole diff).
 - `since` (optional, a re-check): the snapshot folder of the last check whose prover ran.
   Absent, the pass is a first check: every hunk of the diff. Present, fresh mutants go only
   on the hunks that `cd <source_tree> && bash <session root>/.claude/scripts/tree-delta.sh --hunks
   <base> <since> <file>` prints for each `focus` file: the hunks the fix changed, none when it
-  prints nothing or `focus` is empty.
+  prints nothing or `focus` is empty. For a file it cannot resolve (edited, then fully reverted:
+  in neither the diff nor the snapshot) it exits non-zero: a non-zero exit means no hunks for
+  that file, noted in `notes`.
 - `recheck` (optional, a re-check): `[{id, mutant}]`, each fixed finding's own mutant, the
   unified diff from its `evidence` (rebuild it against the current file when it no longer
   applies as written), or `{id, test}` for a `never-fails` finding. Try each entry as its own
-  mutant first, before any fresh one; they count toward `max_mutants`. A `{id, test}` entry
+  mutant first, before any fresh one; they count toward `max_mutants`. An entry whose mutated
+  lines are no longer among the diff's changed lines (the fix removed them, or the file left the
+  diff) is `result: gone`, not `not_run`: nothing is left to break. A `{id, test}` entry
   tries the `revert` of each non-test hunk of the files that test covers, and is `killed` when
   the test fails under one of them. Report one `rechecked` entry per `recheck` entry.
 - `focus_tests` (optional, a re-check): the test files the fix added or changed. Step 6 picks
@@ -72,9 +78,10 @@ A skip opens no worktree. Say which check skipped and quote what you read.
 ## Procedure
 
 Run each `prover.cjs` call as its own Bash call, one at a time (never several in one message:
-they share one worktree, and a second call meanwhile gets `busy`), with the Bash `timeout` set above the
-command's own (`--timeout` + 60 s, in ms, at most 600000). Never cap a test run with the Bash
-timeout: the script's own timeout kills the whole process group and restores the worktree.
+they share one worktree, and a second call meanwhile gets `busy`), with the Bash `timeout` set
+above the command's own (`--timeout` + 60 s, in ms, at most 600000). `error: busy` is not a
+result: send that call again, alone. Never cap a test run with the Bash timeout: the script's
+own timeout kills the whole process group and restores the worktree.
 
 1. **Open.** `node .claude/scripts/prover.cjs open --tree <source_tree>` → `{worktree, id}`.
    An `error` → `BLOCKED` with it. `ignored: false` in the reply of `open` → say in `notes` that the worktree shows in the
@@ -83,10 +90,14 @@ timeout: the script's own timeout kills the whole process group and restores the
 2. **Setup.** `node .claude/scripts/prover.cjs run --worktree <worktree> --cmd '<setup>' --timeout 540`.
    Exit ≠ 0 → close, `BLOCKED`, with the `tail`.
 3. **Baseline.** `node .claude/scripts/prover.cjs run --worktree <worktree> --cmd '<Tests command>' --timeout 540`.
-   Exit ≠ 0 or `timed_out` → close, `SKIPPED`, `skip_reason: baseline tests fail`, with the
-   `tail`. Record `baseline: {exit, seconds}`.
-4. **The hunks.** `git -C <worktree> diff --cached <base>` is the whole change, untracked files
-   included (`open` staged them in the worktree's own index). Split it into test files and other
+   Exit ≠ 0 or `timed_out` → close, `SKIPPED`, `skip_reason: baseline tests fail`, with
+   `baseline: {exit, seconds, tail}` (the run's `tail`; the readiness agent quotes its last line)
+   and, when `timed_out` is the cause, "timed out at 540 s" in `notes`. Else record
+   `baseline: {exit, seconds}`.
+4. **The hunks.** `git -C <worktree> diff --cached <base> -- . ':!.claude'` is the whole change,
+   untracked files included (`open` staged them in the worktree's own index); the harness's own
+   `.claude/` is not the change, as for the readiness agent, and `prover.cjs` refuses a patch
+   there. Split it into test files and other
    files (by the project's conventions: a test folder, `*.test.*`, `*.spec.*`, `*Tests.*`,
    `*_test.*`, `test_*`). A hunk with no behaviour to break (comments, docs, formatting, imports
    alone) gets no mutant.
@@ -112,6 +123,11 @@ timeout: the script's own timeout kills the whole process group and restores the
    - The result is the script's `result`: `killed | survived | not_run`. Keep its `reason`.
    - `"clean": false` → stop: close, `BLOCKED`, `block_reason: worktree not restored`.
      `left_running` above 0 → name it in `notes`.
+
+   List in `notes` each behaviour hunk left without a mutant, with the reason: limit reached (no
+   mutant was tried on it) or every mutant `not_run` (each one's `reason`). Count them in
+   `coverage`: `hunks` the behaviour hunks of this pass (on a re-check, those `--hunks` printed),
+   `hunks_mutated` those with a mutant `killed` or `survived`, `not_run` the mutants `not_run`.
 6. **Tests that never fail.** A test is judged only when (a) the diff added or changed it (on a
    re-check, the fix: a test inside a hunk `--hunks` prints for a `focus_tests` file against
    `since`) and (b) the lines it runs include a non-test hunk of the diff that got a mutant in
@@ -150,17 +166,19 @@ status: RAN | SKIPPED | BLOCKED
 skip_reason: null      # no Tests command | no prover recipe | measurement lock | baseline tests fail
 source_tree: <absolute path>
 base: <ref>
-baseline: {exit: 0, seconds: 12.3}      # null when skipped before it ran
+baseline: {exit: 0, seconds: 12.3}      # null when skipped before it ran; with tail when it failed
+coverage: {hunks_mutated: <X>, hunks: <Y>, not_run: <N>}   # null when skipped
 mutants:
   - {id: M1, file: src/x.ts, line: 42, kind: revert | negate | constant | remove-call, result: killed | survived | not_run, tests_run: [test/x.test.ts], command: <the --cmd>}
 findings: []           # {id, check: prover, severity: major | minor, file, line, issue, evidence, state: open}
-rechecked: []          # a re-check only: {id, result: killed | survived | not_run, mutant: M<n>}, one per recheck entry
+rechecked: []          # a re-check only: {id, result: killed | survived | not_run | gone, mutant: M<n> or null}, one per recheck entry
 notes: []
 worktree_removed: true # no worktree of yours is left (also true when none was opened)
 block_reason: null
 ---
 ```
 
-- `RAN`: the baseline passed and the mutants ran; findings may be empty.
+- `RAN`: the baseline passed and the mutants ran; findings may be empty, and `coverage` says how
+  many hunks got one.
 - `SKIPPED`: one of the four skip reasons; no mutant ran.
 - `BLOCKED`: the brief, `open`, the setup, a restore or `close` failed.

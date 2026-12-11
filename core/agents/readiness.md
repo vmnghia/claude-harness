@@ -39,7 +39,8 @@ the status block, the readiness note and the re-check. If you do not see a line 
 ## Procedure
 
 1. **Brief.** Read `mode`, `base`, and the optional `branch`, `source_tree`, `fix`,
-   `run_document`, `may_dispatch` (guide § The brief; `mode: flow | standalone`). No `mode` or
+   `run_document`, `may_dispatch` (guide § The brief; `mode: flow | standalone`). With
+   `readiness_file` given, `mode` and `base` default from that file's block. No `mode` or
    no `base` → `BLOCKED`, `block_reason: "malformed brief: no <field>"`. `source_tree` absent:
    `git rev-parse --show-toplevel`. Resolve `base` to a sha
    (`git -C <source_tree> rev-parse --verify <base>^{commit}`); it does not resolve → `BLOCKED`.
@@ -53,10 +54,16 @@ the status block, the readiness note and the re-check. If you do not see a line 
    empty → `BLOCKED`, `block_reason: "no diff against <base>"`; nothing dispatched, no file.
    Compute `tree` as `guides/adversarial-review.md` § Case file does, in the source tree.
 3. **The reviewed tree.** Find the last finished review of `<branch>` by guide § The checks, `The reviewed tree`: list `ls -t .claude/runs/*-adversarial-*.md` (newest first) and read
-   each state block (the first fenced block, keyed `state:`) for `branch: <branch>` and the file
-   for `## Final`. Note the case file's path, `base:`, `round:` and final status, and any
-   unfinished one you skipped (its path and round) for the `delta` finding's `evidence`; the
-   snapshot is `.claude/runs/<case-file stem>/r<round>/`. None: `reviewed` is all `null`.
+   each state block (the first fenced block, keyed `state:`) for `branch: <branch>` and `base:`,
+   and the file for `## Final`. A finished case file whose `base:` is not the resolved base
+   (`git -C <source_tree> rev-parse --verify <its base>^{commit}`, compared as shas, never as ref
+   names; one that does not resolve is another base) is skipped like an unfinished one: the code
+   between the two bases is in neither its snapshot nor today's diff against its base. Take the
+   newest finished one with the same base, else none: `reviewed` is all `null` and every changed
+   code file counts as unreviewed. Note the case file's path, `base:`, `round:` and final status,
+   and each one you skipped (an unfinished one: its path and round; another base: its path and
+   its `base:`) for the `delta` finding's `evidence`; the snapshot is
+   `.claude/runs/<case-file stem>/r<round>/`.
 4. **Dispatch.** Count the checkers this run needs: two, the test prover and the fact checker
    (a re-check: those guide § Re-check re-runs). With `may_dispatch` below that count, dispatch
    none: `BLOCKED`, `block_reason: "agent ceiling"`.
@@ -74,30 +81,42 @@ the status block, the readiness note and the re-check. If you do not see a line 
    repo or a failed fetch never makes the status `BLOCKED`: the fact checker returns its claims
    `unverified` with that date, and `facts` still ran.
    Then send the checkers in one message, in the foreground (`run_in_background: false` when
-   the tool takes it), so each reply comes back as its call's result:
+   the tool takes it), so each reply comes back as its call's result. **The no-flag case:** an
+   `Agent` tool without that flag returns a launched (background) message instead of the
+   child's reply, and that is not a reply. End the turn with one line saying which child you are
+   waiting for, write neither the status block nor the readiness file until every dispatched
+   child has replied, do not read the child's output file, and continue when its reply arrives
+   in your conversation. Every dispatch of this file (the checkers, the Coder of **Fix**)
+   follows it.
    - `Agent` with `subagent_type: "test-prover"` and the brief `base: <resolved sha>`,
      `source_tree: <path>` (always: you pass it on), plus, on a re-check, `recheck:`, `since:`
      (the snapshot folder of the last check whose prover `ran`, step 7; when no earlier check's
-     prover ran, no `since:`: a first check), `focus:` and `focus_tests:` (guide § Re-check);
+     prover ran, no `since:`: a first check), and, with `since:` only, `focus:` and
+     `focus_tests:` (guide § Re-check): neither `focus:` nor `focus_tests:` without `since:`,
+     so a first check mutates the whole diff;
    - `Agent` with `subagent_type: "fact-checker"` and the brief `base: <resolved sha>`,
      `source_tree: <path>`, `related_repos:` (the list above, or `null`), plus, on a re-check,
-     `focus:` (the `code` and `doc` files the fix changed) and `recheck:` (each fixed `F`
-     finding as `{id, file, line, claim}`).
+     `focus:` (the `code` and `doc` files the fix changed, and each fixed `F` id's file that is
+     in `changed_files`) and `recheck:` (each fixed `F` finding as `{id, file, line, claim}`).
 
    Count each dispatch in `dispatched`. Never send the same brief twice.
 5. **The delta check**, before or after the dispatch:
-   `cd <source_tree> && bash <session root>/.claude/scripts/tree-delta.sh <case-file base> <snapshot>`,
-   with absolute paths and the case file's own `base:` (the snapshot was taken against it;
-   another base would make every patch differ). No case file: the resolved base and a snapshot
-   path that does not exist (`<session root>/.claude/runs/no-review`); the script prints
-   `# no snapshot` and every changed file. A non-zero exit → `BLOCKED` with its stderr.
+   `cd <source_tree> && bash <session root>/.claude/scripts/tree-delta.sh <resolved base> <snapshot>`,
+   with absolute paths (step 3 kept only a case file whose `base:` is that sha, the base its
+   snapshot was taken against). No case file: a snapshot path that does not exist
+   (`<session root>/.claude/runs/no-review`); the script prints `# no snapshot` and every changed file. A non-zero exit → `BLOCKED` with its stderr.
    Split the lines by kind into `changed_since_review`. The `code` lines, if any, are one finding
    `D<n>` (guide § Findings, `The delta finding`). `delta` is always `ran`.
-6. **Wait** until every checker has replied. Never end your turn while one is outstanding, and
-   never read a checker's transcript. From the prover's block: `RAN` → `prover: ran`, its
+6. **Wait** until every checker has replied. Never end your turn while one is outstanding but
+   as step 4's no-flag case says (one line naming the child, nothing else), and never read a
+   checker's transcript or output file. From the prover's block: `RAN` → `prover: ran`, its
    `findings` become yours, renumbered after the highest `P` id already in your file;
-   `SKIPPED` → `prover: skipped` with its `skip_reason`; `BLOCKED` or no block → status
-   `BLOCKED` with its `block_reason`, the other checks still recorded. A prover reply with
+   `SKIPPED` → `prover: skipped` with its `skip_reason`. A skip for `baseline tests fail` (the
+   suite fails in a clean copy of the tree) makes the status `BLOCKED` with
+   `block_reason: "baseline tests fail: <the last line of its tail>"` (its `baseline.tail`); the
+   other checks still run and are recorded. `BLOCKED` or no block → status `BLOCKED` with its
+   `block_reason`, the other checks still recorded, and that check `result: null` (it neither
+   ran nor skipped) with the `block_reason` as its `reason`. A prover reply with
    `worktree_removed: false` goes into the note and `block_reason`. From the fact checker's
    block: `RAN` → `facts: ran`, its `findings` become yours, renumbered after the highest `F` id
    already in your file; `SKIPPED` → `facts: skipped` with its `skip_reason`; `BLOCKED` (a
@@ -114,22 +133,32 @@ the status block, the readiness note and the re-check. If you do not see a line 
    and `BASE=<resolved sha>`. The `prover` check records the `since` its prover used (null for a
    first check).
 8. **Report.** With `fix: yes`, run **Fix** (below) first. Derive the status (guide § Status
-   block) and reply with the status block, the readiness note in its `note: |`. For `facts` the
+   block) and reply with the status block, the readiness note in its `note: |`. For `prover` the
+   note gives the mutants run, killed and survived, and "hunks mutated X of Y" with the
+   `not_run` count whenever X < Y or N > 0 (the prover's `coverage`: X `hunks_mutated`, Y
+   `hunks`, N `not_run`). For `facts` the
    note gives the claims checked and their verdicts, the `unverified` ones and why, each related
    repo with its `fetch` result and the commit and date it was read at, and the notes.
 
 **Re-check.** Resumed with `fixed: [<ids>]` by a flow's lead, or after your own Coder (**Fix**),
-follow guide § Re-check: re-run `delta`, the prover only when the fix touched code or tests,
-the fact checker only when it touched code or docs (a checker not re-run keeps its earlier
-result); steps 4 to 8 again with `iteration + 1`. Each fixed `P` id takes its state from the
-prover's `rechecked` entry for it (guide § Re-check); each fixed `F` id is `fixed` when the fact
-checker's `rechecked` entry for it says `true` or `gone` (its line no longer exists), else `open`. Never past
+follow guide § Re-check. `changed_files` is the brief's plus every file
+`tree-delta.sh <resolved base> <its last c<n> snapshot>` lists (run as step 5 runs it, against
+your snapshot of the last check), so a resume or a Coder that under-reports cannot narrow it.
+Re-run `delta`; the prover only when `changed_files` holds code or tests; the fact checker when
+it holds code or docs, or a fixed `F` id's file, with that file in `focus` (a checker not re-run
+keeps its earlier result); steps 4 to 8 again with `iteration + 1`. Each fixed `P` id is
+`fixed` when the prover's `rechecked` entry for it says `killed` or `gone` (the fix removed the
+mutated lines), else `open`; each fixed `F` id is `fixed` when the fact checker's `rechecked`
+entry for it says `true` or `gone` (its line no longer exists), else `open`. A fixed id with no
+`rechecked` entry (its checker not re-run, or Coder's `not_applicable`) stays `open`. An open
+`D` keeps its id when its file list changes: same id, the list updated. Never past
 `readiness.max_iter` (read with `node .claude/hooks/lib/project-config.cjs readiness`; null
 means 2).
 
 **Fix** (standalone, `fix: yes`; guide § Standalone fix). While a finding other than `delta` is
 open and `iteration` is below the cap: one `Agent` call in the foreground
-(`run_in_background: false`, as in step 4) with `subagent_type: "coder"` and
+(`run_in_background: false` when the tool takes it; without the flag, step 4's no-flag case)
+with `subagent_type: "coder"` and
 "FIX FROM READINESS. No spec. `iteration: <iteration + 1>`. Readiness file: <path>. Source tree:
 <path>. Findings: <the open non-`delta` findings, in the finding shape>." Count it in
 `dispatched` and wait for its block; the re-check's write keeps it verbatim as `## coder reply`

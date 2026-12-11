@@ -1473,12 +1473,6 @@ done
 printf '%s\n' "$HPS" | grep -qF 'its author is its designated challenger' \
   && fail "adversarial-reviewer still makes a set-aside entry's author its designated challenger at any N" || ok "adversarial-reviewer: the designated challenger of a promoted entry follows § Debate rules"
 
-# readiness Task 3: the case file names its branch, so the readiness agent finds the review of this branch
-sed -n '/^## Case file/,/^## Tool/p' "$AR" 2>/dev/null | grep -qE '^  branch: ' \
-  && ok "adversarial-review.md: the case-file state block has branch:" || fail "adversarial-review.md: the case-file state block lacks branch:"
-ar_sec '^### Before the first round' '^### A round' "$AR" | grep -qF '`branch:`' \
-  && ok "adversarial-review.md § Before the first round writes branch: into the new case file" || fail "adversarial-review.md § Before the first round never writes branch:"
-
 echo "== 5g. Team flow (2026-10-22) =="
 # ai-workflow.md is the lead's contract: § Team protocol subsections and § Procedure; the peers' part
 # (§ Message shapes, § Questions) moved to team-contract.md (2026-12-08); new tokens
@@ -3397,6 +3391,12 @@ RDO=$(sed -n '/^## Output/,$p' "$RDA" 2>/dev/null | tr '\n' ' ' | sed 's/  */ /g
   && ok "readiness.md: the reply is the status block only, the note inside its note: |" || fail "readiness.md: the reply still prints the readiness note outside the status block"
 sed -n '/^3\. \*\*The reviewed tree/,/^4\. /p' "$RDA" 2>/dev/null | tr '\n' ' ' | grep -qF 'guide § The checks, `The reviewed tree`' \
   && ok "readiness.md step 3 points at the guide's reviewed-tree rule" || fail "readiness.md step 3 does not point at guide § The checks, The reviewed tree"
+# readiness Task 3: the case file names its branch, so the readiness agent finds the review of this branch.
+# (Moved here from § 5f by the final review, M6: right under Task 1's lines it made reverting Task 1 conflict.)
+sed -n '/^## Case file/,/^## Tool/p' "$AR" 2>/dev/null | grep -qE '^  branch: ' \
+  && ok "adversarial-review.md: the case-file state block has branch:" || fail "adversarial-review.md: the case-file state block lacks branch:"
+sed -n '/^### Before the first round/,/^### A round/p' "$AR" 2>/dev/null | tr '\n' ' ' | grep -qF '`branch:`' \
+  && ok "adversarial-review.md § Before the first round writes branch: into the new case file" || fail "adversarial-review.md § Before the first round never writes branch:"
 # the guide: injected whole, so it holds every shape once
 check "guides/readiness.md exists" test -f "$RDG"
 RDGB=$(wc -c < "$RDG" 2>/dev/null || echo 0); RDGB=${RDGB// /}
@@ -3626,6 +3626,67 @@ rdpin "fact-checker.md (I1)" "$FCT" 'git -C <path> grep <pattern> origin/<branch
 grep -F '`review-bash-gate.sh`' "$HM" | grep -qF 'origin/<branch> --' && ok "harness-maintenance.md Hooks row: the related grep form ends in -- (I1)" || fail "harness-maintenance.md Hooks row: the related grep form lacks -- (I1)"
 grep -qF 'origin/<branch> -- [<paths>]' "$RGATE" && ok "review-bash-gate.sh: header and deny text show -- after the tree-ish (I1)" || fail "review-bash-gate.sh never shows -- after the tree-ish (I1)"
 sed -n 's/^description: //p' "$FCA" | grep -qF 'Returns RAN / SKIPPED / BLOCKED.' && ok "fact-checker.md description: RAN / SKIPPED / BLOCKED (M5)" || fail "fact-checker.md description does not name BLOCKED (M5)"
+# -- final review, readiness contracts (C1, I2 to I6, M1 to M5, M8, row order)
+# C1: a finished case file whose base is not the resolved base would hide the code between the two bases
+rdpin "readiness.md step 3 (C1, another base)" "$RDA3" 'whose `base:` is not the resolved base' 'compared as shas, never as ref names' 'is skipped like an unfinished one' \
+  'its path and its `base:`' 'the newest finished one with the same base' 'every changed code file counts as unreviewed'
+rdpin "readiness.md step 5 (C1)" "$RDA5" 'tree-delta.sh <resolved base> <snapshot>'
+printf '%s' "$RDGR" | grep -qF 'and the same `base:`' && ok "guides/readiness.md § The reviewed tree: the case file has the same base (C1)" || fail "guides/readiness.md § The reviewed tree does not require the same base (C1)"
+# the reproduction: base B0, then c1 (src/a.ts) and c2 (src/b.ts), the review's snapshot taken against c1. Its own
+# base lists nothing; with the rule (that case file skipped: the resolved base, no snapshot) src/a.ts is listed
+C1X=$(mktemp -d); C1R="$C1X/repo"; mkdir -p "$C1R/src"; C1G() { git -C "$C1R" -c user.email=hc@local -c user.name=harness-check "$@"; }
+C1G init -q; printf 'z\n' > "$C1R/src/z.ts"; C1G add -A; C1G commit -qm B0; C1B0=$(C1G rev-parse HEAD)
+printf 'a\n' > "$C1R/src/a.ts"; C1G add -A; C1G commit -qm c1; C1C1=$(C1G rev-parse HEAD)
+printf 'b\n' > "$C1R/src/b.ts"; C1G add -A; C1G commit -qm c2
+(cd "$C1R" && D="$C1X/r1" BASE="$C1C1" bash -c "$TDSNAP") >/dev/null 2>&1
+C1O=$(cd "$C1R" && bash "$TD" "$C1C1" "$C1X/r1" 2>/dev/null)
+{ [ -f "$C1X/r1/files/src/b.ts.patch" ] && [ -z "$C1O" ] && git -C "$C1R" diff --name-only "$C1B0" | grep -qx src/a.ts; } \
+  && ok "C1 reproduction: against the case file's own base (c1) tree-delta lists nothing, though src/a.ts is in the diff against B0" || fail "C1 reproduction did not reproduce: snapshot $([ -d "$C1X/r1/files" ] && echo taken || echo missing), tree-delta '$(printf '%s' "$C1O" | paste -sd';')'"
+C1O=$(cd "$C1R" && bash "$TD" "$C1B0" "$C1X/no-review" 2>/dev/null)
+{ [ "$(printf '%s\n' "$C1O" | head -1)" = '# no snapshot' ] && printf '%s\n' "$C1O" | grep -qxF "$(printf 'code\tsrc/a.ts')"; } \
+  && ok "C1 with the rule: that case file skipped, tree-delta <B0> with no snapshot lists src/a.ts" || fail "C1 with the rule: tree-delta <B0> <no snapshot> gave '$(printf '%s' "$C1O" | paste -sd';')'"
+rm -rf "$C1X"
+# I2: without since, a re-check's prover is a first check over the whole diff: no focus narrows it
+rdpin "readiness.md step 4 (I2)" "$RDA4" 'neither `focus:` nor `focus_tests:` without `since:`'
+rdpin "test-prover.md § The brief (I2)" "$TPB" '`focus` and `focus_tests` are read only together with `since`'
+rdpin "guides/readiness.md § Re-check (I2)" "$RDGC" 'both only with `since`'
+# I3: hunks left without a mutant are named, and counted in the note
+rdpin "test-prover.md (I3)" "$TPP" 'each behaviour hunk left without a mutant' 'limit reached' 'every mutant `not_run`'
+rdpin "test-prover.md § Output (I3)" "$TPO" 'coverage: {hunks_mutated: <X>, hunks: <Y>, not_run: <N>}'
+rdpin "readiness.md step 8 (I3)" "$RDA8" '"hunks mutated X of Y"' 'the `not_run` count' 'whenever X < Y or N > 0'
+# I4: a suite that fails in a clean copy blocks readiness; the prover check stays skipped with its reason
+rdpin "readiness.md step 6 (I4)" "$RDA6" '`baseline tests fail`' 'status `BLOCKED`' 'block_reason: "baseline tests fail: <the last line of its tail>"' 'the other checks still run and are recorded'
+rdpin "guides/readiness.md § Status block (I4)" "$RDGS" 'other than `baseline tests fail`' 'silent, `baseline tests fail`,'
+rdpin "test-prover.md (I4)" "$TPP" 'timed out at 540 s' 'baseline: {exit, seconds, tail}'
+if [ "$H" = "$ROOT/core" ]; then
+  RDD2=$(rdsec '^### 2\. ' '^### 3\. ' "$ROOT/docs/2026-12-10-readiness-design.md")
+  rdpin "readiness design § 2 (I4)" "$RDD2" 'the readiness status is `BLOCKED`' 'amended in review'
+fi
+# I5: three ways a fixed finding stayed open
+rdpin "readiness.md § Re-check (I5)" "$RDAR" 'a fixed `F` id'"'"'s file' 'that file in `focus`' '`killed` or `gone`' 'no `rechecked` entry' 'stays `open`'
+rdpin "readiness.md step 4 (I5)" "$RDA4" 'each fixed `F` id'"'"'s file that is in `changed_files`'
+rdpin "test-prover.md § The brief (I5)" "$TPB" '`result: gone`'
+rdpin "test-prover.md § Output (I5)" "$TPO" 'killed | survived | not_run | gone'
+rdpin "guides/readiness.md § Re-check (I5)" "$RDGC" 'a fixed `F` id'"'"'s file' '`gone`'
+# I6: an Agent tool without run_in_background returns a launched message; that is not the child's reply
+rdpin "readiness.md step 4 (I6)" "$RDA4" 'run_in_background: false' 'when the tool takes it' 'that is not a reply' 'one line saying which child you are waiting for' \
+  'write neither the status block nor the readiness file' 'do not read the child'"'"'s output file' 'continue when its reply arrives'
+rdpin "readiness.md Fix (I6)" "$RDAF" 'run_in_background: false' 'when the tool takes it' 'step 4'"'"'s no-flag case'
+rdpin "readiness.md step 6 (I6)" "$RDA6" 'step 4'"'"'s no-flag case'
+# M1, M2, M4: the prover's diff leaves .claude/ out; busy is not a result; --hunks that fails gives no hunks
+rdpin "test-prover.md (M1, M2, M4)" "$TPT" "git -C <worktree> diff --cached <base> -- . ':!.claude'" '`error: busy` is not a result: send that call again, alone.' \
+  'a non-zero exit means no hunks for that file'
+# M3: a re-check widens changed_files by the readiness's own last snapshot
+rdpin "readiness.md § Re-check (M3)" "$RDAR" 'tree-delta.sh <resolved base> <its last c<n> snapshot>' 'cannot narrow it'
+# M5: shape gaps
+rdpin "readiness.md step 6 (M5)" "$RDA6" 'result: null'
+rdpin "readiness.md step 1 (M5)" "$RDA1" 'default from that file'"'"'s block'
+rdpin "readiness.md § Re-check (M5)" "$RDAR" 'keeps its id'
+if [ "$H" = "$ROOT/core" ]; then
+  sed -n '/^## Acceptance/,$p' "$ROOT/docs/2026-12-10-readiness-design.md" | tr '\n' ' ' | sed 's/  */ /g' | grep -qF '15-minute lease' && ok "readiness design Acceptance 4 names the 15-minute lease (M8)" || fail "readiness design Acceptance 4 lacks the 15-minute lease qualifier (M8)"
+fi
+printf '%s\n' "$(grep -F '| [readiness.md](./guides/readiness.md) |' "$H/CLAUDE.md")" | trim_cell 3 | grep -qF 'fact-checker (injected at dispatch), `/readiness`' \
+  && ok "CLAUDE.md guides table: (injected at dispatch) follows the three agents, /readiness after it" || fail "CLAUDE.md guides table: the injected note reads as if /readiness were injected"
 
 
 echo "== 6. Spec/plan pair naming =="

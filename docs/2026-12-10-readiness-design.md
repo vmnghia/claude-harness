@@ -99,7 +99,8 @@ Four merge requests the owner named, each compared with its review case file (20
   block gains `branch:`; the readiness agent takes the newest case file with this branch, and
   compares that round's saved patch with today's `git diff <base>`, file by file. A file whose
   patch differs changed since the review. No case file for the branch: every changed code file
-  counts as unreviewed.
+  counts as unreviewed. (Amended in review, 2026-12-11: only a case file with the same base
+  counts; one with a later base would hide the code between the two bases.)
 - It fetches each related repo once (§ 3), dispatches the test prover and the fact checker in one
   message, and does the **delta check** itself: the files changed since the reviewed tree, split
   into code, tests and docs. Non-test code changed since the review is a finding of check `delta`.
@@ -128,7 +129,9 @@ Four merge requests the owner named, each compared with its review case file (20
   to ask about; its file says so. `harness-check` already skips that folder.
 - Steps:
   1. Set up the worktree by the project's recipe (dependencies, see § 6) and run the test command
-     once. A failing baseline ends the check: `skipped: baseline tests fail`, with the output.
+     once. A failing baseline ends the check: `skipped: baseline tests fail`, with the output,
+     and the readiness status is `BLOCKED` (amended in review, 2026-12-11: a suite that fails in a
+     clean copy of the tree is not ready).
   2. For each hunk of non-test code the diff changed, make mutants, at most 3 per hunk and 20 per
      run: **the revert** (put the base's lines back), then a negated condition, a constant or
      null in place of a value, a removed call. One mutant at a time: apply, run the narrowest
@@ -247,6 +250,8 @@ Four merge requests the owner named, each compared with its review case file (20
 3. **Fact checker.** On the docs commits that went stale, it flags the stale cross-repo facts,
    given that the other repo's commit had landed.
 4. A prover killed mid-run leaves no mutant in the main working tree and no worktree behind after
-   the next run.
+   the next run. (Amended in review, 2026-12-11: a prover agent stopped mid-run in a session that
+   stays alive leaves its worktree until the 15-minute lease passes; "after the next run" holds
+   after that.)
 5. A fixture `/feature-flow` run reaches the Readiness step and ends with a readiness note.
 6. `harness-check` passes; `scripts/dispatch-load.py` records what each new agent loads.

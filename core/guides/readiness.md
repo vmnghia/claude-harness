@@ -1,10 +1,8 @@
 # Readiness: the final-tree checks
 
-The last checks before a merge request, run on the tree as it is now (design:
-`docs/2026-12-10-readiness-design.md` in the harness repo). The `readiness` agent owns them: it
-runs `delta` itself and dispatches `test-prover` (`prover`) and `fact-checker` (`facts`). This
-guide holds the shapes and rules they share, injected at dispatch for the three
-(`hooks/role-context.json`).
+The last checks before a merge request, run on the tree as it is now. The `readiness` agent
+owns them: it runs `delta` itself and dispatches `test-prover` (`prover`) and `fact-checker`
+(`facts`). This guide holds the shapes and rules they share, injected at dispatch for the three.
 
 Consumers: `readiness`, `test-prover`, `fact-checker`, `/readiness`.
 
@@ -33,19 +31,19 @@ readiness_file: <path>    # flow resume: continue it; fixed:, changed_files: as 
 
 Each check ends `ran | skipped`, with its reason when skipped; a check never passes by not
 running. A checker that returns `BLOCKED`, or no status block, makes the readiness status
-`BLOCKED`: its check neither ran nor skipped.
+`BLOCKED`: its check neither ran nor skipped (`result: null`).
 
 **The reviewed tree.** The last review of the branch is the newest case file
 (`.claude/runs/*-adversarial-*.md`, by mtime) whose state block names this
-`branch:` and that holds `## Final`: its run ended. `REVIEWED` under `--no-fix` counts, and the
-`delta` finding's `evidence` then says the review ended `REVIEWED` with findings unfixed. An
-unfinished case file is not used: the agent falls back to the newest finished one for the
-branch, else none, and the `evidence` says an unfinished review was skipped (its path and round).
-Its snapshot is `.claude/runs/<case-file stem>/r<round>/`, `round` from the same state block
-(`guides/adversarial-review.md` § The loop step 5). `scripts/tree-delta.sh <case-file base>
-<snapshot>`, run in the source tree, prints one `<kind>\t<path>` line per file changed since
-that round (`code`, `test` or `doc`). No case file, or its snapshot gone: it prints
-`# no snapshot` first and lists every changed file, all unreviewed.
+`branch:` and the same `base:` and that holds `## Final`: its run ended. `REVIEWED` under
+`--no-fix` counts, and the `delta` finding's `evidence` then says the review ended `REVIEWED`
+with findings unfixed. An unfinished case file is not used: the agent falls back to the newest
+finished one for the branch, else none, and the `evidence` says an unfinished review was
+skipped (its path and round). Its snapshot is `.claude/runs/<case-file stem>/r<round>/`,
+`round` from the same state block (`guides/adversarial-review.md` § The loop step 5).
+`scripts/tree-delta.sh <base> <snapshot>`, run in the source tree, prints one `<kind>\t<path>`
+line per file changed since that round (`code`, `test` or `doc`). No case file, or its snapshot
+gone: it prints `# no snapshot` first and lists every changed file, all unreviewed.
 
 ## Findings
 
@@ -66,8 +64,7 @@ line: no `delta` finding.
 `readiness` writes `.claude/runs/YYYY-MM-DD-readiness-<slug>.md` (date from the session, slug
 from the branch, kebab-case, at most five words, `-2`, `-3` on collision). It and its snapshots
 (`<stem>/c<iteration>/`) are all the agent writes. Its first fenced block is keyed `readiness:`,
-never `state:`, so no `--resume` (`/feature-flow`, `/fix-bug`, `/adversarial-review`) takes it
-for a run or case file.
+never `state:`, so no `--resume` takes it for a run or case file.
 
 ```yaml
 readiness:
@@ -114,11 +111,13 @@ block_reason: null
 ---
 ```
 
-- `READY`: every check ran or skipped with a listed reason, and no finding is `open`.
+- `READY`: every check ran or skipped with a listed reason other than `baseline tests fail`,
+  and no finding is `open`.
 - `FINDINGS`: at least one finding is `open`.
 - `BLOCKED`: a malformed brief, an empty diff against the base, a checker `BLOCKED` or silent,
-  `tree-delta.sh` failing, the readiness file not written, or `may_dispatch` too small for the
-  checkers needed (none is dispatched then). `block_reason` says which.
+  `baseline tests fail`, `tree-delta.sh` failing, the readiness file not written, or
+  `may_dispatch` too small for the checkers needed (none is dispatched then). `block_reason`
+  says which.
 
 ## Readiness note
 
@@ -137,11 +136,12 @@ Coder: § Standalone fix), `readiness` re-runs only the checks whose inputs the 
 - `prover` when `changed_files` holds a `code` or `test` file (`tree-delta.sh`'s kinds), with
   `recheck:` each fixed `P` finding's own mutant (its `evidence` diff; a `never-fails` one: its
   test), `since:` the snapshot of the last check whose prover ran (none: a first check), `focus`
-  the `code` files changed and `focus_tests` the test files changed;
-- `facts` when it holds a `code` or `doc` file: `focus` those, `recheck:` the fixed `F` ids.
+  the `code` files changed and `focus_tests` the test files changed (both only with `since`);
+- `facts` when it holds a `code` or `doc` file or a fixed `F` id's file: `focus` those,
+  `recheck:` the fixed `F` ids.
 
 A fixed `P` id is `fixed` only when that mutant is now `killed` (a `never-fails` test: it now
-fails under one), else `open`. Fresh mutants go only on the hunks `tree-delta.sh --hunks`
+fails under one) or `gone`, else `open`. Fresh mutants go only on the hunks `tree-delta.sh --hunks`
 prints against `since`; `never-fails` is judged only for a test the fix added or changed that
 exercises a hunk mutated in this pass (else a note). A `D` id is
 `fixed` when `delta` lists none of its code. A new finding gets the next id. Each re-check is
