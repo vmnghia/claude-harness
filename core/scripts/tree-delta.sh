@@ -10,10 +10,13 @@
 # changed file. Run it from inside the tree under test. It writes nothing: no temp file, and
 # GIT_OPTIONAL_LOCKS=0 keeps git from refreshing the index.
 # tree-delta.sh --hunks <base> <snapshot dir> <file>: the hunks of today's `git diff <base> -- <file>` (an
-# untracked file: its whole content) whose body, the lines after the @@ line, matches no hunk body in
-# <snapshot dir>/files/<file>.patch byte for byte, so a hunk only shifted by lines elsewhere is not printed.
-# A file absent from the snapshot prints all its hunks (none when it was reviewed untracked and still has
-# the recorded sum). Used by the readiness re-check: fresh mutants go only on what a fix changed.
+# untracked file: its whole content) that no hunk in <snapshot dir>/files/<file>.patch matches on its
+# base-side range (the -a,b of its @@ line) and its body (the lines after that line), byte for byte. The base
+# never changes, so a hunk only shifted by lines elsewhere keeps its -a,b and is not printed, and a hunk
+# whose body repeats another one's elsewhere is still told apart. A file absent from the snapshot prints all
+# its hunks (none when it was reviewed untracked and still has the recorded sum); a path in neither today's
+# diff nor the snapshot is a usage error. Used by the readiness re-check: fresh mutants go only on what a
+# fix changed.
 # Exit 0; 2 on wrong usage, outside a git work tree, or a base that is not a commit.
 set -u
 export GIT_OPTIONAL_LOCKS=0
@@ -59,17 +62,21 @@ same_sum() { # same_sum <path>: the file exists and its content has the sum the 
   local s; s=$(recorded "$1"); [ -n "$s" ] && [ -f "$1" ] && [ "$(sha256sum < "$1" | cut -d' ' -f1)" = "$s" ]
 }
 emit() { printf '%s\t%s\n' "$(kind "$1")" "$1"; }
-hunks_not_in() { # hunks_not_in <old patch> <new patch>: the new patch's hunks whose body the old one lacks
+hunks_not_in() { # hunks_not_in <old patch> <new patch>: the new patch's hunks (base range + body) the old one lacks
   awk 'function flush() { if (inh) { if (pass == 1) seen[body] = 1; else if (!(body in seen)) printf "%s", hunk }
                           inh = 0; body = ""; hunk = "" }
        BEGIN { pass = 1 }
        { p = (FILENAME == ARGV[1]) ? 1 : 2; if (p != pass) { flush(); pass = p } }
-       /^@@ / { flush(); inh = 1; hunk = $0 "\n"; next }
+       /^@@ / { flush(); inh = 1; hunk = $0 "\n"; body = $2 "\n"; next }
        inh { body = body $0 "\n"; hunk = hunk $0 "\n" }
        END { flush() }' "$1" "$2"
 }
 if [ "$HUNKS" = 1 ]; then
   case "$FILE" in /*) FILE=${FILE#"$TOP"/} ;; esac
+  IN_DIFF=0; IN_SNAP=0
+  { ! git diff --quiet "$BASE" -- "$FILE" 2>/dev/null || [ -n "$(git ls-files --others --exclude-standard -- "$FILE")" ]; } && IN_DIFF=1
+  { [ "$HAVE" = 1 ] && { [ -f "$SNAP/files/$FILE.patch" ] || [ -n "$(recorded "$FILE")" ]; }; } && IN_SNAP=1
+  [ "$IN_DIFF$IN_SNAP" = 00 ] && { echo "tree-delta --hunks: '$FILE' is in neither today's diff against $BASE nor the snapshot (a path from the repository root?)" >&2; exit 2; }
   if git ls-files --error-unmatch -- "$FILE" >/dev/null 2>&1 || ! [ -e "$FILE" ]; then
     NEW() { git diff "$BASE" -- "$FILE"; }
   else                                   # untracked: its whole content is the change

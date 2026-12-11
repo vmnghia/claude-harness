@@ -132,7 +132,7 @@ state:
   test_iter: 0
   review_iter: 0
   gate_iter: 0
-  readiness: {agent: <id>, file: <readiness_file>, rounds: <n>, fixed: [<ids>], changed_files: [<paths>]}   # step 7
+  readiness: {agent: <id>, file: <readiness_file>, rounds: <n>, fixed: [<ids>], changed_files: [<paths>], tester_since_fix: yes | no}   # step 7
   bug_ticket: FRONT-XXXX          # bug mode only, as the three lines below
   fix_ticket: FRONT-YYYY
   investigations: [<folder>, …]   # newest first
@@ -248,7 +248,8 @@ re-dispatched peer if it still applies. The gate resumes per [adversarial-review
 At `step: readiness`, a case file without `## Final` (a step 7 gate round under way) is finished
 first, per [adversarial-review.md](./adversarial-review.md) § Resume; then a fresh `readiness` is
 dispatched with the recorded `readiness_file`, `fixed` and `changed_files`, which it continues,
-and `rounds` counts on toward the cap.
+and `rounds` counts on toward the cap. The lead resumes Tester first when `tester_since_fix` is
+`no`.
 
 ## Procedure
 
@@ -310,21 +311,27 @@ rather than discovering it mid-gate.
       `readiness_file` and those findings (`agents/coder.md` § Input); record the ids sent as
       `readiness.fixed` and, when Coder replies, its `changed_files` as
       `readiness.changed_files`. A Coder `BLOCKED` ends the step: step 8, its blockers in the
-      recap. A fix that changed a non-test code file → resume Tester, unless `--no-test`, as
-      step 6 does after a gate fix. A Tester `BUGS_FOUND` there is handled as step 4's loop
+      recap. A fix that changed a non-test code file → `readiness.tester_since_fix: no`, then
+      resume Tester, unless `--no-test`, as step 6 does after a gate fix, and `yes` once it passes.
+      A Tester `BUGS_FOUND` there is handled as step 4's loop
       handles it (Coder resumed with `failures[]`, `test_iter++`), then the step goes on; at
       `test_iter`'s cap the step ends: step 8, the open findings listed.
    2. An open `delta` finding → one gate round, only when it fits the ceiling (else the finding
       stays open). Starting it does not increment `gate_iter`; a fix inside it does, as step 6
       does. It starts with one write: the case file's `## Final` heading becomes
-      `## Superseded final (r<N>)` in the same write as the state block's `round` rewrite, so
-      readiness counts the case file unfinished until the round's exit writes a new `## Final`.
-      Then take the snapshot `r<N+1>` and the delta against `r<N>` as adversarial-review.md
+      `## Superseded final (r<N>)` in the same write as the state block's `round`,
+      `round_kind: fix` (a fresh hunt over the delta, as § The loop gives a round after a fix) and
+      `tree` rewrite, so readiness counts the case file unfinished until the round's exit writes a
+      new `## Final`. Then take the snapshot `r<N+1>` and the delta against `r<N>` as adversarial-review.md
       § The loop step 5 does. It is one hunt round over the delta (§ A round); its hunters hunt
-      the new code and never run the readiness checks. With no new `AGREED` blocker or major it
-      exits at once and writes its `## Final`: no dry-check round, and `dry_streak` stays as the
-      gate's exit left it. With a fix, § The loop applies as in step 6, and an exit other than
-      `APPROVED` ends the loop with that status.
+      the new code and never run the readiness checks. It takes no dry-check round for dryness
+      (`dry_streak` stays as the gate's exit left it), but the uncovered-delta probe of § The loop
+      step 2 still applies: it cannot exit `APPROVED` while a delta file is uncovered. With no new
+      `AGREED` blocker or major and nothing uncovered it exits at once and writes its `## Final`;
+      with a fix, § The loop applies as in step 6. Either way, an exit other than `APPROVED` (an
+      `ESCALATED` or `STALEMATE` blocker or major, the agent ceiling) ends the step: step 8 with
+      the gate's status and the open findings. It adds the `D` ids it covered to
+      `readiness.fixed` and each gate fix's `changed_files` to `readiness.changed_files`.
    3. Resume `readiness` by id with `fixed: [<ids>]` (those of 1 and 2), the `changed_files` of
       1 and of every gate fix in 2 together, and the new `may_dispatch`; it re-checks.
    A round that changed nothing (no file changed and no gate round ran: every finding

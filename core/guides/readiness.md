@@ -80,7 +80,7 @@ readiness:
   dispatched: <n>              # agents dispatched by this readiness run, all iterations
   reviewed: {case_file: <path or null>, round: <N or null>, snapshot: <path or null>, final: <its final status or null>}
   checks:
-    - {check: prover, result: ran | skipped, reason: null}
+    - {check: prover, result: ran | skipped, reason: null, since: <c<n> or null>}
     - {check: delta, result: ran, reason: null}
   changed_since_review: {code: [<paths>], test: [<paths>], doc: [<paths>]}
   findings:
@@ -135,8 +135,8 @@ Coder: § Standalone fix), `readiness` re-runs only the checks whose inputs the 
 - `delta` every time: code changed by the fix is code the review never saw;
 - `prover` when `changed_files` holds a `code` or `test` file (`tree-delta.sh`'s kinds), with
   `recheck:` each fixed `P` finding's own mutant (its `evidence` diff; a `never-fails` one: its
-  test), `since:` the previous check's snapshot, `focus` the `code` files changed and
-  `focus_tests` the test files changed.
+  test), `since:` the snapshot of the last check whose prover ran (none: a first check), `focus`
+  the `code` files changed and `focus_tests` the test files changed.
 
 A fixed `P` id is `fixed` only when that mutant is now `killed` (a `never-fails` test: it now
 fails under one), else `open`. Fresh mutants go only on the hunks `tree-delta.sh --hunks`

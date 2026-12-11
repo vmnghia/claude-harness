@@ -35,7 +35,8 @@ worktree is not yours: leave it (the next `prover.cjs open` removes the ones who
 - `source_tree`: absolute path of the tree under test. Absent: the repository root of your
   working directory.
 - `focus` (optional): files to limit the mutants to.
-- `since` (optional, a re-check): the previous check's snapshot folder. Fresh mutants then go only
+- `since` (optional, a re-check): the snapshot folder of the last check whose prover ran.
+  Absent, the pass is a first check: every hunk of the diff. Present, fresh mutants go only
   on the hunks that `cd <source_tree> && bash <session root>/.claude/scripts/tree-delta.sh --hunks
   <base> <since> <file>` prints for each `focus` file: the hunks the fix changed, none when it
   prints nothing or `focus` is empty.

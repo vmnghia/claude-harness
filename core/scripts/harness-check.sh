@@ -1445,6 +1445,10 @@ for tok in 'step: readiness' 'mode: flow' 'may_dispatch' '`dispatched`' 'FIX FRO
            'one hunt round over the delta' 'exits at once and writes its `## Final`' 'no dry-check round' '`dry_streak` stays as the gate'"'"'s exit left it' \
            'A Tester `BUGS_FOUND` there is handled as step 4'"'"'s loop' 'at `test_iter`'"'"'s cap the step ends' \
            'in the same write as the state block'"'"'s `round`' 'record the ids sent as `readiness.fixed`' 'its `changed_files` as `readiness.changed_files`' \
+           'no dry-check round for dryness' 'the uncovered-delta probe of § The loop step 2 still applies' 'cannot exit `APPROVED` while a delta file is uncovered' \
+           'Either way, an exit other than `APPROVED`' 'step 8 with the gate'"'"'s status and the open findings' \
+           '`round_kind: fix`' '`tree` rewrite' 'adds the `D` ids it covered to `readiness.fixed`' 'each gate fix'"'"'s `changed_files` to `readiness.changed_files`' \
+           '`readiness.tester_since_fix: no`' \
            'readiness.max_iter' 'usual status' 'open findings' 'block_reason' 'guides/readiness.md' \
            'wait for its block' \
            '§ The loop step 5 does' 'take the snapshot `r<N+1>`' '`## Superseded final (r<N>)`' 'until the round'"'"'s exit writes a new `## Final`' \
@@ -1461,10 +1465,10 @@ RDSUP=$(printf '%s' "$RDS" | grep -bo 'Superseded final' | head -1 | cut -d: -f1
 for tok in 'plus the code files Coder just changed' 'its count before this step' '`REVIEWED`' 'gate_iter++'; do
   printf '%s' "$RDS" | grep -qF -- "$tok" && fail "ai-workflow.md § Procedure step 7 still says '$tok'" || ok "ai-workflow.md § Procedure step 7 no longer says '$tok'"
 done
-printf '%s\n' "$(sed -n '/^state:/,/^```/p' "$WF")" | grep -qF '  readiness: {agent: <id>, file: <readiness_file>, rounds: <n>, fixed: [<ids>], changed_files: [<paths>]}' \
-  && ok "state block records the readiness agent, file, fix rounds, ids sent and changed files (M5, D)" || fail "state block lacks '  readiness: {agent: <id>, file: <readiness_file>, rounds: <n>, fixed: [<ids>], changed_files: [<paths>]}'"
+printf '%s\n' "$(sed -n '/^state:/,/^```/p' "$WF")" | grep -qF '  readiness: {agent: <id>, file: <readiness_file>, rounds: <n>, fixed: [<ids>], changed_files: [<paths>], tester_since_fix: yes | no}' \
+  && ok "state block records the readiness agent, file, fix rounds, ids sent, changed files and the Tester re-run (M5, D, O)" || fail "state block lacks '  readiness: {agent: <id>, file: <readiness_file>, rounds: <n>, fixed: [<ids>], changed_files: [<paths>], tester_since_fix: yes | no}'"
 RSM=$(sed -n '/^### Resume/,/^## Procedure/p' "$WF" | tr '\n' ' ' | sed 's/  */ /g')
-for tok in 'At `step: readiness`' 'without `## Final`' 'adversarial-review.md) § Resume' 'the recorded `readiness_file`, `fixed` and `changed_files`' '`rounds` counts on'; do
+for tok in 'At `step: readiness`' 'without `## Final`' 'adversarial-review.md) § Resume' 'the recorded `readiness_file`, `fixed` and `changed_files`' '`rounds` counts on' 'Tester first when `tester_since_fix` is `no`'; do
   printf '%s' "$RSM" | grep -qF -- "$tok" && ok "ai-workflow.md § Resume at step: readiness: '$tok'" || fail "ai-workflow.md § Resume at step: readiness lacks '$tok'"
 done
 sed -n '/^8\. \*\*Finish/,/^## Bug mode/p' "$WF" | tr '\n' ' ' | grep -qF 'readiness note' \
@@ -1481,6 +1485,9 @@ if [ "$H" = "$ROOT/core" ]; then
   RDD5=$(sed -n '/^### 5\. Where it runs/,/^### 6\./p' "$ROOT/docs/2026-12-10-readiness-design.md" | tr '\n' ' ' | sed 's/  */ /g')
   { printf '%s' "$RDD5" | grep -qF 'bounded by `readiness.max_iter`' && printf '%s' "$RDD5" | grep -qF 'its fixes count against `gate_iter`' && ! printf '%s' "$RDD5" | grep -qF 'counted against `gate_iter`'; } \
     && ok "readiness design § 5: a delta round is bounded by readiness.max_iter, its fixes count against gate_iter" || fail "readiness design § 5 still counts the delta round against gate_iter"
+  for tok in 'within the same cap' 'a delta round would not fit the gate cap'; do
+    printf '%s' "$RDD5" | grep -qF -- "$tok" && fail "readiness design § 5 still says '$tok' (a delta round is bounded by readiness.max_iter)" || ok "readiness design § 5 no longer says '$tok'"
+  done
 fi
 grep -qF 'readiness.max_iter' "$FF" && fail "feature-flow restates the readiness loop (its rules live in ai-workflow.md § Procedure step 7)" || ok "feature-flow points at the readiness loop, restates none of it"
 
@@ -3252,6 +3259,19 @@ TDO=$(tdh src/new.ts)
 { [ "$(printf '%s\n' "$TDO" | grep -c '^@@ ')" = 1 ] && printf '%s' "$TDO" | grep -qx '+n1' && printf '%s' "$TDO" | grep -qx '+n2'; } \
   && ok "tree-delta --hunks: a file new since the snapshot prints all its hunks" || fail "tree-delta --hunks on a new file printed '$(printf '%s' "$TDO" | paste -sd';')'"
 rm -f "$TDH/src/new.ts"; sed -i '/^I[123]$/d' "$TDH/src/h.ts"
+# fix round 3: hunks are keyed on their base-side range plus their body, so an identical body elsewhere
+# does not hide a changed hunk (I); a path in neither today's diff nor the snapshot is a usage error (J)
+printf 'c1\nc2\nc3\nY\nc4\nc5\nc6\n' > "$TDX/hk-blk"; { cat "$TDX/hk-blk"; seq -f 'F%g' 1 10; cat "$TDX/hk-blk"; } > "$TDH/src/two.ts"
+git -C "$TDH" add src/two.ts; git -C "$TDH" commit -qm 'two identical blocks'; TDHB2=$(git -C "$TDH" rev-parse HEAD)
+awk 'NR==4{print "Y1"; next} {print}' "$TDH/src/two.ts" > "$TDX/hk-two" && cat "$TDX/hk-two" > "$TDH/src/two.ts"
+(cd "$TDH" && D="$TDX/hk-two-c0" BASE="$TDHB2" bash -c "$TDSNAP") >/dev/null 2>&1
+awk 'NR==21{print "Y1"; next} {print}' "$TDH/src/two.ts" > "$TDX/hk-two" && cat "$TDX/hk-two" > "$TDH/src/two.ts"
+TDO=$(cd "$TDH" && bash "$TD" --hunks "$TDHB2" "$TDX/hk-two-c0" src/two.ts 2>/dev/null)
+{ [ "$(printf '%s\n' "$TDO" | grep -c '^@@ ')" = 1 ] && printf '%s' "$TDO" | grep -q '^@@ -18,7 '; } \
+  && ok "tree-delta --hunks: the same change in a second identical block is printed (hunks keyed on their base range)" || fail "tree-delta --hunks on the second identical block printed '$(printf '%s' "$TDO" | paste -sd';')', want only the hunk at -18,7"
+git -C "$TDH" reset -q --hard "$TDHB"; sed -i 's/^L5$/A5/; s/^L30$/A30/' "$TDH/src/h.ts"
+TDE=$(cd "$TDH" && bash "$TD" --hunks "$TDHB" "$TDX/hk-c0" src/typo.ts 2>&1 >/dev/null); TDRC=$?
+{ [ "$TDRC" = 2 ] && [ "$(printf '%s\n' "$TDE" | grep -c .)" = 1 ]; } && ok "tree-delta --hunks: a path in neither today's diff nor the snapshot is a usage error (one stderr line, exit 2)" || fail "tree-delta --hunks on a path it cannot resolve: rc $TDRC, stderr '$TDE'"
 [ "$(git -C "$TDH" status --porcelain; cat "$TDX/hk-c0/tracked.sha256" "$TDX/hk-c0/untracked.sha256" 2>/dev/null)" = "$TDHS0" ] \
   && ok "tree-delta --hunks wrote nothing (status and snapshot unchanged)" || fail "tree-delta --hunks changed the tree or the snapshot"
 (cd "$TDH" && bash "$TD" --hunks "$TDHB" "$TDX/hk-c0" >/dev/null 2>&1); [ $? = 2 ] && ok "tree-delta --hunks without a file: exit 2" || fail "tree-delta --hunks without a file did not exit 2"
@@ -3354,6 +3374,11 @@ done
 sed -n '/^## The one rule/,/^## The brief/p' "$TPA" | tr '\n' ' ' | grep -qF 'tree-delta.sh --hunks' && ok "test-prover's one rule allows tree-delta.sh --hunks (it writes nothing)" || fail "test-prover's one rule does not list tree-delta.sh --hunks among its reads"
 printf '%s' "$RDA4" | grep -qF '`recheck:`' && ok "readiness.md step 4 passes recheck: on a re-check" || fail "readiness.md step 4 never passes recheck:"
 printf '%s' "$RDA4" | grep -qF '`since:`' && ok "readiness.md step 4 passes since: (the previous check's snapshot)" || fail "readiness.md step 4 never passes since:"
+# fix round 3 (L): since is the snapshot of the last check whose prover ran; none, a first check
+printf '%s' "$RDT" | grep -qF 'the last check whose prover `ran`' && ok "readiness.md: since is the last check whose prover ran" || fail "readiness.md: since is not tied to the last check whose prover ran"
+printf '%s' "$RDGC" | grep -qF 'the last check whose prover ran' && ok "guides/readiness.md § Re-check: since is the last check whose prover ran" || fail "guides/readiness.md § Re-check: since is not the last check whose prover ran"
+grep -qF '{check: prover, result: ran | skipped, reason: null, since: ' "$RDG" && ok "guides/readiness.md block: the prover check records the snapshot it used (since)" || fail "guides/readiness.md block: the prover check does not record its since"
+printf '%s' "$TPB" | grep -qF 'Absent, the pass is a first check' && ok "test-prover § The brief: without since, a first check" || fail "test-prover § The brief: no rule for an absent since"
 { printf '%s' "$RDT" | grep -qF '.claude/runs/<readiness file stem>/c<iteration>/' && printf '%s' "$RDT" | grep -qF 'guides/adversarial-review.md` § The loop step 5' && ! grep -qF 'xargs -0 -r sha256sum' "$RDA"; } \
   && ok "readiness.md takes a snapshot per check at c<iteration>/, pointing at the gate's block (not copying it)" || fail "readiness.md takes no per-check snapshot, or copies the gate's snapshot block"
 printf '%s' "$RDB" | grep -qF 'and its snapshots' && ok "readiness.md § Boundaries allows its snapshots" || fail "readiness.md § Boundaries does not allow writing its snapshots"

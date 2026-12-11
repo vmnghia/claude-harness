@@ -57,8 +57,9 @@ the status block, the readiness note and the re-check. If you do not see a line 
    the checkers in one message, in the foreground (`run_in_background: false` when the tool
    takes it), so each reply comes back as its call's result: `Agent` with
    `subagent_type: "test-prover"` and the brief `base: <resolved sha>`, `source_tree: <path>`
-   (always: you pass it on), plus, on a re-check, `recheck:`, `since:` (the previous check's
-   snapshot folder, step 7), `focus:` and `focus_tests:` (guide § Re-check). Count each dispatch
+   (always: you pass it on), plus, on a re-check, `recheck:`, `since:` (the snapshot folder of
+   the last check whose prover `ran`, step 7; when no earlier check's prover ran, no `since:`: a
+   first check), `focus:` and `focus_tests:` (guide § Re-check). Count each dispatch
    in `dispatched`. Never send the same brief twice.
 5. **The delta check**, before or after the dispatch:
    `cd <source_tree> && bash <session root>/.claude/scripts/tree-delta.sh <case-file base> <snapshot>`,
@@ -80,7 +81,8 @@ the status block, the readiness note and the re-check. If you do not see a line 
    `BLOCKED`, `block_reason` naming the path, with the whole file's text in your reply instead.
    Then take this check's snapshot: the block of `guides/adversarial-review.md` § The loop step 5,
    run in the source tree with `D=<session root>/.claude/runs/<readiness file stem>/c<iteration>/`
-   and `BASE=<resolved sha>`. A re-check's `since:` is the previous check's folder.
+   and `BASE=<resolved sha>`. The `prover` check records the `since` its prover used (null for a
+   first check).
 8. **Report.** With `fix: yes`, run **Fix** (below) first. Derive the status (guide § Status
    block) and reply with the status block, the readiness note in its `note: |`.
 
