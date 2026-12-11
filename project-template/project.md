@@ -49,6 +49,9 @@ step and say so; they never guess a value.
   symlinked `node_modules` is right for a single-package project and wrong for a workspace
   (monorepo): there the sibling packages would load from the main tree, so `setup` installs the
   dependencies inside the worktree instead (e.g. `npm ci`, `pnpm install --frozen-lockfile`).
+  A .NET recipe turns off MSBuild node reuse and the shared compiler server
+  (`MSBUILDDISABLENODEREUSE=1`, `UseSharedCompilation=false`): the prover's sweep ends every
+  process its run started, build servers included, which another session may then be using.
 - `readiness`: limits for the readiness checks, `{"max_iter": 2, "max_mutants": 20, "per_hunk": 3}`
   (fix rounds, mutants per run, mutants per changed hunk); any key may be absent; `null` = those values.
 - `related_repos`: other repos this one's docs and comments make claims about,

@@ -183,7 +183,10 @@ function removeStale(tree, base) {
     const id = path.basename(wt).slice("prover-".length);
     if (verdict.dir) {
       sweep(id); // a test the dead run left running
-      if (isRegistered) git(tree, ["worktree", "remove", "--force", wt]);
+      if (isRegistered) {
+        const r = git(tree, ["worktree", "remove", "--force", wt]); // never --force twice: a lock taken meanwhile stays
+        if (!r.ok && worktreeList(tree).includes(wt)) return; // git kept it (locked that instant): so do we, as close does
+      }
       removeDir(base, wt);
       removed.push({ worktree: wt, reason: verdict.why });
     }

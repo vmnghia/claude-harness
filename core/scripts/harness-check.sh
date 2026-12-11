@@ -3231,6 +3231,17 @@ if [ "$(id -u)" != 0 ]; then
     && ok "a try whose restore fails is not_run with clean: false, and the next try refuses (applies nothing)" || fail "unrestorable worktree: first try '$PVD1' (want not_run/false), next '$PVD2' (want not_run/false)"
   chmod 700 "$PVWD/stuck" 2>/dev/null; pv close --worktree "$PVWD"
 fi
+# final review (M7): a stale worktree that git worktree remove refused (a lock taken that instant) keeps its
+# folder, as close keeps one: a stand-in git takes the lock right before the remove
+PVFG="$PVX/fakegit"; mkdir -p "$PVFG"; PVRG=$(command -v git)
+printf '#!/bin/sh\nif [ "$3" = worktree ] && [ "$4" = remove ]; then for a; do w=$a; done; "%s" worktree lock "$w" 2>/dev/null; fi\nexec "%s" "$@"\n' "$PVRG" "$PVRG" > "$PVFG/git"; chmod +x "$PVFG/git"
+node -e "$PVSESS" "$PV" "$PVT" "$PVX/dead-m7.json" 0 2>/dev/null; PVOUT=$(cat "$PVX/dead-m7.json" 2>/dev/null); PVDM=$(pvj worktree)
+PVOUT=$(PATH="$PVFG:$PATH" node "$PV" open --tree "$PVT" 2>/dev/null </dev/null); PVWM=$(pvj worktree)
+PVDMR=$(git -C "$PVT" worktree list --porcelain | awk -v w="worktree $PVDM" '$0==w{f=1;next} /^worktree /{f=0} f&&/^locked/{print "locked"}')
+{ [ "${PVDM#$PVT/.claude/worktrees/prover-}" != "$PVDM" ] && [ "$PVDMR" = locked ] && [ -d "$PVDM" ]; } \
+  && ok "open keeps a stale worktree's folder when git worktree remove refused it (locked that instant), as close does" || fail "open with a refused remove: worktree '$PVDM' registration '${PVDMR:-gone}', folder $([ -d "$PVDM" ] && echo kept || echo DELETED)"
+git -C "$PVT" worktree unlock "$PVDM" 2>/dev/null; git -C "$PVT" worktree remove --force "$PVDM" 2>/dev/null; git -C "$PVT" worktree prune 2>/dev/null
+[ -n "$PVWM" ] && [ "$PVWM" != "<none>" ] && pv close --worktree "$PVWM"
 for w in "$PVW" "$PVW4"; do pv close --worktree "$w"; done
 { [ "$(pvj removed)" = true ] && [ ! -e "$PVW" ] && [ ! -e "$PVW4" ] && ! git -C "$PVT" worktree list | grep -qF '/prover-'; } \
   && ok "close: {removed: true}, the folder is gone and git worktree list no longer names it" || fail "close: '$PVOUT'; left: $(git -C "$PVT" worktree list | grep -F '/prover-' | paste -sd';')"
@@ -3706,6 +3717,10 @@ printf '%s\n' "$(grep -F '| [readiness.md](./guides/readiness.md) |' "$H/CLAUDE.
 for f in "$H/commands/fix-bug.md" "$WF" "$TH"; do
   tr '\n' ' ' < "$f" | sed 's/  */ /g' | grep -qF 'the readiness step counts on the gate'"'"'s phase' && ok "$(basename "$f"): the readiness step counts on the gate's phase (M5)" || fail "$(basename "$f") never says which phase's count the readiness step uses (M5)"
 done
+# -- final review, prover script and template (M10)
+if [ "$H" = "$ROOT/core" ]; then
+  tr '\n' ' ' < "$ROOT/project-template/project.md" | sed 's/  */ /g' | grep -qF 'MSBuild node reuse' && ok "project template: a .NET recipe turns off MSBuild node reuse (M10)" || fail "project template never mentions MSBuild node reuse (M10)"
+fi
 
 echo "== 6. Spec/plan pair naming =="
 PAIR_OK=true
