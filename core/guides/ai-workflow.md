@@ -226,11 +226,12 @@ position wakes a context.
 
 `/feature-flow --resume [<run-document>]` and `/fix-bug --resume [<run-document>]` are the same.
 Without a path, the run document is the newest `.claude/runs/*.md` whose first fenced block is
-keyed `state:`; a readiness file, keyed `readiness:`, is never a run, however new. From the
-session's root:
+keyed `state:`; a readiness file, keyed `readiness:`, is never a run, however new, nor a case
+file (`*-adversarial-*.md`, keyed `state:` too, the newest file while a gate round runs). From
+the session's root:
 
 ```bash
-ls -t .claude/runs/*.md 2>/dev/null | while IFS= read -r f; do [ "$(sed -n '/^```/{n;p;q;}' "$f")" = 'state:' ] && { printf '%s\n' "$f"; break; }; done
+ls -t .claude/runs/*.md 2>/dev/null | grep -v -- '-adversarial-' | while IFS= read -r f; do [ "$(sed -n '/^```/{n;p;q;}' "$f")" = 'state:' ] && { printf '%s\n' "$f"; break; }; done
 ```
 
 The state block's `mode` decides the path (absent means `feature`), whichever command was
@@ -248,8 +249,9 @@ re-dispatched peer if it still applies. The gate resumes per [adversarial-review
 At `step: readiness`, a case file without `## Final` (a step 7 gate round under way) is finished
 first, per [adversarial-review.md](./adversarial-review.md) § Resume; then a fresh `readiness` is
 dispatched with the recorded `readiness_file`, `fixed` and `changed_files`, which it continues,
-and `rounds` counts on toward the cap. The lead resumes Tester first when `tester_since_fix` is
-`no`.
+and `rounds` counts on toward the cap. A non-`D` id in `fixed` with no `changed_files` means
+Coder never replied: those findings are sent to Coder again (step 7.1) before readiness is
+dispatched. The lead resumes Tester first when `tester_since_fix` is `no`.
 
 ## Procedure
 
@@ -305,14 +307,16 @@ rather than discovering it mid-gate.
    dispatch and, after each of its blocks, by that block's `dispatched` minus the previous
    block's; the gate round's dispatches count as the gate counts them. `READY` → step 8.
    `BLOCKED` → step 8, the recap quoting its `block_reason` (`agent ceiling`: no room for its
-   checkers). `FINDINGS` → a fix round, `readiness.rounds++`, at most `readiness.max_iter` rounds
-   (readiness.md § Re-check):
+   checkers; `baseline tests fail`: the suite fails in a clean copy of the tree). `FINDINGS` →
+   a fix round, `readiness.rounds++`, at most `readiness.max_iter` rounds (readiness.md
+   § Re-check):
    1. Open findings other than `delta` → resume Coder with `FIX FROM READINESS`, the
       `readiness_file` and those findings (`agents/coder.md` § Input); record the ids sent as
       `readiness.fixed` and, when Coder replies, its `changed_files` as
       `readiness.changed_files`. A Coder `BLOCKED` ends the step: step 8, its blockers in the
-      recap. A fix that changed a non-test code file → `readiness.tester_since_fix: no`, then
-      resume Tester, unless `--no-test`, as step 6 does after a gate fix, and `yes` once it passes.
+      recap. A fix that changed a non-test code file, here or by a gate fix in 2, →
+      `readiness.tester_since_fix: no`, then resume Tester as step 6 does after a gate fix, and
+      `yes` once it passes; under `--no-test` it stays `yes` and Tester is not resumed.
       A Tester `BUGS_FOUND` there is handled as step 4's loop
       handles it (Coder resumed with `failures[]`, `test_iter++`), then the step goes on; at
       `test_iter`'s cap the step ends: step 8, the open findings listed.
@@ -330,8 +334,9 @@ rather than discovering it mid-gate.
       `AGREED` blocker or major and nothing uncovered it exits at once and writes its `## Final`;
       with a fix, § The loop applies as in step 6. Either way, an exit other than `APPROVED` (an
       `ESCALATED` or `STALEMATE` blocker or major, the agent ceiling) ends the step: step 8 with
-      the gate's status and the open findings. It adds the `D` ids it covered to
-      `readiness.fixed` and each gate fix's `changed_files` to `readiness.changed_files`.
+      the gate's status and the open findings. The run document's first write in this round adds
+      the `D` ids it covers to `readiness.fixed` (before the hunt), and each gate fix's
+      `changed_files` to `readiness.changed_files` when Coder replies.
    3. Resume `readiness` by id with `fixed: [<ids>]` (those of 1 and 2), the `changed_files` of
       1 and of every gate fix in 2 together, and the new `may_dispatch`; it re-checks.
    A round that changed nothing (no file changed and no gate round ran: every finding
@@ -359,7 +364,8 @@ bug ticket.
 with two exceptions. `--max-iter` and the preset's `max_iter` belong to the fix phase only: a
 research run started here gets research's own default cap (3). `--max-agents` is
 **one ceiling per phase**: the research run counts from zero against it and so does the gate,
-so a run can dispatch up to twice the number typed.
+so a run can dispatch up to twice the number typed; the readiness step counts on the gate's phase
+(step 7: its dispatches add to the gate's count).
 
 **`--no-test`** is the owner's waiver of the repro: there is no Tester, so no red and no green
 run. When the run document is created, on every entry (`--spec` included), record a `DECISION`

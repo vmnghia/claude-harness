@@ -160,7 +160,8 @@ the whole ceiling.
 
 **In `/fix-bug`** (`guides/ai-workflow.md` § Bug mode) the ceiling is one ceiling per phase: a
 research run it starts counts from zero against `max_agents`, and so does the gate, as each does
-when run by its own command. A run can therefore dispatch up to twice the number typed. The
+when run by its own command; the readiness step counts on the gate's phase. A run can therefore
+dispatch up to twice the number typed. The
 research run's `max_iter` is research's own (3), not the team flow's gate cap.
 
 ## Input

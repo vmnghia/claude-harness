@@ -47,8 +47,8 @@ Raw arguments: `$ARGUMENTS`. Parse out:
   [`guides/thoroughness.md`](../guides/thoroughness.md) § Input, resolve the knobs once and
   write them into the run document's `knobs:`. Two exceptions (guide § Bug mode, Knobs): a
   research run started here gets research's own `max_iter`, and `--max-agents` is
-  one ceiling per phase, so a run can dispatch up to twice the number typed. Say so once when
-  the flag is given.
+  one ceiling per phase, so a run can dispatch up to twice the number typed (the readiness step
+  counts on the gate's phase). Say so once when the flag is given.
 - `--resume [<run-document>]` → go to **Resume**.
 
 Missing bug ticket without `--spec` or `--resume` → stop with the final block,
@@ -82,7 +82,7 @@ Missing bug ticket without `--spec` or `--resume` → stop with the final block,
 
 `--resume [<run-document>]`: read the state block of the given file, else the newest
 `.claude/runs/*.md` whose first fenced block is keyed `state:` (a readiness file, keyed
-`readiness:`, is never a run), and follow the guide's § Resume: the state block's `mode`
+`readiness:`, is never a run, nor a case file, `*-adversarial-*.md`), and follow the guide's § Resume: the state block's `mode`
 decides the path, and a `feature` run document resumes as `/feature-flow` would. In its roster
 every id is dead with the old session, a research lead's id included: at `step: diagnosis` the
 guide's § Bug mode B1 says what a dead lead leaves you (never a fresh lead for an existing

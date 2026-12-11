@@ -1538,7 +1538,7 @@ for tok in 'step: readiness' 'mode: flow' 'may_dispatch' '`dispatched`' 'FIX FRO
            'in the same write as the state block'"'"'s `round`' 'record the ids sent as `readiness.fixed`' 'its `changed_files` as `readiness.changed_files`' \
            'no dry-check round for dryness' 'the uncovered-delta probe of § The loop step 2 still applies' 'cannot exit `APPROVED` while a delta file is uncovered' \
            'Either way, an exit other than `APPROVED`' 'step 8 with the gate'"'"'s status and the open findings' \
-           '`round_kind: fix`' '`tree` rewrite' 'adds the `D` ids it covered to `readiness.fixed`' 'each gate fix'"'"'s `changed_files` to `readiness.changed_files`' \
+           '`round_kind: fix`' '`tree` rewrite' 'adds the `D` ids it covers to `readiness.fixed`' 'each gate fix'"'"'s `changed_files` to `readiness.changed_files`' \
            '`readiness.tester_since_fix: no`' \
            'readiness.max_iter' 'usual status' 'open findings' 'block_reason' 'guides/readiness.md' \
            'wait for its block' \
@@ -1615,6 +1615,10 @@ rsdoc 2026-12-09-feat-x.md run state feature '2 hours ago'; rsdoc 2026-12-10-rea
 [ "$(rspick)" = .claude/runs/2026-12-09-feat-x.md ] && ok "--resume: with a newer readiness file, the guide's selection line takes the older run document" || fail "--resume selection line '${RSL:-<not found in ai-workflow.md § Resume>}' took '$(rspick)', want .claude/runs/2026-12-09-feat-x.md"
 rsdoc 2026-12-10-feat-y.md run state feature '1 hour ago'
 [ "$(rspick)" = .claude/runs/2026-12-10-feat-y.md ] && ok "--resume selection line: positive control, the newest run document wins over an older one" || fail "--resume selection line took '$(rspick)', want .claude/runs/2026-12-10-feat-y.md (the newest run document)"
+# final review (I7): a case file is keyed state: too, and during a gate round it is the newest file; the
+# selection line leaves case files out, so a bare --resume still reaches the run document
+rsdoc 2026-12-10-adversarial-feat-y.md case state fix '10 minutes ago'
+[ "$(rspick)" = .claude/runs/2026-12-10-feat-y.md ] && ok "--resume selection line: a newer case file (keyed state: too) is not taken; the run document is" || fail "--resume selection line took '$(rspick)' with a newer case file, want .claude/runs/2026-12-10-feat-y.md"
 # the same for /adversarial-review --resume: a newer readiness file whose slug contains "adversarial" is not taken
 RSA=$(sed -n '/^### Resume/,/^## Case file/p' "$AR" | grep -m1 '^ls -t \.claude/runs/\*-adversarial-\*\.md')
 rsapick() { [ -n "$RSA" ] && (cd "$RSX" && bash -c "$RSA" 2>/dev/null </dev/null); }
@@ -1630,6 +1634,17 @@ done
 for g in "$WF" "$AR"; do
   sed -n '/^### Resume/,/^##/p' "$g" 2>/dev/null | sed '1d' | tr '\n' ' ' | grep -qF 'keyed `readiness:`' && ok "$(basename "$g") § Resume: a readiness file (keyed readiness:) is never a run" || fail "$(basename "$g") § Resume never says a readiness file (keyed \`readiness:\`) is not a run"
 done
+RDS=$(sed -n '/^7\. \*\*Readiness\.\*\*/,/^8\. \*\*Finish/p' "$WF" | sed '$d' | tr '\n' ' ' | sed 's/  */ /g')
+RSM=$(sed -n '/^### Resume/,/^## Procedure/p' "$WF" | tr '\n' ' ' | sed 's/  */ /g')
+for c in "$FF" "$H/commands/fix-bug.md"; do
+  sed -n '/^## Resume/,/^## /p' "$c" 2>/dev/null | tr '\n' ' ' | grep -qF 'nor a case file' && ok "$(basename "$c") § Resume: nor a case file is a run" || fail "$(basename "$c") § Resume never says a case file is not a run"
+done
+printf '%s' "$RSM" | grep -qF 'nor a case file' && ok "ai-workflow.md § Resume: nor a case file is a run" || fail "ai-workflow.md § Resume never says a case file is not a run"
+# final review (M3): the flow state a resume needs is written when it happens
+for tok in 'or by a gate fix in 2' 'under `--no-test` it stays `yes`' 'first write in this round adds the `D` ids it covers to `readiness.fixed`' 'when Coder replies'; do
+  printf '%s' "$RDS" | grep -qF -- "$tok" && ok "ai-workflow.md § Procedure step 7 (M3): '$tok'" || fail "ai-workflow.md § Procedure step 7 (M3) lacks '$tok'"
+done
+printf '%s' "$RSM" | grep -qF 'Coder never replied' && ok "ai-workflow.md § Resume: fixed ids without changed_files mean Coder never replied (M3)" || fail "ai-workflow.md § Resume: no rule for fixed ids without changed_files (M3)"
 
 echo "== 5h. Thoroughness knobs (2026-10-27) =="
 # guides/thoroughness.md is the single home of the knob table, presets, shared flags and angles;
@@ -3687,7 +3702,10 @@ if [ "$H" = "$ROOT/core" ]; then
 fi
 printf '%s\n' "$(grep -F '| [readiness.md](./guides/readiness.md) |' "$H/CLAUDE.md")" | trim_cell 3 | grep -qF 'fact-checker (injected at dispatch), `/readiness`' \
   && ok "CLAUDE.md guides table: (injected at dispatch) follows the three agents, /readiness after it" || fail "CLAUDE.md guides table: the injected note reads as if /readiness were injected"
-
+# -- final review, flow (M5: which phase's agent count the readiness step uses in /fix-bug)
+for f in "$H/commands/fix-bug.md" "$WF" "$TH"; do
+  tr '\n' ' ' < "$f" | sed 's/  */ /g' | grep -qF 'the readiness step counts on the gate'"'"'s phase' && ok "$(basename "$f"): the readiness step counts on the gate's phase (M5)" || fail "$(basename "$f") never says which phase's count the readiness step uses (M5)"
+done
 
 echo "== 6. Spec/plan pair naming =="
 PAIR_OK=true
