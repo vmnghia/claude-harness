@@ -1,5 +1,5 @@
 ---
-description: End-to-end AI feature flow as a team — lead (this session) + persistent Planner, Coder, Tester, Reviewer who ask each other questions through the lead, are convened for decisions, then the adversarial-review gate; ends ready for human apply
+description: End-to-end AI feature flow as a team — lead (this session) + persistent Planner, Coder, Tester, Reviewer who ask each other questions through the lead, are convened for decisions, then the adversarial-review gate and the readiness checks; ends ready for human apply
 argument-hint: <requirement | FRONT-XXXX> [--auto] [--no-test] [--max-iter=N] [--max-gate-iter=N] [--effort=quick|standard|thorough|exhaustive] [--width=<agent>:<n>,…] [--dry=K] [--max-agents=N] [--resume [<run-document>]]
 ---
 
@@ -56,8 +56,8 @@ requirement without `--resume` → stop with the final block, `status: NEEDS_CLA
   `select:SendMessage` for the resumes.
 - **Every later step is a resume**, never a re-dispatch: `SendMessage` to the peer's id with the
   message the guide's § Procedure names ("the tree is ready", "FIX FROM TESTER" + `failures[]`,
-  "FIX FROM REVIEWER" + `findings[]`, "FIX FROM ADVERSARIAL REVIEW" + findings). The same Coder
-  id serves the whole run.
+  "FIX FROM REVIEWER" + `findings[]`, "FIX FROM ADVERSARIAL REVIEW" + findings,
+  "FIX FROM READINESS" + `readiness_file` + findings). The same Coder id serves the whole run.
 - **Switchboard:** a peer reply ending in a blocking `QUESTION` is a pause, not a step: no counter
   moves. Forward it to its `to:` by agent id, or answer it yourself when `to: lead`. Forward the
   `ANSWER` back the same way. A non-blocking `QUESTION` arrives as a message while the asker is
@@ -74,7 +74,11 @@ requirement without `--resume` → stop with the final block, `status: NEEDS_CLA
   **resumed** by id in findings-only mode with the spec and decisions available, Tester resumed
   after each gate fix, `gate_iter` counted here. A hunt reply's `questions[]` go to Coder by id
   and the answers into the cross-examination message.
-- **Report:** in this session, the guide § Procedure step 7, then the final block.
+- **Readiness:** the guide § Procedure step 7, after the gate: `Agent` with
+  `subagent_type: "readiness"` in flow mode; Coder resumed by id with "FIX FROM READINESS", the
+  readiness agent resumed by id with the fixed ids, and a gate round in this session for a
+  `delta` finding. The loop's rules and cap are the guide's.
+- **Report:** in this session, the guide § Procedure step 8, then the final block.
 
 ## Resume
 

@@ -128,7 +128,7 @@ boundary and after every decision:
 ```yaml
 state:
   mode: feature | bug    # absent means `feature`; `bug` is § Bug mode
-  step: diagnosis | decisions | planning | spec-review | red | coding | testing | reviewing | gate | done   # the first two and spec-review, red: bug mode only
+  step: diagnosis | decisions | planning | spec-review | red | coding | testing | reviewing | gate | readiness | done   # the first two and spec-review, red: bug mode only
   test_iter: 0
   review_iter: 0
   gate_iter: 0
@@ -289,11 +289,33 @@ rather than discovering it mid-gate.
    (`--max-gate-iter`, default 2) → `REVIEW_LIMIT_REACHED` with the summary naming the gate.
    `ESCALATED`/`STALEMATE` at blocker/major → the owner, or `NEEDS_OWNER` under `--auto`. The
    gate's breaker → `STALLED`.
-7. **Finish.** `step: done`. Recap: spec and plan paths, run-document and case-file paths,
-   `changed_files[]`, the three counters, every decision with `by:` and who it applied to, the
-   assumptions, the scenarios Tester could not run (not verified, each with its reason), remaining
-   minors and nits, and the owner's next step (commit). Then the final
-   block.
+7. **Readiness.** Only after a gate that exits `APPROVED` (or `REVIEWED` with nothing at
+   blocker/major); any other exit goes to step 8. `step: readiness`. Dispatch `Agent(readiness)`
+   with `mode: flow`, the gate's `base`, the `branch`, `source_tree` when set, `run_document`
+   and `may_dispatch`: what the agent ceiling leaves once this dispatch is counted (no room for
+   it: step 8, the recap saying readiness was cut at the agent ceiling). Its checks,
+   shapes and readiness file are [readiness.md](./readiness.md)'s (`guides/readiness.md`). After
+   each of its blocks the run's count is its count before this step, plus one, plus the block's
+   `dispatched` (it counts every iteration). `READY` → step 8. `BLOCKED` → step 8, the recap
+   quoting its `block_reason` (`agent ceiling`: no room for its checkers). `FINDINGS` → a fix
+   round, at most `readiness.max_iter` rounds (readiness.md § Re-check):
+   1. Open findings other than `delta` → resume Coder with `FIX FROM READINESS`, the
+      `readiness_file` and those findings (`agents/coder.md` § Input).
+   2. An open `delta` finding → one gate round (adversarial-review.md § A round, then § The loop)
+      with those files, plus the code files Coder just changed, as its `delta:`, `gate_iter++`.
+      Its hunters hunt the new code; they never run the readiness checks. It runs only when it
+      fits `--max-gate-iter` and the ceiling, else the finding stays open. Its fixes and its exit
+      follow step 6; an exit other than `APPROVED` ends the loop with that status.
+   3. Resume `readiness` by id with `fixed: [<ids>]` (those of 1 and 2), Coder's
+      `changed_files` and the new `may_dispatch`; it re-checks.
+   A fix that touched only tests and docs raises no `delta` finding, so no gate round follows
+   it; code a fix changed comes back as one. At the cap the flow ends with its usual status,
+   the open findings listed by id in the recap.
+8. **Finish.** `step: done`. Recap: spec and plan paths, run-document, case-file and readiness-file
+   paths, `changed_files[]`, the three counters, every decision with `by:` and who it applied to,
+   the assumptions, the scenarios Tester could not run (not verified, each with its reason),
+   remaining minors and nits, the readiness note (for the merge request) and its open findings,
+   and the owner's next step (commit). Then the final block.
 
 ## Bug mode
 
@@ -429,7 +451,8 @@ the `repro: yes` scenarios on the tree as it is, against `expected (unfixed)`; r
 the start: [bug-fixes.md](../rules/bug-fixes.md) says not to prepare a branch before the repro
 is confirmed, and nothing before this point edits source.
 
-**B7. Fix.** § Procedure steps 3 to 7, with these additions to messages and none to routing:
+**B7. Fix.** § Procedure steps 3 to 8 (coding, testing, reviewing, gate, readiness, finish), with
+these additions to messages and none to routing:
 - Coder's first resume: "the spec is final; repro: <state>; decisions so far: D…". That state
   is the repro confirmation `agents/coder.md` asks for; Coder does not reproduce again.
 - Tester's "the tree is ready" names the `repro: yes` scenarios and the red evidence paths. A
@@ -514,5 +537,6 @@ not converge, or an objection to an owner decision. `STALLED`: the gate's circui
 
 `READY_FOR_HUMAN_APPLY` means Coder IMPLEMENTED (+ `test_result: pass` when
 a test runner present), Tester PASS, Reviewer APPROVED, and the gate `APPROVED` (or `REVIEWED`
-with nothing at blocker/major); assumptions, if any, are listed in the recap. The human runs `git add` /
+with nothing at blocker/major); assumptions and open readiness findings, if any, are listed in
+the recap. The human runs `git add` /
 `git commit` / `git push` — agents never do.

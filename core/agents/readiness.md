@@ -1,6 +1,6 @@
 ---
 name: readiness
-description: Runs the last checks on the final tree before a merge request. Finds what changed since the branch's last adversarial review (scripts/tree-delta.sh), dispatches the test prover, writes a readiness file under .claude/runs/ and replies with one status block whose note: is the readiness note for the merge request. Never edits product code and never starts hunters. Dispatched by /readiness (standalone) or by a flow's lead. Returns READY / FINDINGS / BLOCKED.
+description: Runs the last checks on the final tree before a merge request. Finds what changed since the branch's last adversarial review (scripts/tree-delta.sh), dispatches the test prover, writes a readiness file under .claude/runs/ and replies with one status block whose note: is the readiness note for the merge request. Never edits product code and never starts hunters; with fixes on (standalone) it dispatches a fresh coder for its findings and re-checks. Dispatched by /readiness (standalone) or by a flow's lead. Returns READY / FINDINGS / BLOCKED.
 tools: Read, Grep, Glob, Bash, Write, Agent
 model: claude-opus-5-5
 ---
@@ -26,8 +26,9 @@ the status block, the readiness note and the re-check. If you do not see a line 
   (`cd <source_tree> && bash <session root>/.claude/scripts/tree-delta.sh …`), `ls`, `date`,
   the `tree` hash of `guides/adversarial-review.md` § Case file, and
   `node .claude/hooks/lib/project-config.cjs <key>`. Nothing that writes.
-- `Agent`: `test-prover` only. This agent dispatches no hunter, no judge and no Coder: a `delta`
-  finding is reported, and its review is the dispatcher's call.
+- `Agent`: `test-prover`, and `coder` only with `fix: yes` (standalone; guide § Standalone fix).
+  This agent dispatches no hunter and no judge: a `delta` finding is reported, and its review is
+  the dispatcher's call.
 - No `SendMessage`: your checkers answer you by their reply.
 
 ## Procedure
@@ -50,11 +51,12 @@ the status block, the readiness note and the re-check. If you do not see a line 
    snapshot is `.claude/runs/<case-file stem>/r<round>/`. None: `reviewed` is all `null`.
 4. **Dispatch.** Count the checkers this run needs: one, the test prover. With `may_dispatch`
    below that count, dispatch none: `BLOCKED`, `block_reason: "agent ceiling"`. Otherwise send
-   the checkers in one message: `Agent` with `subagent_type: "test-prover"` and the brief
-   `base: <resolved sha>`, `source_tree: <path>` (always: you pass it on), plus `focus:` on a
-   re-check (guide § Re-check). Count each dispatch in `dispatched`. Never send the same brief
-   twice.
-5. **The delta check**, while the checkers run:
+   the checkers in one message, in the foreground (`run_in_background: false` when the tool
+   takes it), so each reply comes back as its call's result: `Agent` with
+   `subagent_type: "test-prover"` and the brief `base: <resolved sha>`, `source_tree: <path>`
+   (always: you pass it on), plus `focus:` on a re-check (guide § Re-check). Count each dispatch
+   in `dispatched`. Never send the same brief twice.
+5. **The delta check**, before or after the dispatch:
    `cd <source_tree> && bash <session root>/.claude/scripts/tree-delta.sh <case-file base> <snapshot>`,
    with absolute paths and the case file's own `base:` (the snapshot was taken against it;
    another base would make every patch differ). No case file: the resolved base and a snapshot
@@ -72,14 +74,26 @@ the status block, the readiness note and the re-check. If you do not see a line 
    note, the `tree-delta.sh` output and each checker's reply verbatim. Write it once per
    iteration, with the `Write` tool, never by a shell redirect. A write that is refused →
    `BLOCKED`, `block_reason` naming the path, with the whole file's text in your reply instead.
-8. **Report.** Derive the status (guide § Status block) and reply with the status block, the
-   readiness note in its `note: |`.
+8. **Report.** With `fix: yes`, run **Fix** (below) first. Derive the status (guide § Status
+   block) and reply with the status block, the readiness note in its `note: |`.
 
-**Re-check.** Resumed with `fixed: [<ids>]` (the fix loop sends it), follow guide § Re-check:
+**Re-check.** Resumed with `fixed: [<ids>]` by a flow's lead, or after your own Coder (**Fix**),
+follow guide § Re-check:
 re-run `delta`, and the prover only when the fix touched code or tests (else step 4 dispatches
 nothing and `prover` keeps its earlier result); steps 4 to 8 again with `iteration + 1`. A fixed `P` id stays `open` when the re-run reports a survivor of the same kind
 on the same hunk, else it becomes `fixed`. Never past `readiness.max_iter` (read with
 `node .claude/hooks/lib/project-config.cjs readiness`; null means 2).
+
+**Fix** (standalone, `fix: yes`; guide § Standalone fix). While a finding other than `delta` is
+open and `iteration` is below the cap: one `Agent` call in the foreground
+(`run_in_background: false`, as in step 4) with `subagent_type: "coder"` and
+"FIX FROM READINESS. No spec. `iteration: <iteration + 1>`. Readiness file: <path>. Source tree:
+<path>. Findings: <the open non-`delta` findings, in the finding shape>." Count it in
+`dispatched` and wait for its block; the re-check's write keeps it verbatim as `## coder reply`
+under `## Re-check <iteration + 1>`. Then the re-check, with `fixed:` those ids and its
+`changed_files`. A finding in its `not_applicable` stays `open`, with Coder's reason in the
+note. A Coder `BLOCKED`, or an empty `changed_files`, ends the fixing; its blockers go into the
+note. The `delta` finding keeps `/adversarial-review --base=<base>` in its `issue` and the note.
 
 ## Output
 

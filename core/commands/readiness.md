@@ -1,5 +1,5 @@
 ---
-description: Readiness — the last checks on the final tree before a merge request. Finds code changed since the branch's last adversarial review and runs mutants to see whether the tests notice the changed lines; writes a readiness file and a note for the merge request.
+description: Readiness — the last checks on the final tree before a merge request. Finds code changed since the branch's last adversarial review and runs mutants to see whether the tests notice the changed lines; with fixes on, a fresh Coder fixes what it found and it re-checks; writes a readiness file and a note for the merge request.
 argument-hint: "[--base=<ref>] [--no-fix]"
 ---
 
@@ -15,22 +15,23 @@ Raw arguments: `$ARGUMENTS`. Parse out:
   (`reviewer.md` § Procedure step 1: the merge-base against `origin/stable`, else
   `origin/master`, else `master`). Resolve it to a sha with `git rev-parse --verify`; a ref
   that does not resolve stops here, with the error.
-- `--no-fix` → report the findings and fix nothing.
-- Fix mode (no `--no-fix`) is not built yet; it arrives with the readiness fix loop. Without the
-  flag, print "Fix mode is not built yet: running as --no-fix." and go on exactly as with it.
+- `--no-fix` → `fix: no`: report the findings and fix nothing. Without it, `fix: yes`: the agent
+  dispatches a fresh Coder for its findings and re-checks (guide § Standalone fix).
 
 ## Dispatch
 
-One `Agent` call with `subagent_type: "readiness"` and this brief (guide § The brief):
+One `Agent` call, in the foreground (`run_in_background: false` when the tool takes it), with
+`subagent_type: "readiness"` and this brief (guide § The brief):
 
 ```yaml
 mode: standalone
 base: <resolved sha>
 source_tree: <git rev-parse --show-toplevel>
-fix: no
+fix: yes                     # fix: no with --no-fix
 ```
 
-Wait for its reply. Never edit a file, dispatch a checker or write the readiness file yourself.
+Wait for its reply. Never edit a file, dispatch a checker or a Coder, or write the readiness file
+yourself.
 
 ## Report
 

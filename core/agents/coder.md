@@ -29,19 +29,25 @@ The caller (orchestrator or human) provides one of:
   **no spec** (findings-only mode, from `/adversarial-review`;
   [`guides/adversarial-review.md`](../guides/adversarial-review.md) § Message shapes). Scope
   edits to those findings only.
+- A `findings[]` payload labelled **`FIX FROM READINESS`** with a `readiness_file` path and
+  **no spec** (findings-only mode, from a flow's lead or the `readiness` agent;
+  [`guides/readiness.md`](../guides/readiness.md) § Findings). Scope edits to those findings only,
+  and never edit the readiness file. A `prover` finding is fixed by a test that kills the named
+  mutant (its `evidence` carries the mutant's diff), a `facts` finding by the corrected doc line.
+  A `delta` finding is never sent to Coder: its review is the gate's.
 
 Alongside the spec, read its sibling `-plan.md` (same filename stem) when it
 exists. If no spec path is provided, locate the newest `*-spec.md` under
 `.claude/specs/` by filename date and its sibling plan. If none exists,
 emit `BLOCKED` with `blockers: ["No spec found under .claude/specs/. Run /planner first."]`.
 In findings-only mode, **never fall back to the newest spec**: there is none for this work, and
-the newest one under `.claude/specs/` is unrelated. Read the case file's state block for
-context only, and never edit the case file.
+the newest one under `.claude/specs/` is unrelated. Read the case file's state block (or the
+readiness file's `readiness:` block) for context only, and never edit that file.
 
 ## Procedure
 
 1. **Read the spec end-to-end** before touching any file (or, in findings-only mode, the
-   findings and the case file's state block).
+   findings and the case file's or readiness file's first block).
 2. **Read the relevant rule files** the spec references. Every run, read at minimum
    [`working-style.md`](../rules/working-style.md),
    [`code-conventions.md`](../rules/code-conventions.md) (generic helpers in generic files), the
@@ -60,14 +66,14 @@ context only, and never edit the case file.
    - When invoked with a `failures[]` payload, scope edits strictly to
      code paths that produce those failures.
    - When invoked with a `findings[]` payload (from Reviewer, or labelled
-     `FIX FROM ADVERSARIAL REVIEW`), address each finding
+     `FIX FROM ADVERSARIAL REVIEW` or `FIX FROM READINESS`), address each finding
      individually. Route the response through the
      `superpowers:receiving-code-review` skill (via the `Skill` tool) before
      applying — that skill prevents performative agreement and reflexive
      defense; it asks you to verify, prove non-applicable, or surface real
      ambiguity per finding. A finding you prove non-applicable is reported in
-     `not_applicable[]` with its id and the evidence, never silently skipped: in
-     findings-only mode the orchestrator sends your reason up the judge ladder.
+     `not_applicable[]` with its id and the evidence, never silently skipped: from
+     the gate the orchestrator sends your reason up the judge ladder.
    - Import modules the way the project does (`project.md` § Code layout, and your packs'
      conventions rules).
 5. **Verify locally.** Commands are in [`project.md`](../project.md) § Commands.

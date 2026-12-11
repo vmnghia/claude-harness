@@ -17,7 +17,7 @@ mode: flow | standalone
 base: <ref or sha>        # the diff base; resolved by the dispatcher as /adversarial-review does
 branch: <name>            # optional: absent, the source tree's current branch
 source_tree: <absolute path>   # optional: absent, the repository root of the working directory
-fix: no                   # standalone; fixes arrive with the fix loop
+fix: yes | no             # standalone only (§ Standalone fix)
 run_document: <path>      # flow only
 may_dispatch: <n>         # flow only: agents the run may still dispatch; absent, no limit
 ```
@@ -119,9 +119,6 @@ block_reason: null
   `tree-delta.sh` failing, the readiness file not written, or `may_dispatch` too small for the
   checkers needed (none is dispatched then). `block_reason` says which.
 
-In a flow the lead adds `dispatched` to the run's count (`guides/thoroughness.md` § Agent
-ceiling).
-
 ## Readiness note
 
 Five to ten plain lines for the merge request description, so the human reviewer can skip
@@ -131,8 +128,8 @@ findings by id; the date. It claims nothing a check did not do.
 
 ## Re-check
 
-Resumed with `fixed: [<ids>]` and the fix's `changed_files`, `readiness` re-runs only the
-checks whose inputs the fix touched:
+Resumed with `fixed: [<ids>]` and the fix's `changed_files` (by a flow's lead, or after its own
+Coder: § Standalone fix), `readiness` re-runs only the checks whose inputs the fix touched:
 
 - `delta` every time (it is a script): code changed by the fix is code the review never saw;
 - `prover` when `changed_files` holds a `code` or `test` file (`tree-delta.sh`'s kinds), with
@@ -142,3 +139,12 @@ A finding whose check re-ran and no longer reproduces becomes `fixed`; one that 
 `open`; a new one gets the next id. Each re-check is `iteration + 1`. At most
 `readiness.max_iter` re-checks (`project.md`; default 2): at the cap, report what is still
 `open`.
+
+## Standalone fix
+
+With `fix: yes`, after a check with open findings other than `delta`, `readiness` dispatches a
+fresh `coder` with `FIX FROM READINESS`, the `readiness_file` and those findings
+(`agents/coder.md` § Input), then re-checks with `fixed:` their ids; again while one is open, up
+to `readiness.max_iter`. A `delta` finding is never sent to Coder: it stays `open`, its `issue`
+and the note naming the command that reviews it, `/adversarial-review --base=<base>`.
+`readiness` never starts hunters, and replies once, after the last check.

@@ -729,6 +729,16 @@ if grep -q "lint_result" "$WF" "$TC" "$H/agents/coder.md"; then
 else
   ok "retired field 'lint_result' fully gone"
 fi
+# readiness Task 4: Coder's second findings-only input, beside the gate's, with the same discipline
+CDI=$(sed -n '/^## Input/,/^## Procedure/p' "$H/agents/coder.md" | tr '\n' ' ' | sed 's/  */ /g')
+CDF=$(printf '%s' "$CDI" | grep -oE '\*\*`FIX FROM ADVERSARIAL REVIEW`\*\*.{0,600}' | head -1)
+printf '%s' "$CDF" | grep -qF '**`FIX FROM READINESS`** with a `readiness_file` path' \
+  && ok "coder.md § Input lists FIX FROM READINESS (readiness_file) beside FIX FROM ADVERSARIAL REVIEW" || fail "coder.md § Input does not list FIX FROM READINESS with a readiness_file beside FIX FROM ADVERSARIAL REVIEW"
+for tok in 'never edit the readiness file' 'kills the named mutant' 'corrected doc line' 'never sent to Coder'; do
+  printf '%s' "$CDI" | grep -qF -- "$tok" && ok "coder.md § Input, FIX FROM READINESS: '$tok'" || fail "coder.md § Input, FIX FROM READINESS lacks '$tok'"
+done
+sed -n '/^## Procedure/,/^## Bash whitelist/p' "$H/agents/coder.md" | tr '\n' ' ' | grep -qF '`FIX FROM READINESS`' \
+  && ok "coder.md § Procedure handles a FIX FROM READINESS findings[] like the gate's" || fail "coder.md § Procedure never names FIX FROM READINESS"
 # Staleness sweep, 2026-10-16: each line guards a defect found in the feature agents that day.
 AGD="$H/agents"
 for pin in coder:claude-opus-5-5 reviewer:claude-opus-5-5; do   # the owner 2026-10-16: opus+ for code and review
@@ -1424,6 +1434,23 @@ done
 for hd in '### Step 3 — Coder' '### Step 4 — Tester'; do
   grep -qF "$hd" "$FF" && fail "feature-flow still holds the procedure ('$hd'); it belongs in ai-workflow.md § Procedure" || ok "feature-flow holds no '$hd' step"
 done
+# readiness Task 4: § Procedure gains a Readiness step between Gate and Finish; its lead-side rules live
+# in that step (one home), the command points there
+PRS=$(sed -n '/^## Procedure/,/^## Bug mode/p' "$WF" | grep -nE '^[0-9]+\. \*\*(Gate|Readiness|Finish)\.\*\*' | sed 's/:\([0-9]*\)\. \*\*\([A-Za-z]*\).*/ \1 \2/' | paste -sd';')
+[ "$(printf '%s' "$PRS" | sed 's/^[0-9]* //;s/;[0-9]* /;/g')" = "6 Gate;7 Readiness;8 Finish" ] \
+  && ok "ai-workflow.md § Procedure: 6 Gate, 7 Readiness, 8 Finish, in that order" || fail "ai-workflow.md § Procedure steps are '$PRS', want 6 Gate, 7 Readiness, 8 Finish in order"
+RDS=$(sed -n '/^7\. \*\*Readiness\.\*\*/,/^8\. \*\*Finish/p' "$WF" | sed '$d' | tr '\n' ' ' | sed 's/  */ /g')
+for tok in 'step: readiness' 'mode: flow' 'may_dispatch' '`dispatched`' 'FIX FROM READINESS' 'readiness_file' 'fixed: [' \
+           'one gate round' 'as its `delta:`' 'gate_iter++' 'touched only tests and docs raises no `delta` finding' \
+           'readiness.max_iter' 'usual status' 'open findings' 'block_reason' 'guides/readiness.md'; do
+  printf '%s' "$RDS" | grep -qF -- "$tok" && ok "ai-workflow.md § Procedure step 7 (Readiness): '$tok'" || fail "ai-workflow.md § Procedure step 7 (Readiness) lacks '$tok'"
+done
+sed -n '/^8\. \*\*Finish/,/^## Bug mode/p' "$WF" | tr '\n' ' ' | grep -qF 'readiness note' \
+  && ok "ai-workflow.md § Procedure step 8 (Finish): the recap carries the readiness note" || fail "ai-workflow.md § Procedure step 8 (Finish): the recap lacks the readiness note"
+for tok in 'subagent_type: "readiness"' 'FIX FROM READINESS' '§ Procedure step 7' '§ Procedure step 8'; do
+  grep -qF -- "$tok" "$FF" && ok "feature-flow mentions $tok" || fail "feature-flow never mentions $tok"
+done
+grep -qF 'readiness.max_iter' "$FF" && fail "feature-flow restates the readiness loop (its rules live in ai-workflow.md § Procedure step 7)" || ok "feature-flow points at the readiness loop, restates none of it"
 
 grep -qF 'Team flow' "$H/CLAUDE.md" && ok "CLAUDE.md names the team flow" || fail "CLAUDE.md still calls it a feature workflow pipeline"
 grep -qF 'switchboard' "$H/CLAUDE.md" && ok "CLAUDE.md says the lead is the switchboard" || fail "CLAUDE.md does not mention the switchboard"
@@ -1939,8 +1966,14 @@ btok() { # btok <token> <agent-basename>: word match in the guide and the agent 
   if grep -qw -- "$1" "$WF" && grep -qw -- "$1" "$H/agents/$2"; then ok "'$1' in ai-workflow.md + $2"
   else fail "'$1' missing from ai-workflow.md or $2"; fi
 }
-grep -qF 'step: diagnosis | decisions | planning | spec-review | red | coding | testing | reviewing | gate | done' "$WF" \
-  && ok "state block: step enum carries the bug steps in order" || fail "state block: step enum lacks the bug steps"
+grep -qF 'step: diagnosis | decisions | planning | spec-review | red | coding | testing | reviewing | gate | readiness | done' "$WF" \
+  && ok "state block: step enum carries the bug steps and readiness in order" || fail "state block: step enum lacks the bug steps or readiness (between gate and done)"
+# readiness Task 4: bug mode hands over to § Procedure through Finish, Readiness included, and repeats none of its rules
+B7T=$(sed -n '/^\*\*B7\. Fix\.\*\*/,/^## /p' "$WF" | tr '\n' ' ' | sed 's/  */ /g')
+printf '%s' "$B7T" | grep -qF '§ Procedure steps 3 to 8 (coding, testing, reviewing, gate, readiness, finish)' \
+  && ok "B7: § Procedure steps 3 to 8, Readiness between gate and finish" || fail "B7 does not hand over to § Procedure steps 3 to 8 with readiness between gate and finish"
+printf '%s' "$BM" | grep -qE 'FIX FROM READINESS|readiness\.max_iter|gate_iter\+\+' \
+  && fail "## Bug mode restates the readiness loop (it lives in § Procedure step 7)" || ok "## Bug mode points at the Readiness step, restates none of it"
 for tok in 'mode: feature | bug' 'bug_ticket' 'fix_ticket' 'investigations:' 'repro: pending | REPRODUCED | waived (D<n>)'; do
   grep -qF -- "$tok" "$WF" && ok "state block carries $tok" || fail "state block lacks $tok"
 done
@@ -2004,6 +2037,7 @@ for f in $(grep -m1 '^argument-hint:' "$FF" | grep -oE -- '--[a-z-]+'); do
 done
 sed -n '/^## Resume/,/^## /p' "$FF" | tr '\n' ' ' | grep -qF 'mode' && ok "feature-flow § Resume follows the run document's mode" || fail "feature-flow § Resume ignores mode"
 grep -qF 'Never skip the branch gate' "$FB" 2>/dev/null && ok "fix-bug keeps the branch gate (after Red)" || fail "fix-bug drops the branch gate"
+grep -qF 'readiness' "$FB" 2>/dev/null && ok "fix-bug names the readiness step" || fail "fix-bug never names the readiness step"
 
 TH="$H/guides/thoroughness.md"
 grep -qF '/fix-bug' "$TH" && ok "thoroughness.md lists /fix-bug as a consumer" || fail "thoroughness.md never names /fix-bug"
@@ -3211,12 +3245,37 @@ done
 RDROW=$(sed -n '/^## Knob table$/,/^## /p' "$TH" 2>/dev/null | grep -E '^\| `readiness`')
 { [ -n "$RDROW" ] && [ "$(printf '%s\n' "$RDROW" | trim_cell 3)$(printf '%s\n' "$RDROW" | trim_cell 4)$(printf '%s\n' "$RDROW" | trim_cell 5)" = 111 ] && [ "$(printf '%s\n' "$RDROW" | trim_cell 6)" != "—" ]; } \
   && ok "knob table: readiness is a singleton with a reason" || fail "knob table: no singleton row with a reason for readiness: '$RDROW'"
-# the command: a thin dispatch in standalone mode; fixes arrive with the fix loop (Task 4)
+# the command: a thin dispatch in standalone mode, fixes on unless --no-fix (Task 4)
 check "commands/readiness.md exists" test -f "$RDC"
 RDCT=$(tr '\n' ' ' 2>/dev/null < "$RDC" | sed 's/  */ /g')
-for tok in 'subagent_type: "readiness"' 'mode: standalone' '--base=<ref>' '--no-fix' 'fix: no' 'as `/adversarial-review` does' \
+for tok in 'subagent_type: "readiness"' 'mode: standalone' '--base=<ref>' '--no-fix' 'fix: no' 'fix: yes' 'as `/adversarial-review` does' \
            "Print the agent's reply verbatim" 'base: <sha> (merge-base with <ref>)'; do
   printf '%s' "$RDCT" | grep -qF -- "$tok" && ok "commands/readiness.md names '$tok'" || fail "commands/readiness.md never names '$tok'"
+done
+printf '%s' "$RDCT" | grep -qF 'not built yet' && fail "commands/readiness.md still runs fix mode as --no-fix (not built yet)" || ok "commands/readiness.md runs fix mode"
+# the fix loop (Task 4): the guide holds what the agent needs (the re-check, the standalone fix); the lead's
+# side lives in ai-workflow.md § Procedure step 7. One home per fact.
+RDGF=$(awk '/^## /{f=($0=="## Standalone fix");next} f' "$RDG" 2>/dev/null | tr '\n' ' ' | sed 's/  */ /g')
+for tok in 'fix: yes' 'fresh `coder`' '`FIX FROM READINESS`' 're-checks' 'readiness.max_iter' '/adversarial-review' 'never starts hunters' 'never sent to Coder'; do
+  printf '%s' "$RDGF" | grep -qF -- "$tok" && ok "guides/readiness.md § Standalone fix: '$tok'" || fail "guides/readiness.md § Standalone fix lacks '$tok'"
+done
+printf '%s' "$RDGT" | grep -qF 'fix: yes | no' && ok "guides/readiness.md § The brief: fix: yes | no" || fail "guides/readiness.md § The brief lacks 'fix: yes | no'"
+for tok in 'gate_iter' 'touched only tests and docs' 'the lead adds'; do
+  printf '%s' "$RDGT" | grep -qF -- "$tok" && fail "guides/readiness.md states the lead's rule '$tok' (its home is ai-workflow.md § Procedure step 7)" || ok "guides/readiness.md leaves '$tok' to ai-workflow.md"
+done
+RDAB=$(sed -n '/^## Boundaries/,/^## Procedure/p' "$RDA" 2>/dev/null | tr '\n' ' ' | sed 's/  */ /g')
+{ printf '%s' "$RDAB" | grep -qF '`coder` only with `fix: yes`' && ! printf '%s' "$RDAB" | grep -qF 'no judge and no Coder'; } \
+  && ok "readiness.md § Boundaries: coder only with fix: yes" || fail "readiness.md § Boundaries does not allow coder with fix: yes (or still forbids every Coder)"
+# real run (Task 4): a background dispatch let readiness end its turn before the prover replied, and it
+# handed back BLOCKED; its checkers and its Coder go out in the foreground, so the reply is the call's result
+RDA4=$(sed -n '/^4\. \*\*Dispatch/,/^5\. /p' "$RDA" 2>/dev/null | tr '\n' ' ')
+RDAF=$(sed -n '/^\*\*Fix\*\*/,/^## /p' "$RDA" 2>/dev/null | tr '\n' ' ')
+for sec in RDA4 RDAF; do
+  printf '%s' "${!sec}" | grep -qF 'run_in_background: false' && ok "readiness.md ${sec#RDA}: dispatches in the foreground (run_in_background: false)" || fail "readiness.md ${sec#RDA}: no foreground dispatch (a background one ends its turn before the reply)"
+done
+printf '%s' "$RDCT" | grep -qF 'run_in_background: false' && ok "commands/readiness.md dispatches readiness in the foreground" || fail "commands/readiness.md does not dispatch readiness in the foreground"
+for tok in 'subagent_type: "coder"' 'guide § Standalone fix'; do
+  printf '%s' "$RDT" | grep -qF -- "$tok" && ok "readiness.md names '$tok'" || fail "readiness.md never names '$tok'"
 done
 printf '%s' "$RDCT" | grep -qF 'list the open findings' && fail "commands/readiness.md still restates the findings (invites paraphrase)" || ok "commands/readiness.md does not restate the agent's reply"
 

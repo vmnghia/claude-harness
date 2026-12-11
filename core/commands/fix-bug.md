@@ -75,8 +75,8 @@ Missing bug ticket without `--spec` or `--resume` → stop with the final block,
   create the branch yourself. Always, even with `--auto`.
 - **Every later step** (coding, testing, reviewing, the switchboard, decisions with a
   **cost line** before every council round, owner pauses, the gate with its hunters at
-  `knobs.width.adversarial-reviewer` and its dry-check rounds, the report) runs where
-  [`feature-flow.md`](./feature-flow.md) § Where each phase runs puts it.
+  `knobs.width.adversarial-reviewer` and its dry-check rounds, the readiness step, the report)
+  runs where [`feature-flow.md`](./feature-flow.md) § Where each phase runs puts it.
 
 ## Resume
 
