@@ -41,6 +41,7 @@ reads it when the trigger applies.
 | [adversarial-review.md](./guides/adversarial-review.md) | `/adversarial-review`, adversarial-reviewer, review-judge, research-critic, research-judge, coder (findings-only mode), reviewer (§ Finding discipline) | running `/adversarial-review`, or dispatching a hunter or the judge directly |
 | [thoroughness.md](./guides/thoroughness.md) | `/adversarial-review`, `/feature-flow`, `/fix-bug`, `/research`, research-lead, adversarial-reviewer (§ Angles), research-critic (§ Angles) | parsing `--effort` / `--width` / `--dry` / `--max-agents`, or sizing a dispatch |
 | [agent-skills.md](./guides/agent-skills.md) | — | answering "can you do X / is there a skill for X", or recommending skills |
+| [readiness.md](./guides/readiness.md) | `/readiness`, readiness, test-prover, fact-checker (injected at dispatch) | running `/readiness` or the flow's readiness step |
 | [harness-maintenance.md](./guides/harness-maintenance.md) | main session | changing anything under `.claude/`, or explaining a hook denial |
 
 Packs list their guides the same way, in their indexes, with a `Surface` column ([harness-maintenance.md](./guides/harness-maintenance.md) § Packs).
@@ -52,6 +53,7 @@ Packs list their guides the same way, in their indexes, with a `Surface` column 
 | Team flow | planner (standby), coder, tester, reviewer: persistent peers, questions through the lead, councils for decisions; the adversarial review as the gate | `/planner`, `/coder`, `/tester`, `/reviewer`, `/feature-flow`, `/fix-bug` |
 | Adversarial review | adversarial-reviewer (×width per round, 2 by default), review-judge; coder in findings-only mode | `/adversarial-review` |
 | Research team | research-lead, searcher, web-reader, incident-investigator, repro-driver, designer, writer, research-critic, research-judge (the critique) | `/research` |
+| Readiness | readiness, test-prover, fact-checker: the final-tree checks before a merge request (also team-flow step 7) | `/readiness` |
 | Delegation | runner | dispatched directly ([delegation.md](./rules/delegation.md)) |
 
 `searcher`, `web-reader` and `runner` may be dispatched directly by the main session

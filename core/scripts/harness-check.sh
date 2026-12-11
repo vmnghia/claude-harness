@@ -2977,8 +2977,9 @@ done
 # CLAUDE.md is an index (Task 7): it loads into the main session and every agent without omitClaudeMd,
 # so the maintenance detail (loading classes, packs, the hooks table, maintaining) lives in
 # guides/harness-maintenance.md, which the main session Reads when it changes .claude/ or explains a denial
+CLAUDE_MD_MAX=7000   # § 5n pins the value: raising it is a deliberate edit of both
 CMB=$(wc -c < "$H/CLAUDE.md"); CMB=${CMB// /}
-[ "$CMB" -le 6500 ] && ok "CLAUDE.md is $CMB bytes, within its 6,500 ceiling" || fail "CLAUDE.md is $CMB bytes, over its 6,500 ceiling (move detail to guides/harness-maintenance.md)"
+[ "$CMB" -le "$CLAUDE_MD_MAX" ] && ok "CLAUDE.md is $CMB bytes, within its $CLAUDE_MD_MAX-byte ceiling" || fail "CLAUDE.md is $CMB bytes, over its $CLAUDE_MD_MAX-byte ceiling (move detail to guides/harness-maintenance.md)"
 # The core rules marked load: always load into every session and most agents. CLASS1_MAX is their sum when
 # this landed (42,350 bytes on 2026-12-08), rounded up to the next 100. Raising it is a deliberate act: an
 # edit to this number, reviewed like any other, not a side effect of a growing rule.
@@ -3558,6 +3559,24 @@ if [ "$H" = "$ROOT/core" ]; then
   for tok in '`related_repos`' '[{"name", "path", "branch"}]' 'fetch origin <branch>'; do
     printf '%s' "$PTT" | grep -qF -- "$tok" && ok "project template names '$tok' beside the key" || fail "project template never names '$tok'"
   done
+fi
+# the index (Task 6): CLAUDE.md lists the three agents, /readiness and the guide; the new rows raised its
+# ceiling from 6,500 to 7,000 bytes, once (§ 5m holds the check; this pins the value)
+RDAROW=$(sed -n '/^## Agents and commands$/,/^## /p' "$H/CLAUDE.md" | grep -E '^\|.*`/readiness`' | head -1)
+RDGROW=$(grep -F '| [readiness.md](./guides/readiness.md) |' "$H/CLAUDE.md" | head -1)
+for a in readiness test-prover fact-checker; do
+  printf '%s\n' "$RDAROW" | trim_cell 3 | grep -qE "(^|[ ,(])$a([ ,):]|$)" && ok "CLAUDE.md agents table: the /readiness row lists $a" || fail "CLAUDE.md agents table: no row with /readiness listing $a: '$RDAROW'"
+  printf '%s\n' "$RDGROW" | trim_cell 3 | grep -qE "(^|[ ,(])$a([ ,):]|$)" && ok "CLAUDE.md guides table: the readiness.md row names $a" || fail "CLAUDE.md guides table: no readiness.md row naming $a: '$RDGROW'"
+done
+printf '%s\n' "$RDAROW" | trim_cell 4 | grep -qF '`/readiness`' && ok "CLAUDE.md agents table: /readiness is in the entry-points cell" || fail "CLAUDE.md agents table: /readiness is not an entry point: '$RDAROW'"
+printf '%s\n' "$RDGROW" | trim_cell 3 | grep -qF '`/readiness`' && ok "CLAUDE.md guides table: the readiness.md row names /readiness" || fail "CLAUDE.md guides table: the readiness.md row does not name /readiness: '$RDGROW'"
+[ "$CLAUDE_MD_MAX" = 7000 ] && ok "CLAUDE.md ceiling is 7,000 bytes (raised from 6,500 for the readiness rows)" || fail "CLAUDE.md ceiling is $CLAUDE_MD_MAX, want 7000 (§ 5m)"
+HMRC=$(sed -n '/^## Role context$/,/^## /p' "$HM" | tr '\n' ' ')
+for tok in '`readiness`' '`test-prover`' '`fact-checker`' '`guides/readiness.md`'; do
+  printf '%s' "$HMRC" | grep -qF -- "$tok" && ok "harness-maintenance.md § Role context names $tok" || fail "harness-maintenance.md § Role context never names $tok"
+done
+if [ "$H" = "$ROOT/core" ]; then
+  grep -qF '`/readiness`' "$ROOT/README.md" && ok "README.md describes /readiness" || fail "README.md never names /readiness"
 fi
 
 echo "== 6. Spec/plan pair naming =="

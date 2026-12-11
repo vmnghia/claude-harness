@@ -8,6 +8,10 @@ production web app, then made project-agnostic.
   `/coder`, `/tester`, `/reviewer`) or end to end (`/feature-flow`), with fix loops and iteration
   caps. For a bug, `/fix-bug` runs the same team from the diagnosis to a fix proven against its
   repro: red before the fix, green after. Agents never commit, push or create branches.
+- **Readiness:** before a merge request, `/readiness` (also the last check of `/feature-flow` and
+  `/fix-bug`) looks at the final tree: code changed since its last review, changed lines no test
+  would notice when broken, and doc lines that are no longer true. Unless `--no-fix`, a fresh Coder
+  fixes what it finds; it writes a short note for the merge request.
 - **Research team:** `/research` frames a question with you, then a lead dispatches a searcher,
   a web reader, an incident investigator (with a browser repro driver), a designer and a writer,
   and writes a findings file where every claim carries its provenance.
@@ -113,7 +117,7 @@ core/                 installed to <repo>/.claude/
                       maintenance, Read only by the agents, commands or sessions that need them
   hooks/              enforcement + session context; hooks/lib/project-config.cjs reads project.md
   templates/          spec, findings, capture sheet
-  scripts/            harness-check, verify-quote, prune-session
+  scripts/            harness-check, verify-quote, prune-session; prover and tree-delta (readiness)
   skills/             bundled skills
   vendor/             js-yaml 4.1.0 (MIT), for the quote gate
 packs/<name>/         stack packs (browser, node-ts, react, nextjs); each mirrors .claude/ and
