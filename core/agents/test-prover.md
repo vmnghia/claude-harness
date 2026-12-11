@@ -33,7 +33,16 @@ worktree is not yours: leave it (the next `prover.cjs open` removes the ones who
 - `base`: the diff base (a ref or commit). **Required.**
 - `source_tree`: absolute path of the tree under test. Absent: the repository root of your
   working directory.
-- `focus` (optional): files to limit the mutants to.
+- `focus` (optional): files to limit the mutants to. With `recheck`, fresh mutants go only on
+  the hunks of `focus` files, and none when it is empty.
+- `recheck` (optional, a re-check): `[{id, mutant}]`, each fixed finding's own mutant, the
+  unified diff from its `evidence` (rebuild it against the current file when it no longer
+  applies as written), or `{id, test}` for a `never-fails` finding. Try each entry as its own
+  mutant first, before any fresh one; they count toward `max_mutants`. A `{id, test}` entry
+  tries the `revert` of each non-test hunk of the files that test covers, and is `killed` when
+  the test fails under one of them. Report one `rechecked` entry per `recheck` entry.
+- `focus_tests` (optional, a re-check): the test files the fix added or changed. Step 6 judges
+  `never-fails` only for the tests in them.
 
 No `base`: `BLOCKED` with `block_reason: "malformed brief: no base"`.
 
@@ -98,7 +107,8 @@ timeout: the script's own timeout kills the whole process group and restores the
    - The result is the script's `result`: `killed | survived | not_run`. Keep its `reason`.
    - `"clean": false` → stop: close, `BLOCKED`, `block_reason: worktree not restored`.
      `left_running` above 0 → name it in `notes`.
-6. **Tests that never fail.** For each test the diff added or changed: if no killed mutant's
+6. **Tests that never fail.** For each test the diff added or changed (on a re-check: each test
+   in `focus_tests`, none when it is absent): if no killed mutant's
    `tail` shows it failing, it is `never-fails`. A tail that does not say which tests failed is
    not evidence either way: re-run that mutant with the single test file before you decide.
 7. **Close.** `node .claude/scripts/prover.cjs close --worktree <worktree>` → `{"removed": true}`.
@@ -135,6 +145,7 @@ baseline: {exit: 0, seconds: 12.3}      # null when skipped before it ran
 mutants:
   - {id: M1, file: src/x.ts, line: 42, kind: revert | negate | constant | remove-call, result: killed | survived | not_run, tests_run: [test/x.test.ts], command: <the --cmd>}
 findings: []           # {id, check: prover, severity: major | minor, file, line, issue, evidence, state: open}
+rechecked: []          # a re-check only: {id, result: killed | survived | not_run, mutant: M<n>}, one per recheck entry
 notes: []
 worktree_removed: true # no worktree of yours is left (also true when none was opened)
 block_reason: null

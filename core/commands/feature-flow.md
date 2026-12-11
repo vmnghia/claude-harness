@@ -75,7 +75,8 @@ requirement without `--resume` → stop with the final block, `status: NEEDS_CLA
   after each gate fix, `gate_iter` counted here. A hunt reply's `questions[]` go to Coder by id
   and the answers into the cross-examination message.
 - **Readiness:** the guide § Procedure step 7, after the gate: `Agent` with
-  `subagent_type: "readiness"` in flow mode; Coder resumed by id with "FIX FROM READINESS", the
+  `subagent_type: "readiness"` in flow mode, in the foreground (`run_in_background: false` when
+  the tool takes it), and wait for its reply; Coder resumed by id with "FIX FROM READINESS", the
   readiness agent resumed by id with the fixed ids, and a gate round in this session for a
   `delta` finding. The loop's rules and cap are the guide's.
 - **Report:** in this session, the guide § Procedure step 8, then the final block.

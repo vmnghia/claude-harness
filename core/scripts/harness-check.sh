@@ -734,7 +734,7 @@ CDI=$(sed -n '/^## Input/,/^## Procedure/p' "$H/agents/coder.md" | tr '\n' ' ' |
 CDF=$(printf '%s' "$CDI" | grep -oE '\*\*`FIX FROM ADVERSARIAL REVIEW`\*\*.{0,600}' | head -1)
 printf '%s' "$CDF" | grep -qF '**`FIX FROM READINESS`** with a `readiness_file` path' \
   && ok "coder.md § Input lists FIX FROM READINESS (readiness_file) beside FIX FROM ADVERSARIAL REVIEW" || fail "coder.md § Input does not list FIX FROM READINESS with a readiness_file beside FIX FROM ADVERSARIAL REVIEW"
-for tok in 'never edit the readiness file' 'kills the named mutant' 'corrected doc line' 'never sent to Coder'; do
+for tok in 'never edit the readiness file' 'kills the named mutant' 'corrected doc line' 'never sent to Coder' 'A `never-fails` finding is fixed by strengthening that test'; do
   printf '%s' "$CDI" | grep -qF -- "$tok" && ok "coder.md § Input, FIX FROM READINESS: '$tok'" || fail "coder.md § Input, FIX FROM READINESS lacks '$tok'"
 done
 sed -n '/^## Procedure/,/^## Bash whitelist/p' "$H/agents/coder.md" | tr '\n' ' ' | grep -qF '`FIX FROM READINESS`' \
@@ -1441,15 +1441,38 @@ PRS=$(sed -n '/^## Procedure/,/^## Bug mode/p' "$WF" | grep -nE '^[0-9]+\. \*\*(
   && ok "ai-workflow.md § Procedure: 6 Gate, 7 Readiness, 8 Finish, in that order" || fail "ai-workflow.md § Procedure steps are '$PRS', want 6 Gate, 7 Readiness, 8 Finish in order"
 RDS=$(sed -n '/^7\. \*\*Readiness\.\*\*/,/^8\. \*\*Finish/p' "$WF" | sed '$d' | tr '\n' ' ' | sed 's/  */ /g')
 for tok in 'step: readiness' 'mode: flow' 'may_dispatch' '`dispatched`' 'FIX FROM READINESS' 'readiness_file' 'fixed: [' \
-           'one gate round' 'as its `delta:`' 'gate_iter++' 'touched only tests and docs raises no `delta` finding' \
-           'readiness.max_iter' 'usual status' 'open findings' 'block_reason' 'guides/readiness.md'; do
+           'one gate round' 'gate_iter++' 'touched only tests and docs raises no `delta` finding' \
+           'readiness.max_iter' 'usual status' 'open findings' 'block_reason' 'guides/readiness.md' \
+           'wait for its block' \
+           '§ The loop step 5 does' 'take the snapshot `r<N+1>`' '`## Superseded final (r<N>)`' 'until the round'"'"'s exit writes a new `## Final`' \
+           'rises by one at this dispatch' 'minus the previous block'"'"'s' 'as the gate counts them' \
+           'A round that changed nothing' 'each open finding listed with its reason' 'A Coder `BLOCKED` ends the step' \
+           'resume Tester' 'of every gate fix in 2 together' 'readiness.rounds++'; do
   printf '%s' "$RDS" | grep -qF -- "$tok" && ok "ai-workflow.md § Procedure step 7 (Readiness): '$tok'" || fail "ai-workflow.md § Procedure step 7 (Readiness) lacks '$tok'"
+done
+# fix round 1: the delta round takes the gate's own snapshot and delta (I1); the count rises by increments (I3);
+# the flow cannot have REVIEWED (M1)
+for tok in 'plus the code files Coder just changed' 'its count before this step' '`REVIEWED`'; do
+  printf '%s' "$RDS" | grep -qF -- "$tok" && fail "ai-workflow.md § Procedure step 7 still says '$tok'" || ok "ai-workflow.md § Procedure step 7 no longer says '$tok'"
+done
+printf '%s\n' "$(sed -n '/^state:/,/^```/p' "$WF")" | grep -qF '  readiness: {agent: <id>, file: <readiness_file>, rounds: <n>}' \
+  && ok "state block records the readiness agent, file and fix rounds (M5)" || fail "state block lacks '  readiness: {agent: <id>, file: <readiness_file>, rounds: <n>}'"
+RSM=$(sed -n '/^### Resume/,/^## Procedure/p' "$WF" | tr '\n' ' ' | sed 's/  */ /g')
+for tok in 'At `step: readiness`' 'without `## Final`' 'adversarial-review.md) § Resume' 'the recorded `readiness_file`' '`rounds` counts on'; do
+  printf '%s' "$RSM" | grep -qF -- "$tok" && ok "ai-workflow.md § Resume at step: readiness: '$tok'" || fail "ai-workflow.md § Resume at step: readiness lacks '$tok'"
 done
 sed -n '/^8\. \*\*Finish/,/^## Bug mode/p' "$WF" | tr '\n' ' ' | grep -qF 'readiness note' \
   && ok "ai-workflow.md § Procedure step 8 (Finish): the recap carries the readiness note" || fail "ai-workflow.md § Procedure step 8 (Finish): the recap lacks the readiness note"
 for tok in 'subagent_type: "readiness"' 'FIX FROM READINESS' '§ Procedure step 7' '§ Procedure step 8'; do
   grep -qF -- "$tok" "$FF" && ok "feature-flow mentions $tok" || fail "feature-flow never mentions $tok"
 done
+FFR=$(sed -n '/^- \*\*Readiness:\*\*/,/^- \*\*Report/p' "$FF" | tr '\n' ' ')
+{ printf '%s' "$FFR" | grep -qF 'run_in_background: false' && printf '%s' "$FFR" | grep -qF 'wait for its reply'; } \
+  && ok "feature-flow: readiness is dispatched in the foreground and waited for (M6)" || fail "feature-flow: the readiness dispatch is not foreground with a wait for its reply"
+if [ "$H" = "$ROOT/core" ]; then
+  sed -n '/^### 5\. Where it runs/,/^### 6\./p' "$ROOT/docs/2026-12-10-readiness-design.md" | tr '\n' ' ' | grep -qF 'only after a gate that exits `APPROVED`' \
+    && ok "readiness design § 5 records that the step runs only after an approved gate" || fail "readiness design § 5 does not record that the step runs only after an approved gate"
+fi
 grep -qF 'readiness.max_iter' "$FF" && fail "feature-flow restates the readiness loop (its rules live in ai-workflow.md § Procedure step 7)" || ok "feature-flow points at the readiness loop, restates none of it"
 
 grep -qF 'Team flow' "$H/CLAUDE.md" && ok "CLAUDE.md names the team flow" || fail "CLAUDE.md still calls it a feature workflow pipeline"
@@ -3274,6 +3297,20 @@ for sec in RDA4 RDAF; do
   printf '%s' "${!sec}" | grep -qF 'run_in_background: false' && ok "readiness.md ${sec#RDA}: dispatches in the foreground (run_in_background: false)" || fail "readiness.md ${sec#RDA}: no foreground dispatch (a background one ends its turn before the reply)"
 done
 printf '%s' "$RDCT" | grep -qF 'run_in_background: false' && ok "commands/readiness.md dispatches readiness in the foreground" || fail "commands/readiness.md does not dispatch readiness in the foreground"
+RDGC=$(awk '/^## /{f=($0=="## Re-check");next} f' "$RDG" 2>/dev/null | tr '\n' ' ' | sed 's/  */ /g')
+for tok in '`recheck:`' 'own mutant' 'only when that mutant is now `killed`' 'Fresh mutants go only on hunks of the `code` files the fix changed' '`never-fails` is judged only for the tests the fix added or changed'; do
+  printf '%s' "$RDGC" | grep -qF -- "$tok" && ok "guides/readiness.md § Re-check: '$tok'" || fail "guides/readiness.md § Re-check lacks '$tok'"
+done
+printf '%s' "$RDGT" | grep -qF 'readiness_file: <path>' && ok "guides/readiness.md § The brief: readiness_file (a flow resume continues the file)" || fail "guides/readiness.md § The brief lacks 'readiness_file: <path>'"
+TPA="$AG/test-prover.md"
+TPB=$(sed -n '/^## The brief/,/^## Before anything runs/p' "$TPA" 2>/dev/null | tr '\n' ' ' | sed 's/  */ /g')
+for tok in '`recheck`' '{id, mutant}' '`focus_tests`' 'its own mutant first'; do
+  printf '%s' "$TPB" | grep -qF -- "$tok" && ok "test-prover.md § The brief: '$tok'" || fail "test-prover.md § The brief lacks '$tok'"
+done
+grep -qF 'rechecked: []' "$TPA" 2>/dev/null && ok "test-prover status block carries rechecked: []" || fail "test-prover status block lacks 'rechecked: []'"
+sed -n '/^6\. \*\*Tests that never fail/,/^7\. /p' "$TPA" | tr '\n' ' ' | grep -qF '`focus_tests`' && ok "test-prover step 6: never-fails only for focus_tests on a re-check" || fail "test-prover step 6 judges never-fails for every test on a re-check"
+printf '%s' "$RDA4" | grep -qF '`recheck:`' && ok "readiness.md step 4 passes recheck: on a re-check" || fail "readiness.md step 4 never passes recheck:"
+printf '%s' "$RDT" | grep -qF 'survivor of the same kind on the same hunk' && fail "readiness.md still marks a P id fixed without re-applying its mutant" || ok "readiness.md no longer marks a P id fixed by 'no survivor of the same kind'"
 for tok in 'subagent_type: "coder"' 'guide § Standalone fix'; do
   printf '%s' "$RDT" | grep -qF -- "$tok" && ok "readiness.md names '$tok'" || fail "readiness.md never names '$tok'"
 done

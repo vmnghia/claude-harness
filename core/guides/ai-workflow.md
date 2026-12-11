@@ -132,6 +132,7 @@ state:
   test_iter: 0
   review_iter: 0
   gate_iter: 0
+  readiness: {agent: <id>, file: <readiness_file>, rounds: <n>}   # step 7: its agent, its file, fix rounds done
   bug_ticket: FRONT-XXXX          # bug mode only, as the three lines below
   fix_ticket: FRONT-YYYY
   investigations: [<folder>, …]   # newest first
@@ -244,6 +245,10 @@ the full `decisions` list and the standby brief; write the new roster; restart t
 told what the previous Coder reported). `test_iter`, `review_iter` and `gate_iter` are kept.
 `knobs` and `source_tree` are kept, never re-resolved; the gate's case file copies it. A `QUESTION` or `OBJECTION` that was open is re-raised by the
 re-dispatched peer if it still applies. The gate resumes per [adversarial-review.md](./adversarial-review.md) § Resume.
+At `step: readiness`, a case file without `## Final` (a step 7 gate round under way) is finished
+first, per [adversarial-review.md](./adversarial-review.md) § Resume; then a fresh `readiness` is
+dispatched with the recorded `readiness_file`, which it continues, and `rounds` counts on
+toward the cap.
 
 ## Procedure
 
@@ -289,28 +294,37 @@ rather than discovering it mid-gate.
    (`--max-gate-iter`, default 2) → `REVIEW_LIMIT_REACHED` with the summary naming the gate.
    `ESCALATED`/`STALEMATE` at blocker/major → the owner, or `NEEDS_OWNER` under `--auto`. The
    gate's breaker → `STALLED`.
-7. **Readiness.** Only after a gate that exits `APPROVED` (or `REVIEWED` with nothing at
-   blocker/major); any other exit goes to step 8. `step: readiness`. Dispatch `Agent(readiness)`
-   with `mode: flow`, the gate's `base`, the `branch`, `source_tree` when set, `run_document`
-   and `may_dispatch`: what the agent ceiling leaves once this dispatch is counted (no room for
-   it: step 8, the recap saying readiness was cut at the agent ceiling). Its checks,
-   shapes and readiness file are [readiness.md](./readiness.md)'s (`guides/readiness.md`). After
-   each of its blocks the run's count is its count before this step, plus one, plus the block's
-   `dispatched` (it counts every iteration). `READY` → step 8. `BLOCKED` → step 8, the recap
-   quoting its `block_reason` (`agent ceiling`: no room for its checkers). `FINDINGS` → a fix
-   round, at most `readiness.max_iter` rounds (readiness.md § Re-check):
+7. **Readiness.** Only after a gate that exits `APPROVED`; any other exit goes to step 8.
+   `step: readiness`. Dispatch `Agent(readiness)` and wait for its block, with `mode: flow`, the
+   gate's `base`, the `branch`, `source_tree` when set, `run_document` and `may_dispatch`: what
+   the agent ceiling leaves once this dispatch is counted (no room for it: step 8, the recap
+   saying readiness was cut at the agent ceiling). Record its id and its `readiness_file` in the
+   state block's `readiness:`. Its checks, shapes and readiness file are
+   [readiness.md](./readiness.md)'s (`guides/readiness.md`). The run's count rises by one at this
+   dispatch and, after each of its blocks, by that block's `dispatched` minus the previous
+   block's; the gate round's dispatches count as the gate counts them. `READY` → step 8.
+   `BLOCKED` → step 8, the recap quoting its `block_reason` (`agent ceiling`: no room for its
+   checkers). `FINDINGS` → a fix round, `readiness.rounds++`, at most `readiness.max_iter` rounds
+   (readiness.md § Re-check):
    1. Open findings other than `delta` → resume Coder with `FIX FROM READINESS`, the
-      `readiness_file` and those findings (`agents/coder.md` § Input).
-   2. An open `delta` finding → one gate round (adversarial-review.md § A round, then § The loop)
-      with those files, plus the code files Coder just changed, as its `delta:`, `gate_iter++`.
-      Its hunters hunt the new code; they never run the readiness checks. It runs only when it
-      fits `--max-gate-iter` and the ceiling, else the finding stays open. Its fixes and its exit
-      follow step 6; an exit other than `APPROVED` ends the loop with that status.
-   3. Resume `readiness` by id with `fixed: [<ids>]` (those of 1 and 2), Coder's
-      `changed_files` and the new `may_dispatch`; it re-checks.
-   A fix that touched only tests and docs raises no `delta` finding, so no gate round follows
-   it; code a fix changed comes back as one. At the cap the flow ends with its usual status,
-   the open findings listed by id in the recap.
+      `readiness_file` and those findings (`agents/coder.md` § Input). A Coder `BLOCKED` ends the
+      step: step 8, its blockers in the recap. A fix that changed a non-test code file → resume
+      Tester, unless `--no-test`, as step 6 does after a gate fix.
+   2. An open `delta` finding → one gate round, `gate_iter++`, only when it fits
+      `--max-gate-iter` and the ceiling (else the finding stays open). It starts as
+      adversarial-review.md § The loop step 5 does: rewrite `round`, take the snapshot `r<N+1>`
+      and the delta against `r<N>` by that rule. The case file's `## Final` heading becomes
+      `## Superseded final (r<N>)`, so readiness counts the case file unfinished until the
+      round's exit writes a new `## Final`. Then § A round and § The loop: its hunters hunt the
+      new code and never run the readiness checks; its fixes and its exit follow step 6, and an
+      exit other than `APPROVED` ends the loop with that status.
+   3. Resume `readiness` by id with `fixed: [<ids>]` (those of 1 and 2), the `changed_files` of
+      1 and of every gate fix in 2 together, and the new `may_dispatch`; it re-checks.
+   A round that changed nothing (no file changed and no gate round ran: every finding
+   `not_applicable`, or the gate round did not fit) ends the step: step 8, each open finding
+   listed with its reason. A fix that touched only tests and docs raises no `delta` finding, so
+   no gate round follows it; code a fix changed comes back as one. At the cap the flow ends with
+   its usual status, the open findings listed by id in the recap.
 8. **Finish.** `step: done`. Recap: spec and plan paths, run-document, case-file and readiness-file
    paths, `changed_files[]`, the three counters, every decision with `by:` and who it applied to,
    the assumptions, the scenarios Tester could not run (not verified, each with its reason),

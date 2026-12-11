@@ -186,6 +186,8 @@ Four merge requests the owner named, each compared with its review case file (20
     findings are tests and docs. Only when a fix changes non-test code does the re-check raise a
     `delta` finding for those files, which costs one more gate round within the same cap.
   - At the cap the flow ends as it does today, with the open findings listed in the recap.
+  - The step runs only after a gate that exits `APPROVED`: a tree that failed its gate is not
+    ready, and a delta round would not fit the gate cap.
 - **By hand:** `/readiness [--base=<ref>] [--no-fix]`, a thin command that dispatches the agent in
   `standalone` mode. With fixes on, the agent dispatches a fresh Coder itself in findings-only
   mode and re-checks. A `delta` finding is reported with the command that reviews the delta; the

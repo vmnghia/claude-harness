@@ -3,8 +3,8 @@
 The last checks before a merge request, run on the tree as it is now (design:
 `docs/2026-12-10-readiness-design.md` in the harness repo). The `readiness` agent owns them: it
 runs the `delta` check itself and dispatches `test-prover` for the `prover` check. This guide
-holds the shapes and rules they share; each agent's procedure is in its own file. It is
-injected at dispatch for `readiness` and `test-prover` (`hooks/role-context.json`).
+holds the shapes and rules they share. It is injected at dispatch for `readiness` and
+`test-prover` (`hooks/role-context.json`).
 
 Consumers: `readiness`, `test-prover`, `/readiness`.
 
@@ -20,6 +20,7 @@ source_tree: <absolute path>   # optional: absent, the repository root of the wo
 fix: yes | no             # standalone only (§ Standalone fix)
 run_document: <path>      # flow only
 may_dispatch: <n>         # flow only: agents the run may still dispatch; absent, no limit
+readiness_file: <path>    # flow resume: continue this file
 ```
 
 ## The checks
@@ -131,14 +132,17 @@ findings by id; the date. It claims nothing a check did not do.
 Resumed with `fixed: [<ids>]` and the fix's `changed_files` (by a flow's lead, or after its own
 Coder: § Standalone fix), `readiness` re-runs only the checks whose inputs the fix touched:
 
-- `delta` every time (it is a script): code changed by the fix is code the review never saw;
+- `delta` every time: code changed by the fix is code the review never saw;
 - `prover` when `changed_files` holds a `code` or `test` file (`tree-delta.sh`'s kinds), with
-  `focus` = the files of the fixed `P` findings plus the `code` files changed.
+  `recheck:` each fixed `P` finding's own mutant (its `evidence` diff; a `never-fails` one: its
+  test), `focus` the `code` files changed and `focus_tests` the test files changed.
 
-A finding whose check re-ran and no longer reproduces becomes `fixed`; one that still does stays
-`open`; a new one gets the next id. Each re-check is `iteration + 1`. At most
-`readiness.max_iter` re-checks (`project.md`; default 2): at the cap, report what is still
-`open`.
+A fixed `P` id is `fixed` only when that mutant is now `killed` (a `never-fails` test: it now
+fails under one), else `open`. Fresh mutants go only on hunks of the `code` files the fix
+changed; `never-fails` is judged only for the tests the fix added or changed. A `D` id is
+`fixed` when `delta` lists none of its code. A new finding gets the next id. Each re-check is
+`iteration + 1`, at most `readiness.max_iter` (`project.md`; default 2): at the cap, report what
+is still `open`.
 
 ## Standalone fix
 

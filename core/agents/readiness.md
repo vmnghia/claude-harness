@@ -40,6 +40,8 @@ the status block, the readiness note and the re-check. If you do not see a line 
    (`git -C <source_tree> rev-parse --verify <base>^{commit}`); it does not resolve → `BLOCKED`.
    `branch` absent: `git -C <source_tree> branch --show-current` (empty: a detached head, which
    no case file names).
+   `readiness_file` given (a flow resume): read that file's block and continue it, its ids,
+   `iteration` and `dispatched` carried on, as a re-check (below) with the brief's `fixed:`.
 2. **The change.** `git -C <source_tree> diff --stat <base> -- . ':!.claude'` and
    `git -C <source_tree> ls-files --others --exclude-standard -- . ':!.claude'`. Both
    empty → `BLOCKED`, `block_reason: "no diff against <base>"`; nothing dispatched, no file.
@@ -54,8 +56,8 @@ the status block, the readiness note and the re-check. If you do not see a line 
    the checkers in one message, in the foreground (`run_in_background: false` when the tool
    takes it), so each reply comes back as its call's result: `Agent` with
    `subagent_type: "test-prover"` and the brief `base: <resolved sha>`, `source_tree: <path>`
-   (always: you pass it on), plus `focus:` on a re-check (guide § Re-check). Count each dispatch
-   in `dispatched`. Never send the same brief twice.
+   (always: you pass it on), plus, on a re-check, `recheck:`, `focus:` and `focus_tests:` (guide
+   § Re-check). Count each dispatch in `dispatched`. Never send the same brief twice.
 5. **The delta check**, before or after the dispatch:
    `cd <source_tree> && bash <session root>/.claude/scripts/tree-delta.sh <case-file base> <snapshot>`,
    with absolute paths and the case file's own `base:` (the snapshot was taken against it;
@@ -78,10 +80,10 @@ the status block, the readiness note and the re-check. If you do not see a line 
    block) and reply with the status block, the readiness note in its `note: |`.
 
 **Re-check.** Resumed with `fixed: [<ids>]` by a flow's lead, or after your own Coder (**Fix**),
-follow guide § Re-check:
-re-run `delta`, and the prover only when the fix touched code or tests (else step 4 dispatches
-nothing and `prover` keeps its earlier result); steps 4 to 8 again with `iteration + 1`. A fixed `P` id stays `open` when the re-run reports a survivor of the same kind
-on the same hunk, else it becomes `fixed`. Never past `readiness.max_iter` (read with
+follow guide § Re-check: re-run `delta`, and the prover only when the fix touched code or tests
+(else step 4 dispatches nothing and `prover` keeps its earlier result); steps 4 to 8 again with
+`iteration + 1`. Each fixed `P` id takes its state from the prover's `rechecked` entry for it
+(guide § Re-check). Never past `readiness.max_iter` (read with
 `node .claude/hooks/lib/project-config.cjs readiness`; null means 2).
 
 **Fix** (standalone, `fix: yes`; guide § Standalone fix). While a finding other than `delta` is
