@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# PreToolUse(Bash) hook — the Bash boundary for adversarial-reviewer, review-judge, research-critic
-# and research-judge.
+# PreToolUse(Bash) hook — the Bash boundary for adversarial-reviewer, review-judge, research-critic,
+# research-judge and fact-checker.
 # Registered in settings.json for every Bash call; it reads the call's `agent_type` and allows
 # everything from any other caller (the main session, Coder, the research team). A hook in an
 # agent file's own frontmatter never fired for PreToolUse here (measured 2026-10-22, Claude Code
@@ -42,6 +42,12 @@
 #     words (the URL and the quote, each built from "…", '…', backslash-escaped characters and
 #     unquoted characters without * ? [, so 'don'\''t' is one word)
 #   Compound commands are split at separators outside quotes only (`grep 'a; b'` is one command).
+#   - fact-checker: read-only git only, nothing else above (no filter, script, cd, heredoc or redirect
+#     but to /dev/null or an fd): the git rules above plus `git grep` (never -O) and `git ls-tree`
+#     (a real run asked for it, 2026-12-11: does a path exist at origin/<branch>), and git runs only in
+#     this repo (the project root, a folder under it, or a linked worktree of it, by realpath) or in a
+#     `related_repos` path of .claude/project.md (by realpath; a relative path is from the project
+#     root). It never fetches: the readiness agent fetches each related repo before dispatching it.
 # Denied: any other command word, any redirect (`&>`, `1&>`, `>|`, `<>` too; every unquoted `>`
 # is checked) outside the scratchpad or /dev/null, `$(`, backticks, `${`, env assignments,
 # unquoted heredocs and any heredoc but `<<'WORD'` / `<<"WORD"` (no `<<-`; a `<<` inside quotes is
@@ -56,7 +62,7 @@
 INPUT=$(cat)
 
 deny() {
-  echo "review-bash-gate: DENIED — $1. Hunters, the review judge and the research critic/judge may run only read-only git and throwaway scripts under the session scratchpad; the research critic/judge may also run git grep and verify-quote.sh (policy: .claude/guides/adversarial-review.md § Tool boundaries; this is policy, not an error — do not retry the same command)" >&2
+  echo "review-bash-gate: DENIED — $1. Hunters, the review judge and the research critic/judge may run only read-only git and throwaway scripts under the session scratchpad; the research critic/judge may also run git grep and verify-quote.sh; the fact checker runs read-only git only, in this repo and its related_repos (policy: .claude/guides/adversarial-review.md § Tool boundaries; this is policy, not an error — do not retry the same command)" >&2
   exit 2
 }
 
@@ -77,7 +83,7 @@ VERDICT=$(printf '%s' "$INPUT" | node -e '
   });
   var path = require("path"), fs = require("fs");
 
-  var GATED = { "adversarial-reviewer":1, "review-judge":1, "research-critic":1, "research-judge":1 };
+  var GATED = { "adversarial-reviewer":1, "review-judge":1, "research-critic":1, "research-judge":1, "fact-checker":1 };
   // The one script research-critic/research-judge may run, with exactly a URL and a quote after it.
   var VQ_PATH = /^(\.\/|\/[^\s]+\/)?\.claude\/scripts\/verify-quote\.sh$/;
   // One shell word in pieces, as bash reads it: "…" (no backslash), \x27…\x27, a backslash-escaped
@@ -145,7 +151,7 @@ VERDICT=$(printf '%s' "$INPUT" | node -e '
   // Every unquoted `>` is a redirect operator (`>`, `>>`, `>|`, `&>`, `N>`, `<>`); its target must be
   // the scratchpad or /dev/null, and `>&N` / `>&-` fd dups are fine. Scanning the whole command
   // instead of matching a prefix pattern per segment closes `1&>file` and `>|file` (measured 2026-10-26).
-  function redirects(shell, bare) {
+  function redirects(shell, bare, noScratch) {
     for (var i = bare.indexOf(">"); i >= 0; i = bare.indexOf(">", i + 1)) {
       if (bare[i - 1] === ">") continue;
       var k = i + 1;
@@ -156,8 +162,8 @@ VERDICT=$(printf '%s' "$INPUT" | node -e '
       while (e < bare.length && !/[\s;&|<>()]/.test(bare[e])) e++;
       var t = shell.slice(k, e).replace(/["\x27\\]/g, "");
       if (dup && /^(\d+|-)$/.test(t)) continue;
-      if (t === "/dev/null" || isScratch(t)) continue;
-      return "redirect to " + (t || "nothing") + " (only the session scratchpad or /dev/null)";
+      if (t === "/dev/null" || (isScratch(t) && !noScratch)) continue;
+      return "redirect to " + (t || "nothing") + (noScratch ? " (fact-checker writes nothing: only /dev/null)" : " (only the session scratchpad or /dev/null)");
     }
     return "";
   }
@@ -183,6 +189,7 @@ VERDICT=$(printf '%s' "$INPUT" | node -e '
     //    exactly equal to it. A `<<` inside quotes is no heredoc to bash (measured 2026-11-05: a
     //    quoted one hid a real command); `<<-` ends at a tab-indented line; `<<\x27E\x27X` ends at EX.
     var shell = cmd, at = heredocAt(cmd);
+    if (at >= 0 && who === "fact-checker") return "a heredoc (fact-checker writes nothing and runs read-only git only)";
     if (at >= 0) {
       var rest = cmd.slice(at);
       if (/^<<-/.test(rest)) return "<<- heredoc (it ends at a tab-indented line); use <<\x27EOF\x27";
@@ -215,7 +222,7 @@ VERDICT=$(printf '%s' "$INPUT" | node -e '
     if (/&/.test(bare.replace(/&&|[<>]&(\d+|-)|&>>?/g, ""))) return "a lone & (it would run the next command unchecked)";
     if (/\$["\x27]/.test(bare)) return "$\x27…\x27 / $\"…\" quoting (its escapes hide what the program receives)";
     if (/\{[^\s}]*(,|\.\.)/.test(bare)) return "brace expansion {a,b} / {1..3} (it turns one word into several)";
-    var rd = redirects(shell, bare); if (rd) return rd;
+    var rd = redirects(shell, bare, who === "fact-checker"); if (rd) return rd;
     // 4. Every segment of a compound command must pass. Separators are found in `bare`, so a `;`,
     //    `|` or `&&` inside quotes stays in its word (a quote with `;` was split and denied:
     //    measured 2026-11-06). `bare` has the length of `shell`, so its indices cut `shell`.
@@ -250,11 +257,47 @@ VERDICT=$(printf '%s' "$INPUT" | node -e '
     return "allow";
   }
 
+  function real(p) { try { return fs.realpathSync(p); } catch (e) { return ""; } }
+  // related_repos of .claude/project.md, read as hooks/lib/project-config.cjs reads the json harness block.
+  function relatedRepos() {
+    try {
+      var md = fs.readFileSync(path.join(projectRoot(), ".claude", "project.md"), "utf8");
+      var m = md.match(/```json harness\s*\n([\s\S]*?)\n```/), v = m && JSON.parse(m[1]).related_repos;
+      return Array.isArray(v) ? v.filter(function (r) { return r && typeof r.path === "string" && r.path; }) : [];
+    } catch (e) { return []; }
+  }
+  // Where fact-checker may run git, by realpath: this repo (the root, a folder under it, or a linked
+  // worktree whose .git file points into <root>/.git/worktrees/), or a related_repos path.
+  function factDirOk(dir) {
+    var d = real(dir), root = real(projectRoot());
+    if (!d || !root || /^\/tmp\/claude-/.test(d + "/")) return false;
+    if (d === root || d.indexOf(root + "/") === 0) return true;
+    try {
+      var g = fs.readFileSync(path.join(d, ".git"), "utf8").match(/^gitdir:\s*(.+?)\s*$/m), wt = g && real(path.resolve(d, g[1]));
+      if (wt && wt.indexOf(real(path.join(root, ".git")) + "/worktrees/") === 0) return true;
+    } catch (e) {}
+    return relatedRepos().some(function (r) { return real(path.resolve(root, r.path)) === d; });
+  }
+  function factSegment(s, cwd, args) {
+    var gm = s.match(GIT_C);
+    if (!gm) return "fact-checker runs read-only git only (diff, log, show, grep, ls-tree, ls-files, rev-parse, merge-base, status), one git command per segment: read files with Read and search with Grep";
+    var sub = s.slice(gm[0].length);
+    if (/^grep(\s|$)/.test(sub)) { if (some(args, /^-[a-zA-Z]*O/) || longOpt(args, ["open-files-in-pager"])) return "git grep -O runs a program"; }
+    else if (!GIT_RO.test(sub) && !/^ls-tree(\s|$)/.test(sub)) return "git \x27" + (sub.split(/\s+/)[0] || "") + "\x27 is not read-only (fact-checker never fetches, checks out or pulls: the readiness agent fetched each related repo before dispatching it)";
+    if (/--output/.test(s)) return "git --output writes a file";
+    var dir = cwd, cre = /-C\s+("[^"]*"|\x27[^\x27]*\x27|[^\s"\x27]+)/g, cm;
+    while ((cm = cre.exec(gm[1]))) dir = path.posix.resolve(dir, cm[1].replace(/^["\x27]|["\x27]$/g, ""));
+    if (!real(dir)) return "git in " + dir + ": that path does not exist (a related repo with fetch: missing has nothing to read: its claims are unverified)";
+    if (!factDirOk(dir)) return "git in " + dir + ": fact-checker runs git only in this repo (its root, a folder under it, or a worktree of it) and in a related_repos path of .claude/project.md";
+    return "allow";
+  }
+
   function checkSegment(s, cwdScratch, cwd, who) {
     var research = who === "research-critic" || who === "research-judge";
     var w = s.split(/\s+/), cw = w[0];
     // The arguments as the program receives them: quotes and backslashes removed (`\x27-i\x27` is -i).
     var args = s.replace(/["\x27\\]/g, "").split(/\s+/).slice(1), hit;
+    if (who === "fact-checker") return factSegment(s, cwd, args);
     if (cw === "timeout") { w = w.slice(1); while (w.length && /^-|^\d/.test(w[0])) w = w.slice(1); return checkSegment(w.join(" "), cwdScratch, cwd, who); }
     if (research && cw === "bash") {
       var vm = s.match(VQ_CMD);

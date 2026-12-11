@@ -654,14 +654,61 @@ rgate 2 "review-judge: git grep denied" "git grep -c 'foo' abc123 -- src"    rev
 rgate 2 "critic: git grep -O (pager)"  "git grep -O sh foo abc123"             research-critic
 rgate 2 "critic: git -c grep"           "git -c core.pager=sh grep foo"      research-critic
 rgate 2 "critic: git grep scratch repo" "git -C $RSCR/evil grep foo"         research-critic
+# Readiness Task 5: fact-checker runs read-only git and nothing else, in this repo (the project root, a
+# folder under it, or a worktree of it) and, by -C, in a related_repos path of project.md (by realpath).
+# It never fetches: the readiness agent does, before dispatching it.
+RREL=$(mktemp -d); RREL2=$(mktemp -d); RUNL=$(mktemp -d); RWTX=$(mktemp -d)
+mkdir -p "$RPROJ/.git/worktrees/wt" "$RUNL/.git/worktrees/wt" "$RWTX/wt" "$RWTX/fake"
+printf 'gitdir: %s/.git/worktrees/wt\n' "$RPROJ" > "$RWTX/wt/.git"; printf 'gitdir: %s/.git/worktrees/wt\n' "$RUNL" > "$RWTX/fake/.git"
+ln -s "$RREL" "$RWTX/rel-link"
+rgproj() { printf '# Project facts\n\n```json harness\n{\n  "related_repos": %s\n}\n```\n' "$1" > "$RPROJ/.claude/project.md"; }
+rgproj "[{\"name\": \"other\", \"path\": \"$RREL\", \"branch\": \"main\"}, {\"name\": \"rel\", \"path\": \"../$(basename "$RREL2")\", \"branch\": \"main\"}, {\"name\": \"gone\", \"path\": \"/srv/nowhere-related\", \"branch\": \"main\"}]"
+FC=fact-checker
+rgate 0 "fact-checker: git log"                       "git log --oneline -5"                          $FC "$RPROJ"
+rgate 0 "fact-checker: git show HEAD:x"               "git show HEAD:src/x.ts"                        $FC "$RPROJ"
+rgate 0 "fact-checker: git -C <related> show origin/main:x" "git -C $RREL show origin/main:docs/a.md" $FC "$RPROJ"
+rgate 0 "fact-checker: git -C \"<related>\" log (quoted)" "git -C \"$RREL\" log -1 --format=%cs origin/main" $FC "$RPROJ"
+rgate 0 "fact-checker: git -C <related> grep pinned"  "git -C $RREL grep -n foo origin/main -- src"    $FC "$RPROJ"
+rgate 0 "fact-checker: a related path relative to the root" "git -C $RREL2 log -1 origin/main"       $FC "$RPROJ"
+rgate 0 "fact-checker: -C a symlink to a related repo" "git -C $RWTX/rel-link show origin/main:x"      $FC "$RPROJ"
+rgate 0 "fact-checker: git -C <project root> diff"    "git -C $RPROJ diff abc123"                     $FC "$RPROJ"
+rgate 0 "fact-checker: git -C a worktree of this repo" "git -C $RWTX/wt diff abc123 -- docs"          $FC "$RPROJ"
+rgate 0 "fact-checker: git ls-files --others"         "git ls-files --others --exclude-standard"      $FC "$RPROJ"
+rgate 0 "fact-checker: git diff without .claude/"     "git diff abc123 -- . ':!.claude'"             $FC "$RPROJ"
+rgate 0 "fact-checker: git -C <related> ls-tree"      "git -C $RREL ls-tree -r --name-only origin/main" $FC "$RPROJ"
+rgate 2 "hunter: git ls-tree stays denied"            "git ls-tree -r HEAD"                           adversarial-reviewer "$RPROJ"
+rgate 2 "fact-checker: git log > scratchpad file"     "git log > $RSCR/adv/l.txt"                     $FC "$RPROJ"
+rgate 0 "fact-checker: git show 2>/dev/null"          "git -C $RREL show origin/main:x 2>/dev/null"   $FC "$RPROJ"
+rgate 2 "fact-checker: git fetch"                     "git fetch origin main"                         $FC "$RPROJ"
+rgate 2 "fact-checker: git -C <related> fetch"        "git -C $RREL fetch origin main"                $FC "$RPROJ"
+rgate 2 "fact-checker: the readiness fetch line"      "git -C $RREL -c core.hooksPath=/dev/null fetch origin main" $FC "$RPROJ"
+rgate 2 "fact-checker: git -C <unlisted> show"        "git -C $RUNL show origin/main:x"               $FC "$RPROJ"
+rgate 2 "fact-checker: -C <related>/.. into an unlisted repo" "git -C $RREL/../$(basename "$RUNL") show HEAD:x" $FC "$RPROJ"
+rgate 2 "fact-checker: -C a listed path that is missing" "git -C /srv/nowhere-related log"           $FC "$RPROJ"
+rgate 2 "fact-checker: -C a worktree of another repo" "git -C $RWTX/fake log"                          $FC "$RPROJ"
+rgate 2 "fact-checker: git -C <related> checkout x"   "git -C $RREL checkout x"                       $FC "$RPROJ"
+rgate 2 "fact-checker: git -C <related> pull"         "git -C $RREL pull"                             $FC "$RPROJ"
+rgate 2 "fact-checker: git grep -O"                   "git -C $RREL grep -O sh foo origin/main"       $FC "$RPROJ"
+rgate 2 "fact-checker: cat (non-git)"                 "cat src/x.ts"                                  $FC "$RPROJ"
+rgate 2 "fact-checker: ls (non-git)"                  "ls"                                            $FC "$RPROJ"
+rgate 2 "fact-checker: git log | head (non-git segment)" "git log --oneline | head -5"                $FC "$RPROJ"
+rgate 2 "fact-checker: node scratchpad script"        "node $RSCR/adv/p.js"                           $FC "$RPROJ"
+rgate 2 "fact-checker: cd <root> && git log"          "cd $RPROJ && git log"                          $FC "$RPROJ"
+rgate 2 "fact-checker: git from an unlisted cwd"      "git log"                                       $FC "$RUNL"
+rgate 0 "hunter: git -C <unlisted> still passes"      "git -C $RUNL log"                              adversarial-reviewer "$RPROJ"
+rgproj null
+rgate 2 "fact-checker: related_repos null → -C <former related> denied" "git -C $RREL log"           $FC "$RPROJ"
+rgate 0 "fact-checker: related_repos null → git log here passes" "git log -1"                        $FC "$RPROJ"
+rm -rf "$RREL" "$RREL2" "$RUNL" "$RWTX" "$RPROJ/.git" "$RPROJ/.claude/project.md"
 printf 'not-json' | "$RGATE" >/dev/null 2>&1; [ $? -eq 2 ] && ok "[review-bash] malformed JSON → deny" || fail "[review-bash] malformed JSON → deny"
 printf '' | "$RGATE" >/dev/null 2>&1; [ $? -eq 2 ] && ok "[review-bash] empty input → deny" || fail "[review-bash] empty input → deny"
 grep -qF 'review-bash-gate.sh' "$H/settings.json" && ok "settings.json registers review-bash-gate on PreToolUse(Bash)" || fail "settings.json does not register review-bash-gate.sh (a frontmatter hook never fires for PreToolUse: measured 2026-10-22)"
-for a in adversarial-reviewer review-judge; do
+for a in adversarial-reviewer review-judge fact-checker; do
   awk 'NR==1&&/^---$/{f=1;next} f&&/^---$/{exit} f' "$H/agents/$a.md" 2>/dev/null | grep -qF 'hooks:' \
     && fail "$a frontmatter carries a hooks: block (never fires for PreToolUse; register in settings.json)" || ok "$a frontmatter has no hooks: block"
 done
 grep -qF 'review-bash-gate.sh' "$HM" && ok "harness-maintenance.md Hooks table names review-bash-gate.sh" || fail "harness-maintenance.md Hooks table lacks review-bash-gate.sh"
+grep -F '`review-bash-gate.sh`' "$HM" | grep -qF '`fact-checker`' && ok "harness-maintenance.md Hooks row: review-bash-gate.sh gates fact-checker" || fail "harness-maintenance.md Hooks row for review-bash-gate.sh does not name fact-checker"
 
 rm -rf "$RPROJ"
 echo "== 3. Config validity =="
@@ -3388,6 +3435,85 @@ for tok in 'subagent_type: "coder"' 'guide § Standalone fix'; do
   printf '%s' "$RDT" | grep -qF -- "$tok" && ok "readiness.md names '$tok'" || fail "readiness.md never names '$tok'"
 done
 printf '%s' "$RDCT" | grep -qF 'list the open findings' && fail "commands/readiness.md still restates the findings (invites paraphrase)" || ok "commands/readiness.md does not restate the agent's reply"
+# the fact checker (Task 5): reads what the diff's docs and comments claim and checks it against this tree
+# and the related repos' remote-tracking refs, which the readiness agent fetches first. Read-only: the
+# Bash gate (§ 2i) holds it to read-only git, and it never fetches.
+FCA="$AG/fact-checker.md"
+if [ -f "$FCA" ]; then ok "agents/fact-checker.md exists"; else fail "agents/fact-checker.md is missing"; fi
+[ "$(tools_of "$FCA" 2>/dev/null)" = "Read, Grep, Glob, Bash" ] && ok "fact-checker tools are exactly Read, Grep, Glob, Bash" || fail "fact-checker tools are '$(tools_of "$FCA" 2>/dev/null)', want 'Read, Grep, Glob, Bash'"
+[ "$(model_of "$FCA" 2>/dev/null)" = claude-opus-5-5 ] && ok "fact-checker model claude-opus-5-5" || fail "fact-checker model is '$(model_of "$FCA" 2>/dev/null)'"
+{ [ -f "$FCA" ] && ! fm "$FCA" | grep -q '^omitClaudeMd:'; } && ok "fact-checker has no omitClaudeMd" || fail "fact-checker is missing or has omitClaudeMd"
+FCT=$(tr '\n' ' ' 2>/dev/null < "$FCA" | sed 's/  */ /g')
+for tok in 'guides/readiness.md' 'git -C <path> show origin/<branch>:<file>' 'never fetches' 'RAN | SKIPPED' 'true | false | stale | unverified' 'about: this | <repo name>' \
+           'read_at' 'label' 'rules/research-discipline.md' 'F1' 'check: facts' 'kind: note' 'severity: minor' 'no related repos' 'downstream' \
+           'the date of `origin/<branch>`' 'never `BLOCKED` for a related repo' 'fetch: ok | failed | missing' 'claims: []' 'findings: []' 'notes: []' 'repos: []'; do
+  printf '%s' "$FCT" | grep -qF -- "$tok" && ok "fact-checker.md names '$tok'" || fail "fact-checker.md never names '$tok'"
+done
+# real run (Task 5): the fixture's own .claude/ edits reached the checker's diff; it reads the lines readiness does
+printf '%s' "$FCT" | grep -qF "git -C <source_tree> diff <base> -- . ':!.claude'" && ok "fact-checker reads the diff without .claude/, as readiness step 2 does" || fail "fact-checker's diff includes .claude/ (readiness step 2 leaves it out)"
+printf '%s' "$FCT" | grep -qF 'core.hooksPath=/dev/null fetch' && fail "fact-checker.md carries the fetch line (only the readiness agent fetches)" || ok "fact-checker.md never runs the fetch itself"
+# the readiness agent fetches each related repo once, with the exact line, and passes each result on
+RDF='git -C <path> -c core.hooksPath=/dev/null fetch origin <branch>'
+for tok in "$RDF" 'once per related repo' 'subagent_type: "fact-checker"' 'fetch: ok | failed | missing' 'read_at' 'facts: ran' \
+           'a missing repo or a failed fetch never makes the status `BLOCKED`' 'never a finding'; do
+  printf '%s' "$RDT" | grep -qF -- "$tok" && ok "readiness.md names '$tok'" || fail "readiness.md never names '$tok'"
+done
+printf '%s' "$RDB" | grep -qF -- "$RDF" && ok "readiness.md § Boundaries allows the fetch line" || fail "readiness.md § Boundaries does not allow the fetch line"
+printf '%s' "$RDAB" | grep -qF '`fact-checker`' && ok "readiness.md § Boundaries: Agent names fact-checker" || fail "readiness.md § Boundaries: Agent does not name fact-checker"
+printf '%s' "$RDA4" | grep -qF 'subagent_type: "fact-checker"' && ok "readiness.md step 4 dispatches fact-checker with the prover, in the foreground" || fail "readiness.md step 4 does not dispatch fact-checker"
+# the fetch line itself, run as readiness.md writes it: it moves origin/<branch> and nothing else, runs no
+# hook of the related repo (a reference-transaction hook fires on a plain fetch: the control), and when the
+# path is broken or the remote is gone it fails while origin/<branch> stays readable for its date
+FX5=$(mktemp -d); FXG() { git -c user.email=hc@local -c user.name=harness-check "$@"; }
+git init -q --bare -b main "$FX5/o.git"; FXG clone -q "$FX5/o.git" "$FX5/up" 2>/dev/null
+printf 'see src/old.js\n' > "$FX5/up/README.md"; mkdir -p "$FX5/up/src"; printf 'x\n' > "$FX5/up/src/old.js"
+FXG -C "$FX5/up" add -A; FXG -C "$FX5/up" commit -qm base; FXG -C "$FX5/up" push -q origin HEAD:main 2>/dev/null
+FXG clone -q "$FX5/o.git" "$FX5/rel" 2>/dev/null
+printf '#!/bin/sh\necho ran >> "%s/hook-ran"\n' "$FX5" > "$FX5/rel/.git/hooks/reference-transaction"; chmod +x "$FX5/rel/.git/hooks/reference-transaction"
+FXG -C "$FX5/up" rm -q src/old.js; FXG -C "$FX5/up" commit -qm 'remove src/old.js'; FXG -C "$FX5/up" push -q origin HEAD:main 2>/dev/null
+FXHEAD=$(git -C "$FX5/rel" rev-parse HEAD); FXSUM=$(cd "$FX5/rel" && find . -path ./.git -prune -o -type f -print0 | LC_ALL=C sort -z | xargs -0 sha1sum | sha1sum)
+FXLINE=$(grep -o 'git -C <path> -c core.hooksPath=/dev/null fetch origin <branch>' "$RDA" 2>/dev/null | head -1)
+fxrun() { local l="${FXLINE//<path>/$1}"; l="${l//<branch>/main}"; bash -c "$l" >/dev/null 2>&1; }
+if [ -n "$FXLINE" ]; then
+  fxrun "$FX5/rel"; FXRC=$?
+  { [ "$FXRC" = 0 ] && [ "$(git -C "$FX5/rel" rev-parse origin/main)" = "$(git -C "$FX5/o.git" rev-parse main)" ]; } && ok "fetch line: origin/main moves to the remote's newest commit" || fail "fetch line: exit $FXRC, origin/main not at the remote's main"
+  { [ "$(git -C "$FX5/rel" rev-parse HEAD)" = "$FXHEAD" ] && [ "$(cd "$FX5/rel" && find . -path ./.git -prune -o -type f -print0 | LC_ALL=C sort -z | xargs -0 sha1sum | sha1sum)" = "$FXSUM" ] && [ -f "$FX5/rel/src/old.js" ]; } \
+    && ok "fetch line: HEAD and the working tree of the related repo are unchanged" || fail "fetch line changed HEAD or the related repo's working tree"
+  [ ! -e "$FX5/hook-ran" ] && ok "fetch line: the related repo's hooks do not run" || fail "fetch line ran the related repo's reference-transaction hook"
+  { ! git -C "$FX5/rel" show origin/main:src/old.js >/dev/null 2>&1 && [ "$(git -C "$FX5/rel" log -1 --format=%s origin/main -- src/old.js)" = 'remove src/old.js' ]; } \
+    && ok "fetch line: the removal is readable at origin/main (path gone, its commit found)" || fail "fetch line: origin/main does not show the removal"
+  FXG -C "$FX5/up" commit -q --allow-empty -m later; FXG -C "$FX5/up" push -q origin HEAD:main 2>/dev/null
+  git -C "$FX5/rel" fetch -q origin main 2>/dev/null; [ -e "$FX5/hook-ran" ] && ok "control: a plain fetch runs that hook" || fail "control: a plain fetch did not run the hook (the fixture proves nothing)"
+  git -C "$FX5/rel" remote set-url origin "$FX5/gone.git"
+  fxrun "$FX5/rel"; FXRC=$?
+  { [ "$FXRC" != 0 ] && git -C "$FX5/rel" log -1 --format=%cs origin/main 2>/dev/null | grep -qE '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'; } \
+    && ok "fetch line: a gone remote fails, origin/main's date still reads" || fail "fetch line: a gone remote exited $FXRC, or origin/main's date is unreadable"
+  fxrun "$FX5/missing"; [ $? != 0 ] && ok "fetch line: a missing path fails" || fail "fetch line: a missing path exited 0"
+else
+  fail "readiness.md has no fetch line to run"
+fi
+rm -rf "$FX5"
+# the guide carries the facts check in its table and ids; the shapes live in the agent file
+RDGB=$(wc -c < "$RDG" 2>/dev/null || echo 0); RDGB=${RDGB// /}
+{ [ -f "$RDG" ] && [ "$RDGB" -le 8500 ]; } && ok "guides/readiness.md is $RDGB bytes after the facts check, within 8,500" || fail "guides/readiness.md is $RDGB bytes, over its 8,500 ceiling"
+RDGT=$(tr '\n' ' ' 2>/dev/null < "$RDG" | sed 's/  */ /g')
+for tok in '| `facts` | `fact-checker` |' '`F<n>`' '{check: facts, result: ran | skipped'; do
+  printf '%s' "$RDGT" | grep -qF -- "$tok" && ok "guides/readiness.md holds '$tok'" || fail "guides/readiness.md lacks '$tok'"
+done
+node -e 'const m=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(JSON.stringify(m["fact-checker"])===JSON.stringify(["guides/readiness.md"])?0:1)' "$RCM" \
+  && ok "role-context.json maps fact-checker to [\"guides/readiness.md\"]" || fail "role-context.json: fact-checker is not mapped to [\"guides/readiness.md\"]"
+FCROW=$(sed -n '/^## Knob table$/,/^## /p' "$TH" 2>/dev/null | grep -E '^\| `fact-checker`')
+{ [ -n "$FCROW" ] && [ "$(printf '%s\n' "$FCROW" | trim_cell 3)$(printf '%s\n' "$FCROW" | trim_cell 4)$(printf '%s\n' "$FCROW" | trim_cell 5)" = 111 ] && [ "$(printf '%s\n' "$FCROW" | trim_cell 6)" != "—" ]; } \
+  && ok "knob table: fact-checker is a singleton with a reason" || fail "knob table: no singleton row with a reason for fact-checker: '$FCROW'"
+if [ "$H" = "$ROOT/core" ]; then
+  PTJ=$(sed -n '/^```json harness$/,/^```$/p' "$ROOT/project-template/project.md" | sed '1d;$d')
+  printf '%s' "$PTJ" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);process.exit("related_repos" in j&&j.related_repos===null?0:1)})' 2>/dev/null \
+    && ok "project template: harness key related_repos, null" || fail "project template: the json harness block lacks \"related_repos\": null"
+  PTT=$(tr '\n' ' ' < "$ROOT/project-template/project.md")
+  for tok in '`related_repos`' '[{"name", "path", "branch"}]' 'fetch origin <branch>'; do
+    printf '%s' "$PTT" | grep -qF -- "$tok" && ok "project template names '$tok' beside the key" || fail "project template never names '$tok'"
+  done
+fi
 
 echo "== 6. Spec/plan pair naming =="
 PAIR_OK=true

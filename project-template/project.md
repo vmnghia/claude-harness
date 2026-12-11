@@ -16,6 +16,7 @@ step and say so; they never guess a value.
   "thoroughness": null,
   "prover": null,
   "readiness": null,
+  "related_repos": null,
   "packs": null
 }
 ```
@@ -50,6 +51,13 @@ step and say so; they never guess a value.
   dependencies inside the worktree instead (e.g. `npm ci`, `pnpm install --frozen-lockfile`).
 - `readiness`: limits for the readiness checks, `{"max_iter": 2, "max_mutants": 20, "per_hunk": 3}`
   (fix rounds, mutants per run, mutants per changed hunk); any key may be absent; `null` = those values.
+- `related_repos`: other repos this one's docs and comments make claims about,
+  `[{"name", "path", "branch"}]` (`path` absolute or from the project root). Before the fact
+  checker (`agents/fact-checker.md`) runs, the readiness agent fetches each one with
+  `git -C <path> -c core.hooksPath=/dev/null fetch origin <branch>`, which moves only its
+  remote-tracking ref; the checker reads `origin/<branch>`, never your local checkout. A missing
+  path or a failed fetch leaves those claims `unverified`. `null` = none: claims about this repo
+  are still checked.
 - `packs`: which stack packs `install.sh` installs. `browser` (driving and testing a UI in a real
   browser), `node-ts` (Node and TypeScript conventions), `react` (React components and hooks),
   `nextjs` (Next.js apps). `null` = every pack, `[]` = core only. `react` requires `node-ts`;

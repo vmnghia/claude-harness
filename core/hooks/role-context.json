@@ -8,5 +8,6 @@
   "reviewer": ["guides/team-contract.md"],
   "planner": ["guides/team-contract.md"],
   "readiness": ["guides/readiness.md"],
-  "test-prover": ["guides/readiness.md"]
+  "test-prover": ["guides/readiness.md"],
+  "fact-checker": ["guides/readiness.md"]
 }
