@@ -20,7 +20,7 @@ source_tree: <absolute path>   # optional: absent, the repository root of the wo
 fix: yes | no             # standalone only (§ Standalone fix)
 run_document: <path>      # flow only
 may_dispatch: <n>         # flow only: agents the run may still dispatch; absent, no limit
-readiness_file: <path>    # flow resume: continue this file
+readiness_file: <path>    # flow resume: continue it; fixed:, changed_files: as a re-check
 ```
 
 ## The checks
@@ -66,9 +66,9 @@ Every finding has one shape, `{id, check, severity, file, line, issue, evidence,
 
 `readiness` writes `.claude/runs/YYYY-MM-DD-readiness-<slug>.md` (date from the session, slug
 from the branch, kebab-case, at most five words, `-2`, `-3` on collision), in the session's
-`.claude/runs/`. It is the only file the agent writes. Its first fenced block is keyed
-`readiness:`, never `state:`: a resume (`/feature-flow`, `/fix-bug`, `/adversarial-review`)
-takes only a file whose first block is keyed `state:`, so it never picks up a readiness file.
+`.claude/runs/`. It and its snapshots (`<stem>/c<iteration>/`) are all the agent writes. Its
+first fenced block is keyed `readiness:`, never `state:`, so no `--resume` (`/feature-flow`,
+`/fix-bug`, `/adversarial-review`) takes it for a run or case file.
 
 ```yaml
 readiness:
@@ -135,11 +135,13 @@ Coder: § Standalone fix), `readiness` re-runs only the checks whose inputs the 
 - `delta` every time: code changed by the fix is code the review never saw;
 - `prover` when `changed_files` holds a `code` or `test` file (`tree-delta.sh`'s kinds), with
   `recheck:` each fixed `P` finding's own mutant (its `evidence` diff; a `never-fails` one: its
-  test), `focus` the `code` files changed and `focus_tests` the test files changed.
+  test), `since:` the previous check's snapshot, `focus` the `code` files changed and
+  `focus_tests` the test files changed.
 
 A fixed `P` id is `fixed` only when that mutant is now `killed` (a `never-fails` test: it now
-fails under one), else `open`. Fresh mutants go only on hunks of the `code` files the fix
-changed; `never-fails` is judged only for the tests the fix added or changed. A `D` id is
+fails under one), else `open`. Fresh mutants go only on the hunks `tree-delta.sh --hunks`
+prints against `since`; `never-fails` is judged only for a test the fix added or changed that
+exercises a hunk mutated in this pass (else a note). A `D` id is
 `fixed` when `delta` lists none of its code. A new finding gets the next id. Each re-check is
 `iteration + 1`, at most `readiness.max_iter` (`project.md`; default 2): at the cap, report what
 is still `open`.

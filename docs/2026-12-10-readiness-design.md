@@ -180,7 +180,8 @@ Four merge requests the owner named, each compared with its review case file (20
   - `FINDINGS` → the lead resumes Coder with them ("FIX FROM READINESS", the findings-only shape
     the gate already uses), then resumes the readiness agent with the fixed ids.
   - A `delta` finding → the lead runs one gate round with those files as its `delta:`
-    (`guides/thoroughness.md` § Delta and probed), counted against `gate_iter`. The hunters hunt
+    (`guides/thoroughness.md` § Delta and probed), bounded by `readiness.max_iter`; its fixes count
+    against `gate_iter`. The hunters hunt
     new code; they do not run the readiness checks.
   - **A readiness fix does not by itself reopen the gate.** Fixes for prover and fact-checker
     findings are tests and docs. Only when a fix changes non-test code does the re-check raise a

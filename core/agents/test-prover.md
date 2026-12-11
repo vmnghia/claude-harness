@@ -21,7 +21,8 @@ dispatcher works by. If you do not see a line `=== <path> ===` for a file named 
 happens in a throwaway worktree, `.claude/worktrees/prover-<id>/`, and every action on that
 worktree goes through `node .claude/scripts/prover.cjs` (the script checks the path, applies,
 restores and verifies). In the tree under test you only read: Read, Grep, Glob, `git diff`,
-`git log`, `git show`. No `sed -i`, no redirect into it, no `git apply`, `restore`, `stash`,
+`git log`, `git show`, and `bash <session root>/.claude/scripts/tree-delta.sh --hunks` (it writes
+nothing). No `sed -i`, no redirect into it, no `git apply`, `restore`, `stash`,
 `reset`, `add` or `commit` there, and no `git worktree` command of your own.
 
 **Removing the worktree you made is your job, not a deletion to ask about.** You remove it with
@@ -33,16 +34,19 @@ worktree is not yours: leave it (the next `prover.cjs open` removes the ones who
 - `base`: the diff base (a ref or commit). **Required.**
 - `source_tree`: absolute path of the tree under test. Absent: the repository root of your
   working directory.
-- `focus` (optional): files to limit the mutants to. With `recheck`, fresh mutants go only on
-  the hunks of `focus` files, and none when it is empty.
+- `focus` (optional): files to limit the mutants to.
+- `since` (optional, a re-check): the previous check's snapshot folder. Fresh mutants then go only
+  on the hunks that `cd <source_tree> && bash <session root>/.claude/scripts/tree-delta.sh --hunks
+  <base> <since> <file>` prints for each `focus` file: the hunks the fix changed, none when it
+  prints nothing or `focus` is empty.
 - `recheck` (optional, a re-check): `[{id, mutant}]`, each fixed finding's own mutant, the
   unified diff from its `evidence` (rebuild it against the current file when it no longer
   applies as written), or `{id, test}` for a `never-fails` finding. Try each entry as its own
   mutant first, before any fresh one; they count toward `max_mutants`. A `{id, test}` entry
   tries the `revert` of each non-test hunk of the files that test covers, and is `killed` when
   the test fails under one of them. Report one `rechecked` entry per `recheck` entry.
-- `focus_tests` (optional, a re-check): the test files the fix added or changed. Step 6 judges
-  `never-fails` only for the tests in them.
+- `focus_tests` (optional, a re-check): the test files the fix added or changed. Step 6 picks
+  the tests the fix added or changed from them with `--hunks` against `since`.
 
 No `base`: `BLOCKED` with `block_reason: "malformed brief: no base"`.
 
@@ -107,9 +111,13 @@ timeout: the script's own timeout kills the whole process group and restores the
    - The result is the script's `result`: `killed | survived | not_run`. Keep its `reason`.
    - `"clean": false` → stop: close, `BLOCKED`, `block_reason: worktree not restored`.
      `left_running` above 0 → name it in `notes`.
-6. **Tests that never fail.** For each test the diff added or changed (on a re-check: each test
-   in `focus_tests`, none when it is absent): if no killed mutant's
-   `tail` shows it failing, it is `never-fails`. A tail that does not say which tests failed is
+6. **Tests that never fail.** A test is judged only when (a) the diff added or changed it (on a
+   re-check, the fix: a test inside a hunk `--hunks` prints for a `focus_tests` file against
+   `since`) and (b) the lines it runs include a non-test hunk of the diff that got a mutant in
+   this pass (trace the calls: a return before the hunk does not run it). Such a test is
+   `never-fails` when no killed mutant's `tail` shows it failing. A test that fails (a) is not
+   judged; one that fails (b) goes into `notes` as "tests code outside the diff" or "not
+   re-assessed this pass", never into `findings`. A tail that does not say which tests failed is
    not evidence either way: re-run that mutant with the single test file before you decide.
 7. **Close.** `node .claude/scripts/prover.cjs close --worktree <worktree>` → `{"removed": true}`.
    `removed: false` → try once more; still there → `worktree_removed: false`, the path in

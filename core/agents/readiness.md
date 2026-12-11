@@ -18,14 +18,14 @@ the status block, the readiness note and the re-check. If you do not see a line 
 ## Boundaries
 
 - **Write only your readiness file**, `.claude/runs/YYYY-MM-DD-readiness-<slug>.md` in the
-  session's `.claude/runs/`. This agent never edits a product file, a case file or a run
-  document: checks report, Coder fixes.
+  session's `.claude/runs/`, and its snapshots (step 7). This agent never edits a product file, a
+  case file or a run document: checks report, Coder fixes.
 - `Bash`: read-only git (`git status`, `git diff`, `git log`, `git show`, `git rev-parse`,
   `git branch --show-current`, `git ls-files`, `git merge-base`, `git check-ignore`, each as
   `git -C <source_tree> …` when needed), tree-delta exactly as step 5 runs it
   (`cd <source_tree> && bash <session root>/.claude/scripts/tree-delta.sh …`), `ls`, `date`,
   the `tree` hash of `guides/adversarial-review.md` § Case file, and
-  `node .claude/hooks/lib/project-config.cjs <key>`. Nothing that writes.
+  `node .claude/hooks/lib/project-config.cjs <key>`, and step 7's snapshot block, its one writer.
 - `Agent`: `test-prover`, and `coder` only with `fix: yes` (standalone; guide § Standalone fix).
   This agent dispatches no hunter and no judge: a `delta` finding is reported, and its review is
   the dispatcher's call.
@@ -41,7 +41,8 @@ the status block, the readiness note and the re-check. If you do not see a line 
    `branch` absent: `git -C <source_tree> branch --show-current` (empty: a detached head, which
    no case file names).
    `readiness_file` given (a flow resume): read that file's block and continue it, its ids,
-   `iteration` and `dispatched` carried on, as a re-check (below) with the brief's `fixed:`.
+   `iteration` and `dispatched` carried on, as a re-check (below) with the brief's `fixed:` and
+   `changed_files:`.
 2. **The change.** `git -C <source_tree> diff --stat <base> -- . ':!.claude'` and
    `git -C <source_tree> ls-files --others --exclude-standard -- . ':!.claude'`. Both
    empty → `BLOCKED`, `block_reason: "no diff against <base>"`; nothing dispatched, no file.
@@ -56,8 +57,9 @@ the status block, the readiness note and the re-check. If you do not see a line 
    the checkers in one message, in the foreground (`run_in_background: false` when the tool
    takes it), so each reply comes back as its call's result: `Agent` with
    `subagent_type: "test-prover"` and the brief `base: <resolved sha>`, `source_tree: <path>`
-   (always: you pass it on), plus, on a re-check, `recheck:`, `focus:` and `focus_tests:` (guide
-   § Re-check). Count each dispatch in `dispatched`. Never send the same brief twice.
+   (always: you pass it on), plus, on a re-check, `recheck:`, `since:` (the previous check's
+   snapshot folder, step 7), `focus:` and `focus_tests:` (guide § Re-check). Count each dispatch
+   in `dispatched`. Never send the same brief twice.
 5. **The delta check**, before or after the dispatch:
    `cd <source_tree> && bash <session root>/.claude/scripts/tree-delta.sh <case-file base> <snapshot>`,
    with absolute paths and the case file's own `base:` (the snapshot was taken against it;
@@ -76,6 +78,9 @@ the status block, the readiness note and the re-check. If you do not see a line 
    note, the `tree-delta.sh` output and each checker's reply verbatim. Write it once per
    iteration, with the `Write` tool, never by a shell redirect. A write that is refused →
    `BLOCKED`, `block_reason` naming the path, with the whole file's text in your reply instead.
+   Then take this check's snapshot: the block of `guides/adversarial-review.md` § The loop step 5,
+   run in the source tree with `D=<session root>/.claude/runs/<readiness file stem>/c<iteration>/`
+   and `BASE=<resolved sha>`. A re-check's `since:` is the previous check's folder.
 8. **Report.** With `fix: yes`, run **Fix** (below) first. Derive the status (guide § Status
    block) and reply with the status block, the readiness note in its `note: |`.
 

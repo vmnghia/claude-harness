@@ -9,11 +9,21 @@
 # a deleted untracked file) is listed; a rename is its two paths. A missing snapshot prints "# no snapshot" first and lists every
 # changed file. Run it from inside the tree under test. It writes nothing: no temp file, and
 # GIT_OPTIONAL_LOCKS=0 keeps git from refreshing the index.
+# tree-delta.sh --hunks <base> <snapshot dir> <file>: the hunks of today's `git diff <base> -- <file>` (an
+# untracked file: its whole content) whose body, the lines after the @@ line, matches no hunk body in
+# <snapshot dir>/files/<file>.patch byte for byte, so a hunk only shifted by lines elsewhere is not printed.
+# A file absent from the snapshot prints all its hunks (none when it was reviewed untracked and still has
+# the recorded sum). Used by the readiness re-check: fresh mutants go only on what a fix changed.
 # Exit 0; 2 on wrong usage, outside a git work tree, or a base that is not a commit.
 set -u
 export GIT_OPTIONAL_LOCKS=0
-[ $# -eq 2 ] || { echo "usage: tree-delta.sh <base> <snapshot dir>" >&2; exit 2; }
-BASE=$1; SNAP=$2
+HUNKS=0; [ "${1:-}" = --hunks ] && { HUNKS=1; shift; }
+if [ "$HUNKS" = 1 ]; then
+  [ $# -eq 3 ] || { echo "usage: tree-delta.sh --hunks <base> <snapshot dir> <file>" >&2; exit 2; }
+else
+  [ $# -eq 2 ] || { echo "usage: tree-delta.sh <base> <snapshot dir> | --hunks <base> <snapshot dir> <file>" >&2; exit 2; }
+fi
+BASE=$1; SNAP=$2; FILE=${3:-}
 case "$SNAP" in /*) ;; *) SNAP="$PWD/$SNAP" ;; esac
 TOP=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "tree-delta: not inside a git work tree" >&2; exit 2; }
 git rev-parse --verify -q "$BASE^{commit}" >/dev/null || { echo "tree-delta: '$BASE' is not a commit" >&2; exit 2; }
@@ -49,6 +59,27 @@ same_sum() { # same_sum <path>: the file exists and its content has the sum the 
   local s; s=$(recorded "$1"); [ -n "$s" ] && [ -f "$1" ] && [ "$(sha256sum < "$1" | cut -d' ' -f1)" = "$s" ]
 }
 emit() { printf '%s\t%s\n' "$(kind "$1")" "$1"; }
+hunks_not_in() { # hunks_not_in <old patch> <new patch>: the new patch's hunks whose body the old one lacks
+  awk 'function flush() { if (inh) { if (pass == 1) seen[body] = 1; else if (!(body in seen)) printf "%s", hunk }
+                          inh = 0; body = ""; hunk = "" }
+       BEGIN { pass = 1 }
+       { p = (FILENAME == ARGV[1]) ? 1 : 2; if (p != pass) { flush(); pass = p } }
+       /^@@ / { flush(); inh = 1; hunk = $0 "\n"; next }
+       inh { body = body $0 "\n"; hunk = hunk $0 "\n" }
+       END { flush() }' "$1" "$2"
+}
+if [ "$HUNKS" = 1 ]; then
+  case "$FILE" in /*) FILE=${FILE#"$TOP"/} ;; esac
+  if git ls-files --error-unmatch -- "$FILE" >/dev/null 2>&1 || ! [ -e "$FILE" ]; then
+    NEW() { git diff "$BASE" -- "$FILE"; }
+  else                                   # untracked: its whole content is the change
+    NEW() { git diff --no-index -- /dev/null "$FILE"; }
+  fi
+  if [ "$HAVE" = 1 ] && [ -f "$SNAP/files/$FILE.patch" ]; then hunks_not_in "$SNAP/files/$FILE.patch" <(NEW)
+  elif [ "$HAVE" = 1 ] && same_sum "$FILE"; then :
+  else hunks_not_in /dev/null <(NEW); fi
+  exit 0
+fi
 NL=$'\n'; DONE=$NL                     # the paths of today's change, one per line (bash 3.2: no assoc arrays)
 seen() { case "$DONE" in *"$NL$1$NL"*) return 0 ;; esac; return 1; }
 
