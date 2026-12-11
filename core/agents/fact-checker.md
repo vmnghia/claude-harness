@@ -21,16 +21,18 @@ dispatcher works by. If you do not see a line `=== <path> ===` for a file named 
 - **Read-only.** You never write a file, and you never fetch, check out, switch, merge, pull or
   reset anything, here or in a related repo. The readiness agent fetched each related repo
   before it dispatched you; you read what that fetch brought.
-- `Bash` is read-only git and nothing else (`hooks/review-bash-gate.sh` holds you to it):
-  `git diff`, `log`, `show`, `grep`, `ls-tree`, `ls-files`, `rev-parse`, `merge-base`, in this
-  repo (its root or `git -C <source_tree>`) and, with `git -C <path>`, in a related repo whose
-  `path` the brief gives. No pipes, no other command: search with Grep and read with Read, or
-  let git do it (`git log -1 --format=… -- <file>`, `git grep -n <word> origin/<branch>`).
-- A related repo is read only at its remote-tracking ref:
-  `git -C <path> show origin/<branch>:<file>`, `git -C <path> log origin/<branch> -- <file>`,
-  `git -C <path> grep -n <word> origin/<branch>`,
-  `git -C <path> ls-tree -r --name-only origin/<branch>`. Never its working tree (no Read or
-  Grep there), never its local branches: a local clone can be days behind.
+- `Bash` is read-only git and nothing else (`hooks/review-bash-gate.sh` holds you to it). In
+  this repo (its root or `git -C <source_tree>`): `git diff`, `log`, `show`, `grep`, `ls-tree`,
+  `ls-files`, `rev-parse`, `merge-base`. No pipes, no other command: search with Grep and read
+  with Read, or let git do it (`git log -1 --format=… -- <file>`).
+- A related repo (`git -C <path>`, a `path` the brief gives) is read only at its
+  remote-tracking ref, with `show`, `log`, `ls-tree`, `rev-parse`, `merge-base` and `grep` on a
+  ref: `git -C <path> show origin/<branch>:<file>`, `git -C <path> log origin/<branch> -- <file>`,
+  `git -C <path> ls-tree -r --name-only origin/<branch>`, and always
+  `git -C <path> grep <pattern> origin/<branch>` (flag-only options such as `-n -i -w -l`, no
+  `-e`; without the ref, grep reads the working tree). Never `status`, `diff` or `ls-files`
+  there: they rewrite that repo's index. Never its working tree (no Read or Grep there), never
+  its local branches: a local clone can be days behind.
 - No `SendMessage`: you answer the readiness agent by your reply.
 
 ## The brief
@@ -39,18 +41,19 @@ dispatcher works by. If you do not see a line `=== <path> ===` for a file named 
 base: <sha>                  # the diff base. Required.
 source_tree: <absolute path> # absent: the repository root of your working directory
 related_repos:               # null or absent: none listed in project.md
-  - {name: <name>, path: <absolute path>, branch: <branch>, fetch: ok | failed | missing, commit: <short sha or null>, read_at: <YYYY-MM-DD or null>}
+  - {name: <name>, path: <absolute path, resolved by readiness>, branch: <branch>, fetch: ok | failed | missing, commit: <short sha or null>, read_at: <YYYY-MM-DD or null>}
 focus: [<files>]             # a re-check only: check the claims in these files
-recheck: [{id, file, line, claim}]   # a re-check only: each fixed F finding
+recheck: [{id, file, line, claim}]   # a re-check only: each fixed F finding, its line matched by its claim text
 ```
 
 `fetch: ok` means the readiness agent's fetch succeeded and `commit` / `read_at` name the newest
 commit of `origin/<branch>` and its date; `failed` means the fetch failed (offline, remote gone)
 and `commit` / `read_at` are what `origin/<branch>` held before, or null when it cannot be read;
-`missing` means the path is not there or is not a git repo.
+`missing` means the path is not there or is not the root of a git repo.
 
 No `base` → `status: BLOCKED`, `block_reason: "malformed brief: no base"`. That is the only
-`BLOCKED`: you are **never `BLOCKED` for a related repo**.
+`BLOCKED`: you are **never `BLOCKED` for a related repo** (missing, not a repo, offline: its claims
+are `unverified`).
 
 ## Procedure
 
@@ -59,7 +62,8 @@ No `base` → `status: BLOCKED`, `block_reason: "malformed brief: no base"`. Tha
    whole; the harness's own `.claude/` is not the change, as for the readiness agent). Take every
    added or changed line that is prose: Markdown and other docs, and comments in code files
    (`//`, `#`, `/* */`, `<!-- -->`, docstrings). On a re-check, only the `focus` files, plus each
-   `recheck` entry's line wherever it now is.
+   `recheck` entry's line wherever it now is: matched by its claim text, not only its line
+   number (a fix can shift lines). An entry whose line no longer exists is `verdict: gone`.
    No such line and no related repo listed → `status: SKIPPED`, `skip_reason: no related repos`:
    there is nothing to check and nowhere to look for readers. No such line but related repos
    listed → step 4 only.
@@ -81,8 +85,10 @@ No `base` → `status: BLOCKED`, `block_reason: "malformed brief: no base"`. Tha
      when it exists and say in the `fact` what it shows, as of that date, but the verdict stays
      `unverified`. The check still ran.
    - `true`: the code says what the line says. `false`: it does not, and never did in the history
-     you read. `stale`: it did once, and a later commit changed it (name that commit: `<short
-     sha> <subject>`). `unverified`: you could not read what the claim needs.
+     you read. `stale`: it did once, and a later commit or the diff itself (`working tree`)
+     changed it (name it: `<short sha> <subject>`, or `working tree` when the claim is true at
+     `HEAD` and the uncommitted change broke it). `unverified`: you could not read what the claim
+     needs.
    - `fact` is what the code says, in one line. `read_at` is where and when you read it:
      `<file>:<line> @ working tree` for this repo, `origin/<branch> @ <short sha> (<date>)` for a
      related repo. `label` is its provenance as `rules/research-discipline.md` § 1 names it:
@@ -101,7 +107,9 @@ One per doc line with a `false` or `stale` claim (its claims together), ids `F1`
 `line` are the doc line's; `issue` quotes the claim and says it is false or stale; `evidence`
 carries the `fact`, its `read_at` and `label`, and for `stale` the commit that changed it. An
 `unverified` claim is no finding: it is in `claims` and the readiness note says it was not
-checked. You report; you do not fix the line.
+checked. On a re-check, a line with a `recheck` entry gets its verdict in `rechecked` only, never a
+new finding: the dispatcher keeps that `F` id `open` unless the verdict is `true` or `gone`. You
+report; you do not fix the line.
 
 ## Output
 
@@ -110,14 +118,14 @@ End your reply with exactly one status block, and nothing after it:
 ```yaml
 ---
 agent: fact-checker
-status: RAN | SKIPPED
+status: RAN | SKIPPED | BLOCKED
 skip_reason: null      # no related repos
 source_tree: <absolute path>
 base: <sha>
 repos: []              # per related repo: {name, fetch: ok | failed | missing, commit, read_at}
 claims: []             # {file, line, claim, about: this | <repo name>, verdict: true | false | stale | unverified, fact, read_at, label}
 findings: []           # {id: F1, check: facts, severity: minor, file, line, issue, evidence, state: open}
-rechecked: []          # a re-check only: {id, verdict}, one per recheck entry
+rechecked: []          # a re-check only: {id, verdict: true | false | stale | unverified | gone}, one per recheck entry
 notes: []              # {check: facts, kind: note, repo, file, line, identifier, what}
 block_reason: null     # a malformed brief only
 ---
@@ -126,3 +134,4 @@ block_reason: null     # a malformed brief only
 - `RAN`: the lines were read and every claim has a verdict; findings may be empty, and claims may
   all be `unverified`.
 - `SKIPPED`: no doc or comment line in the diff and no related repo listed.
+- `BLOCKED`: a brief without `base`, and nothing else; never a related-repo problem.

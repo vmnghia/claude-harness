@@ -662,7 +662,7 @@ mkdir -p "$RPROJ/.git/worktrees/wt" "$RUNL/.git/worktrees/wt" "$RWTX/wt" "$RWTX/
 printf 'gitdir: %s/.git/worktrees/wt\n' "$RPROJ" > "$RWTX/wt/.git"; printf 'gitdir: %s/.git/worktrees/wt\n' "$RUNL" > "$RWTX/fake/.git"
 ln -s "$RREL" "$RWTX/rel-link"
 rgproj() { printf '# Project facts\n\n```json harness\n{\n  "related_repos": %s\n}\n```\n' "$1" > "$RPROJ/.claude/project.md"; }
-rgproj "[{\"name\": \"other\", \"path\": \"$RREL\", \"branch\": \"main\"}, {\"name\": \"rel\", \"path\": \"../$(basename "$RREL2")\", \"branch\": \"main\"}, {\"name\": \"gone\", \"path\": \"/srv/nowhere-related\", \"branch\": \"main\"}]"
+rgproj "[{\"name\": \"other\", \"path\": \"$RREL\", \"branch\": \"main\"}, {\"name\": \"rel\", \"path\": \"../$(basename "$RREL2")\", \"branch\": \"main\"}, {\"name\": \"gone\", \"path\": \"/srv/nowhere-related\", \"branch\": \"main\"}, {\"name\": \"inroot\", \"path\": \"vendor/inrel\", \"branch\": \"main\"}]"
 FC=fact-checker
 rgate 0 "fact-checker: git log"                       "git log --oneline -5"                          $FC "$RPROJ"
 rgate 0 "fact-checker: git show HEAD:x"               "git show HEAD:src/x.ts"                        $FC "$RPROJ"
@@ -677,6 +677,26 @@ rgate 0 "fact-checker: git ls-files --others"         "git ls-files --others --e
 rgate 0 "fact-checker: git diff without .claude/"     "git diff abc123 -- . ':!.claude'"             $FC "$RPROJ"
 rgate 0 "fact-checker: git -C <related> ls-tree"      "git -C $RREL ls-tree -r --name-only origin/main" $FC "$RPROJ"
 rgate 2 "hunter: git ls-tree stays denied"            "git ls-tree -r HEAD"                           adversarial-reviewer "$RPROJ"
+# fix round 1 (Important 1): `git status` and `git diff` refresh a repo's .git/index, a write; in a related
+# repo only object reads pass (show, log, grep on an origin/ tree-ish, ls-tree, rev-parse, merge-base)
+mkdir -p "$RPROJ/vendor/inrel"
+rgate 2 "fact-checker: git -C <related> status"       "git -C $RREL status --short"                   $FC "$RPROJ"
+rgate 2 "fact-checker: git -C <related> diff"         "git -C $RREL diff"                             $FC "$RPROJ"
+rgate 2 "fact-checker: git -C <related> diff HEAD"    "git -C $RREL diff HEAD"                        $FC "$RPROJ"
+rgate 2 "fact-checker: git -C <related> ls-files"     "git -C $RREL ls-files -m"                      $FC "$RPROJ"
+rgate 2 "fact-checker: git -C <related> check-ignore" "git -C $RREL check-ignore -q x"                $FC "$RPROJ"
+rgate 2 "fact-checker: a related repo under the root: status" "git -C $RPROJ/vendor/inrel status"    $FC "$RPROJ"
+rgate 0 "fact-checker: a related repo under the root: show" "git -C $RPROJ/vendor/inrel show origin/main:x" $FC "$RPROJ"
+rgate 0 "fact-checker: git -C <related> rev-parse"    "git -C $RREL rev-parse --verify origin/main"   $FC "$RPROJ"
+rgate 0 "fact-checker: git -C <related> merge-base"   "git -C $RREL merge-base origin/main HEAD"      $FC "$RPROJ"
+rgate 0 "fact-checker: git -C <related> grep, quoted pattern" "git -C $RREL grep -n -w 'two words' origin/main -- src" $FC "$RPROJ"
+rgate 0 "fact-checker: git -C <related> grep origin/<b>:<dir>" "git -C $RREL grep -il foo origin/main:src" $FC "$RPROJ"
+rgate 2 "fact-checker: git -C <related> grep, no tree-ish (working tree)" "git -C $RREL grep -n foo"  $FC "$RPROJ"
+rgate 2 "fact-checker: git -C <related> grep, pattern only after --" "git -C $RREL grep foo -- origin/main" $FC "$RPROJ"
+rgate 2 "fact-checker: git -C <related> grep --untracked" "git -C $RREL grep --untracked foo origin/main" $FC "$RPROJ"
+rgate 2 "fact-checker: git -C <related> grep -e x -e origin/main" "git -C $RREL grep -e foo -e origin/main" $FC "$RPROJ"
+rgate 2 "fact-checker: git -C <related> grep, a local branch" "git -C $RREL grep foo main"            $FC "$RPROJ"
+rgate 0 "fact-checker: git status in this repo still passes" "git status --short"                   $FC "$RPROJ"
 rgate 2 "fact-checker: git log > scratchpad file"     "git log > $RSCR/adv/l.txt"                     $FC "$RPROJ"
 rgate 0 "fact-checker: git show 2>/dev/null"          "git -C $RREL show origin/main:x 2>/dev/null"   $FC "$RPROJ"
 rgate 2 "fact-checker: git fetch"                     "git fetch origin main"                         $FC "$RPROJ"
@@ -709,6 +729,14 @@ for a in adversarial-reviewer review-judge fact-checker; do
 done
 grep -qF 'review-bash-gate.sh' "$HM" && ok "harness-maintenance.md Hooks table names review-bash-gate.sh" || fail "harness-maintenance.md Hooks table lacks review-bash-gate.sh"
 grep -F '`review-bash-gate.sh`' "$HM" | grep -qF '`fact-checker`' && ok "harness-maintenance.md Hooks row: review-bash-gate.sh gates fact-checker" || fail "harness-maintenance.md Hooks row for review-bash-gate.sh does not name fact-checker"
+# fix round 1 (Minor 8): the row names what the gate gives fact-checker, and its denials point at its own file
+HMRB=$(grep -F '`review-bash-gate.sh`' "$HM")
+{ printf '%s' "$HMRB" | grep -qF '`ls-tree`' && printf '%s' "$HMRB" | grep -qF '`merge-base`' && printf '%s' "$HMRB" | grep -qF 'related_repos'; } \
+  && ok "harness-maintenance.md Hooks row: fact-checker's git list (ls-tree; the related-repo list to merge-base)" || fail "harness-maintenance.md Hooks row lacks fact-checker's ls-tree or its related-repo list"
+RGERR=$(printf '{"tool_name":"Bash","agent_type":"fact-checker","tool_input":{"command":"cat x"}}' | "$RGATE" 2>&1 >/dev/null)
+printf '%s' "$RGERR" | grep -qF 'agents/fact-checker.md § Boundaries' && ok "review-bash-gate: a fact-checker denial points at agents/fact-checker.md § Boundaries" || fail "review-bash-gate: a fact-checker denial does not point at agents/fact-checker.md § Boundaries: $RGERR"
+RGERR=$(printf '{"tool_name":"Bash","agent_type":"adversarial-reviewer","tool_input":{"command":"curl x"}}' | "$RGATE" 2>&1 >/dev/null)
+printf '%s' "$RGERR" | grep -qF 'adversarial-review.md § Tool boundaries' && ok "review-bash-gate: a hunter denial still points at adversarial-review.md § Tool boundaries" || fail "review-bash-gate: a hunter denial lost its policy pointer: $RGERR"
 
 rm -rf "$RPROJ"
 echo "== 3. Config validity =="
@@ -3451,6 +3479,18 @@ for tok in 'guides/readiness.md' 'git -C <path> show origin/<branch>:<file>' 'ne
 done
 # real run (Task 5): the fixture's own .claude/ edits reached the checker's diff; it reads the lines readiness does
 printf '%s' "$FCT" | grep -qF "git -C <source_tree> diff <base> -- . ':!.claude'" && ok "fact-checker reads the diff without .claude/, as readiness step 2 does" || fail "fact-checker's diff includes .claude/ (readiness step 2 leaves it out)"
+# fix round 1: a re-checked line answers in rechecked only (I2); stale may be the diff itself (M3); a recheck line
+# that is gone is verdict gone, and readiness fixes that id (M4); BLOCKED in the template, malformed brief only (M7)
+FCF=$(sed -n '/^## Findings/,/^## Output/p' "$FCA" 2>/dev/null | tr '\n' ' ' | sed 's/  */ /g')
+printf '%s' "$FCF" | grep -qF 'gets its verdict in `rechecked` only, never a new finding' && ok "fact-checker § Findings: a re-checked line gets its verdict in rechecked only" || fail "fact-checker § Findings: a re-checked line can still give a new finding"
+for tok in 'the diff itself (`working tree`)' 'verdict: gone' 'matched by its claim text' 'status: RAN | SKIPPED | BLOCKED' 'grep <pattern> origin/<branch>'; do
+  printf '%s' "$FCT" | grep -qF -- "$tok" && ok "fact-checker.md names '$tok'" || fail "fact-checker.md never names '$tok'"
+done
+for tok in 'says `true` or `gone`' 'git -C <path> rev-parse --show-toplevel' 'resolved to an absolute path' 'with its `block_reason`, the other checks still recorded, as for the prover'; do
+  printf '%s' "$RDT" | grep -qF -- "$tok" && ok "readiness.md names '$tok'" || fail "readiness.md never names '$tok'"
+done
+printf '%s' "$RDT" | grep -qF 'rev-parse --git-dir' && fail "readiness.md still takes rev-parse --git-dir as the repo test (it passes inside any enclosing repo)" || ok "readiness.md no longer tests a related path with rev-parse --git-dir"
+printf '%s' "$FCT" | grep -qF 'its line is gone' && fail "fact-checker.md still says 'its line is gone' instead of verdict gone" || ok "fact-checker.md has no ownerless 'its line is gone'"
 printf '%s' "$FCT" | grep -qF 'core.hooksPath=/dev/null fetch' && fail "fact-checker.md carries the fetch line (only the readiness agent fetches)" || ok "fact-checker.md never runs the fetch itself"
 # the readiness agent fetches each related repo once, with the exact line, and passes each result on
 RDF='git -C <path> -c core.hooksPath=/dev/null fetch origin <branch>'
@@ -3489,6 +3529,11 @@ if [ -n "$FXLINE" ]; then
   { [ "$FXRC" != 0 ] && git -C "$FX5/rel" log -1 --format=%cs origin/main 2>/dev/null | grep -qE '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'; } \
     && ok "fetch line: a gone remote fails, origin/main's date still reads" || fail "fetch line: a gone remote exited $FXRC, or origin/main's date is unreadable"
   fxrun "$FX5/missing"; [ $? != 0 ] && ok "fetch line: a missing path fails" || fail "fetch line: a missing path exited 0"
+  # fix round 1 (Minor 5): a path inside a repo but not its root passes rev-parse --git-dir; the toplevel test
+  # readiness.md names (rev-parse --show-toplevel against the realpath) calls it missing, and passes the root
+  fxtop() { [ "$(git -C "$1" rev-parse --show-toplevel 2>/dev/null)" = "$(realpath "$1" 2>/dev/null)" ]; }
+  { git -C "$FX5/rel/src" rev-parse --git-dir >/dev/null 2>&1 && ! fxtop "$FX5/rel/src" && fxtop "$FX5/rel" && ! fxtop "$FX5/missing"; } \
+    && ok "related path test: a folder inside a repo is missing (--git-dir would pass it), the repo root passes, a missing path is missing" || fail "related path test: show-toplevel vs realpath does not tell a nested folder from the repo root"
 else
   fail "readiness.md has no fetch line to run"
 fi

@@ -26,7 +26,8 @@ the status block, the readiness note and the re-check. If you do not see a line 
   (`cd <source_tree> && bash <session root>/.claude/scripts/tree-delta.sh …`), `ls`, `date`,
   the `tree` hash of `guides/adversarial-review.md` § Case file, and
   `node .claude/hooks/lib/project-config.cjs <key>`, and step 7's snapshot block, its one writer.
-  In a `related_repos` path only (step 4): `git -C <path> rev-parse --git-dir`,
+  In a `related_repos` path only (step 4): `realpath <path>`,
+  `git -C <path> rev-parse --show-toplevel`,
   `git -C <path> log -1 --format='%h %cs' origin/<branch>` and the one write a related repo ever
   gets, the fetch `git -C <path> -c core.hooksPath=/dev/null fetch origin <branch>`, which moves
   its remote-tracking ref and nothing else (no hook of that repo runs).
@@ -61,8 +62,10 @@ the status block, the readiness note and the re-check. If you do not see a line 
    none: `BLOCKED`, `block_reason: "agent ceiling"`.
    **Related repos** first, once per related repo in this agent's run (a re-check passes the same
    results again): `node .claude/hooks/lib/project-config.cjs related_repos` (nothing or `null`:
-   none). For each `{name, path, branch}` (a relative `path` is from the project root):
-   `git -C <path> rev-parse --git-dir` fails → `fetch: missing`; else run
+   none). For each `{name, path, branch}`, `path` resolved to an absolute path (a relative one
+   is from the project root; the brief carries the resolved one): `realpath <path>` fails, or
+   `git -C <path> rev-parse --show-toplevel` fails or prints another path (a folder inside some
+   other repo is not that repo) → `fetch: missing`; else run
    `git -C <path> -c core.hooksPath=/dev/null fetch origin <branch>`: exit 0 → `fetch: ok`, else
    `fetch: failed` (keep its last stderr line for the note). Then
    `git -C <path> log -1 --format='%h %cs' origin/<branch>` gives `commit` and `read_at` (null
@@ -97,8 +100,9 @@ the status block, the readiness note and the re-check. If you do not see a line 
    `BLOCKED` with its `block_reason`, the other checks still recorded. A prover reply with
    `worktree_removed: false` goes into the note and `block_reason`. From the fact checker's
    block: `RAN` → `facts: ran`, its `findings` become yours, renumbered after the highest `F` id
-   already in your file; `SKIPPED` → `facts: skipped` with its `skip_reason`; `BLOCKED` or no
-   block → status `BLOCKED`, as for the prover. Its `notes` (downstream readers) go into the
+   already in your file; `SKIPPED` → `facts: skipped` with its `skip_reason`; `BLOCKED` (a
+   malformed brief only) or no block → status `BLOCKED` with its `block_reason`, the other
+   checks still recorded, as for the prover. Its `notes` (downstream readers) go into the
    note and stay in its reply in your file: a note is never a finding and never changes the
    status.
 7. **Write** the readiness file (guide § Readiness file): the `readiness:` block first, then the
@@ -119,7 +123,7 @@ follow guide § Re-check: re-run `delta`, the prover only when the fix touched c
 the fact checker only when it touched code or docs (a checker not re-run keeps its earlier
 result); steps 4 to 8 again with `iteration + 1`. Each fixed `P` id takes its state from the
 prover's `rechecked` entry for it (guide § Re-check); each fixed `F` id is `fixed` when the fact
-checker's `rechecked` entry for it says `true` or its line is gone, else `open`. Never past
+checker's `rechecked` entry for it says `true` or `gone` (its line no longer exists), else `open`. Never past
 `readiness.max_iter` (read with `node .claude/hooks/lib/project-config.cjs readiness`; null
 means 2).
 

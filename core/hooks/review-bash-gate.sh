@@ -43,11 +43,16 @@
 #     unquoted characters without * ? [, so 'don'\''t' is one word)
 #   Compound commands are split at separators outside quotes only (`grep 'a; b'` is one command).
 #   - fact-checker: read-only git only, nothing else above (no filter, script, cd, heredoc or redirect
-#     but to /dev/null or an fd): the git rules above plus `git grep` (never -O) and `git ls-tree`
-#     (a real run asked for it, 2026-12-11: does a path exist at origin/<branch>), and git runs only in
-#     this repo (the project root, a folder under it, or a linked worktree of it, by realpath) or in a
-#     `related_repos` path of .claude/project.md (by realpath; a relative path is from the project
-#     root). It never fetches: the readiness agent fetches each related repo before dispatching it.
+#     but to /dev/null or an fd). git runs only in this repo (the project root, a folder under it, or a
+#     linked worktree of it, by realpath), with the git rules above plus `git grep` (never -O) and
+#     `git ls-tree` (a real run asked for it, 2026-12-11), or in a `related_repos` path of
+#     .claude/project.md (by realpath; a relative path is from the project root; checked first, so a
+#     related repo under the root is still one). There only object reads pass: show, log, ls-tree,
+#     rev-parse, merge-base, and `git grep <flag-only options> <pattern> origin/<…>` (exactly two
+#     operands before any `--`, the second an origin/ tree-ish): `status`, `diff` and `ls-files`
+#     refresh that repo's .git/index, a write (review of Task 5, 2026-12-11), and grep without a
+#     tree-ish reads its working tree. It never fetches: the readiness agent fetches each related repo
+#     before dispatching it. Its denials point at agents/fact-checker.md § Boundaries.
 # Denied: any other command word, any redirect (`&>`, `1&>`, `>|`, `<>` too; every unquoted `>`
 # is checked) outside the scratchpad or /dev/null, `$(`, backticks, `${`, env assignments,
 # unquoted heredocs and any heredoc but `<<'WORD'` / `<<"WORD"` (no `<<-`; a `<<` inside quotes is
@@ -62,7 +67,7 @@
 INPUT=$(cat)
 
 deny() {
-  echo "review-bash-gate: DENIED — $1. Hunters, the review judge and the research critic/judge may run only read-only git and throwaway scripts under the session scratchpad; the research critic/judge may also run git grep and verify-quote.sh; the fact checker runs read-only git only, in this repo and its related_repos (policy: .claude/guides/adversarial-review.md § Tool boundaries; this is policy, not an error — do not retry the same command)" >&2
+  echo "review-bash-gate: DENIED — $1. Hunters, the review judge and the research critic/judge may run only read-only git and throwaway scripts under the session scratchpad; the research critic/judge may also run git grep and verify-quote.sh (policy: .claude/guides/adversarial-review.md § Tool boundaries; this is policy, not an error — do not retry the same command)" >&2
   exit 2
 }
 
@@ -79,7 +84,8 @@ VERDICT=$(printf '%s' "$INPUT" | node -e '
     if (!cmd.trim()) return process.stdout.write("empty command");
     // `cwd` follows the persisted directory of the Bash tool (measured 2026-10-26), so a `cd` from an
     // earlier call is visible here.
-    process.stdout.write(verdict(cmd, String(j.cwd || process.cwd()), who));
+    var v = verdict(cmd, String(j.cwd || process.cwd()), who);
+    process.stdout.write(v !== "allow" && who === "fact-checker" ? "FC:" + v : v);
   });
   var path = require("path"), fs = require("fs");
 
@@ -266,17 +272,35 @@ VERDICT=$(printf '%s' "$INPUT" | node -e '
       return Array.isArray(v) ? v.filter(function (r) { return r && typeof r.path === "string" && r.path; }) : [];
     } catch (e) { return []; }
   }
-  // Where fact-checker may run git, by realpath: this repo (the root, a folder under it, or a linked
-  // worktree whose .git file points into <root>/.git/worktrees/), or a related_repos path.
-  function factDirOk(dir) {
+  // Where fact-checker may run git, by realpath: "related" for a related_repos path (checked first, so
+  // one under the root keeps the narrow list), "this" for this repo (the root, a folder under it, or a
+  // linked worktree whose .git file points into <root>/.git/worktrees/), "" for anywhere else.
+  function factDirKind(dir) {
     var d = real(dir), root = real(projectRoot());
-    if (!d || !root || /^\/tmp\/claude-/.test(d + "/")) return false;
-    if (d === root || d.indexOf(root + "/") === 0) return true;
+    if (!d || !root || /^\/tmp\/claude-/.test(d + "/")) return "";
+    if (relatedRepos().some(function (r) { return real(path.resolve(root, r.path)) === d; })) return "related";
+    if (d === root || d.indexOf(root + "/") === 0) return "this";
     try {
       var g = fs.readFileSync(path.join(d, ".git"), "utf8").match(/^gitdir:\s*(.+?)\s*$/m), wt = g && real(path.resolve(d, g[1]));
-      if (wt && wt.indexOf(real(path.join(root, ".git")) + "/worktrees/") === 0) return true;
+      if (wt && wt.indexOf(real(path.join(root, ".git")) + "/worktrees/") === 0) return "this";
     } catch (e) {}
-    return relatedRepos().some(function (r) { return real(path.resolve(root, r.path)) === d; });
+    return "";
+  }
+  // Shell words as bash splits them ("a b" is one), quotes and backslashes removed.
+  function shellWords(t) {
+    var out = [], re = /(?:"[^"]*"|\x27[^\x27]*\x27|\\\S|[^\s"\x27\\])+/g, m;
+    while ((m = re.exec(t))) out.push(m[0].replace(/["\x27\\]/g, ""));
+    return out;
+  }
+  // git grep in a related repo must search an origin/ tree-ish, never its working tree or index: flag-only
+  // options (an option that takes a word could hide the operands), then exactly <pattern> <origin/…>.
+  var GREP_FLAGS = /^(-[nilLcwEFGPIhHoqvza]+|-[ABC]\d+|--(line-number|ignore-case|word-regexp|files-with-matches|files-without-match|count|extended-regexp|fixed-strings|basic-regexp|perl-regexp|name-only|full-name|column|heading|break|text|no-color)|--(context|after-context|before-context)=\d+)$/;
+  function relatedGrepOk(sub) {
+    var w = shellWords(sub).slice(1), ops = [];
+    for (var i = 0; i < w.length && w[i] !== "--"; i++) {
+      if (/^-/.test(w[i])) { if (!GREP_FLAGS.test(w[i])) return false; } else ops.push(w[i]);
+    }
+    return ops.length === 2 && /^origin\/\S+$/.test(ops[1]);
   }
   function factSegment(s, cwd, args) {
     var gm = s.match(GIT_C);
@@ -288,7 +312,12 @@ VERDICT=$(printf '%s' "$INPUT" | node -e '
     var dir = cwd, cre = /-C\s+("[^"]*"|\x27[^\x27]*\x27|[^\s"\x27]+)/g, cm;
     while ((cm = cre.exec(gm[1]))) dir = path.posix.resolve(dir, cm[1].replace(/^["\x27]|["\x27]$/g, ""));
     if (!real(dir)) return "git in " + dir + ": that path does not exist (a related repo with fetch: missing has nothing to read: its claims are unverified)";
-    if (!factDirOk(dir)) return "git in " + dir + ": fact-checker runs git only in this repo (its root, a folder under it, or a worktree of it) and in a related_repos path of .claude/project.md";
+    var kind = factDirKind(dir);
+    if (!kind) return "git in " + dir + ": fact-checker runs git only in this repo (its root, a folder under it, or a worktree of it) and in a related_repos path of .claude/project.md";
+    if (kind === "related") {
+      if (!/^(show|log|grep|ls-tree|rev-parse|merge-base)(\s|$)/.test(sub)) return "git \x27" + (sub.split(/\s+/)[0] || "") + "\x27 in a related repo (status, diff and ls-files rewrite its .git/index); there only show, log, ls-tree, rev-parse, merge-base and grep <pattern> origin/<branch>";
+      if (/^grep(\s|$)/.test(sub) && !relatedGrepOk(sub)) return "git grep in a related repo must read origin/<branch>, not its working tree: git -C <path> grep [-n -i -w -l -c -E -F …] <pattern> origin/<branch> [-- <paths>] (no -e, -f or other option that takes a word)";
+    }
     return "allow";
   }
 
@@ -378,4 +407,8 @@ VERDICT=$(printf '%s' "$INPUT" | node -e '
 
 [ -z "$VERDICT" ] && deny "could not read the tool call (malformed input or node unavailable)"
 [ "$VERDICT" = "allow" ] && exit 0
+case "$VERDICT" in FC:*)
+  echo "review-bash-gate: DENIED — ${VERDICT#FC:}. The fact checker runs read-only git only, in this repo and, by -C, in a related_repos path, where only show, log, ls-tree, rev-parse, merge-base and grep <pattern> origin/<branch> pass (policy: .claude/agents/fact-checker.md § Boundaries; this is policy, not an error — do not retry the same command)" >&2
+  exit 2 ;;
+esac
 deny "$VERDICT"
