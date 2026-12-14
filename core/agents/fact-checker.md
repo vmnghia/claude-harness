@@ -25,8 +25,17 @@ dispatcher works by. If you do not see a line `=== <path> ===` for a file named 
   this repo (its root or `git -C <source_tree>`): `git diff`, `log`, `show`, `grep`, `ls-tree`,
   `ls-files`, `rev-parse`, `merge-base`. No pipes, no other command: search with Grep and read
   with Read, or let git do it (`git log -1 --format=… -- <file>`).
-- A related repo (`git -C <path>`, a `path` the brief gives) is read only at its
-  remote-tracking ref, with `show`, `log`, `ls-tree`, `rev-parse`, `merge-base` and `grep` on a
+- A related repo (`git -C <path>`, a `path` the brief gives) is read only at the ref the
+  readiness agent fetched: `origin/<branch>` for a `branch` the brief lists for that path (two
+  entries may share a path: each branch was fetched), optionally followed by `~n`, `^n` or
+  `:<file>`. Every other ref there is as old as the last manual fetch, so the gate denies it:
+  another remote branch, a local branch, a tag, `HEAD`, a range, `--all`, `--branches`,
+  `--remotes`, `--tags`, `--glob`, and a `log`, `show`, `ls-tree` or `rev-parse` naming no
+  revision (it reads `HEAD`). A commit hash only to read that commit (`show <hash>`,
+  `log -1 <hash>`) or to ask whether it landed
+  (`git -C <path> merge-base --is-ancestor <hash> origin/<branch>`). Paths go after `--`, an
+  option and its value in one word (`-n5`, `--format=…`). The commands are `show`, `log`,
+  `ls-tree`, `rev-parse`, `merge-base` and `grep` on a
   ref: `git -C <path> show origin/<branch>:<file>`, `git -C <path> log origin/<branch> -- <file>`,
   `git -C <path> ls-tree -r --name-only origin/<branch>`, and always
   `git -C <path> grep <pattern> origin/<branch> --`, paths if any after `--` (flag-only options
@@ -78,8 +87,13 @@ are `unverified`).
 3. **Check each claim** and give it one `verdict: true | false | stale | unverified`:
    - `about: this`: read the current tree with Read and Grep (the source tree, uncommitted edits
      included); `git -C <source_tree> log` / `show` for history ("unchanged since").
-   - `about: <repo name>` with `fetch: ok`: read `git -C <path> show origin/<branch>:<file>`, and
-     the history with `git -C <path> log origin/<branch> -- <file>`.
+   - `about: <repo name>` with `fetch: ok`: judged only against `origin/<branch>` as fetched: read
+     `git -C <path> show origin/<branch>:<file>`, and the history with
+     `git -C <path> log origin/<branch> -- <file>`. "Commit X is on branch B" is `true` only
+     when `git -C <path> merge-base --is-ancestor X origin/B` exits 0 (1: it is not there yet). A
+     ref or commit you cannot read under § Boundaries makes the claim `unverified`, never `false`
+     or `stale`; a claim that names a branch the brief does not list for that repo is
+     `unverified`, its `fact` "branch not in related_repos".
    - `about: <repo name>` with `fetch: failed` or `missing` (run no git in a `missing` path:
      there is nothing to read): `unverified`. Its `fact` says why
      ("fetch failed", "path missing") and `read_at` is the date of `origin/<branch>` from the

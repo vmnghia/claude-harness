@@ -77,7 +77,9 @@ the status block, the readiness note and the re-check. If you do not see a line 
    `fetch: failed` (keep its last stderr line for the note). Then
    `git -C <path> log -1 --format='%h %cs' origin/<branch>` gives `commit` and `read_at` (null
    when it fails). Each repo goes on as
-   `{name, path, branch, fetch: ok | failed | missing, commit, read_at}`. Either way, a missing
+   `{name, path, branch, fetch: ok | failed | missing, commit, read_at}`; two entries with the
+   same `path` and another `branch` are two repos here, each fetched and passed (the fact checker
+   may read only those `origin/<branch>` refs). Either way, a missing
    repo or a failed fetch never makes the status `BLOCKED`: the fact checker returns its claims
    `unverified` with that date, and `facts` still ran.
    Then send the checkers in one message, in the foreground (`run_in_background: false` when

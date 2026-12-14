@@ -167,6 +167,11 @@ Four merge requests the owner named, each compared with its review case file (20
   remote-tracking ref and nothing else. The checker reads files with
   `git -C <path> show origin/<branch>:<file>` and never fetches, checks out, merges or pulls. A
   failed fetch makes every claim about that repo `unverified`, with the date of the copy read.
+  Amended after acceptance, 2026-12-14 (the checker read other branches, `log --all` and commits
+  by hash, all stale): a claim is judged only at `origin/<branch>` as fetched, a `branch` the
+  entry configures (two entries may share a path); the gate denies every other ref there, a
+  commit hash but to read it or to ask `merge-base --is-ancestor`, and what cannot be read so is
+  `unverified`.
 - **Downstream consumers**: for each identifier the diff renames, removes or changes the meaning
   of, it searches the related repos and reports each reader as a `note`, not a finding.
 - Findings: a false or stale claim is `minor`, with the claim, the fact and where the fact was

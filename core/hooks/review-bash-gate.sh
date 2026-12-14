@@ -51,10 +51,17 @@
 #     deeper wins, so a related repo under the root is still one). There only object reads pass: show,
 #     log, ls-tree, rev-parse, merge-base, and `git grep <flag-only options> <pattern> origin/<branch>
 #     -- [<paths>]` (exactly two operands, the second an origin/ tree-ish of plain characters, `--`
-#     right after it, no backslash in the command; review of the branch, 2026-12-11): `status`,
+#     right after it, no backslash after `git -C <path>`; review of the branch, 2026-12-11): `status`,
 #     `diff` and `ls-files` refresh that repo's .git/index, a write (review of Task 5, 2026-12-11), and grep without a
 #     tree-ish reads its working tree. It never fetches: the readiness agent fetches each related repo
-#     before dispatching it. Its denials point at agents/fact-checker.md § Boundaries.
+#     before dispatching it. Every revision named there is that fetch's ref (acceptance, 2026-12-14: the
+#     checker took stale refs for current): `origin/<branch>` of a `branch` related_repos configures for
+#     that path (two entries may share a path), then any `~n` / `^n`, then an optional `:<path>`; paths
+#     after `--`, an option and its value in one word. Denied there: any other ref, HEAD, a range or reflog
+#     entry, --all / --branches / --remotes / --tags / --glob and their kin, log -g, a show / log / ls-tree /
+#     rev-parse / merge-base naming no revision (it reads HEAD), and a commit hash, but for
+#     `merge-base --is-ancestor <hash> origin/<branch>` and `show <hash>` / `log -1 <hash>` (reading a
+#     commit; deciding it landed is --is-ancestor's). Its denials point at agents/fact-checker.md § Boundaries.
 # Denied: any other command word, any redirect (`&>`, `1&>`, `>|`, `<>` too; every unquoted `>`
 # is checked) outside the scratchpad or /dev/null, `$(`, backticks, `${`, env assignments,
 # unquoted heredocs and any heredoc but `<<'WORD'` / `<<"WORD"` (no `<<-`; a `<<` inside quotes is
@@ -287,7 +294,12 @@ VERDICT=$(printf '%s' "$INPUT" | node -e '
       var rr = real(path.resolve(root, r.path));
       if (rr && rr !== root && (d === rr || d.indexOf(rr + "/") === 0) && rr.length > rel.length) rel = rr;
     });
-    if (rel && (!inRoot || rel.length > root.length)) return "related";
+    if (rel && (!inRoot || rel.length > root.length)) {
+      // the branches related_repos configures for that path (two entries may share it): readiness fetched each
+      factBranches = relatedRepos().filter(function (r) { return real(path.resolve(root, r.path)) === rel; })
+        .map(function (r) { return String(r.branch || ""); }).filter(function (b) { return /^[A-Za-z0-9._\/-]+$/.test(b); });
+      return "related";
+    }
     if (inRoot) return "this";
     try {
       var g = fs.readFileSync(path.join(d, ".git"), "utf8").match(/^gitdir:\s*(.+?)\s*$/m), wt = g && real(path.resolve(d, g[1]));
@@ -314,7 +326,43 @@ VERDICT=$(printf '%s' "$INPUT" | node -e '
     for (i = 0; i < w.length && w[i] !== "--"; i++) {
       if (/^-/.test(w[i])) { if (!GREP_FLAGS.test(w[i])) return false; } else ops.push(w[i]);
     }
-    return ops.length === 2 && GREP_TREEISH.test(ops[1]) && w[i] === "--" && w[i - 1] === ops[1];
+    return ops.length === 2 && GREP_TREEISH.test(ops[1]) && fetchedRef(ops[1]) && w[i] === "--" && w[i - 1] === ops[1];
+  }
+  // Wave 2 (B1, acceptance 2026-12-14): the readiness agent fetches only origin/<branch> of each related_repos
+  // entry, so every other ref of a related repo (another remote branch, a local branch, a tag, HEAD, the
+  // reflog) is as old as the last manual fetch, and the checker took such refs as current. In a related repo a
+  // revision is origin/<a branch configured for that path>, then any ~n / ^n, then an optional :<path>.
+  var factBranches = [];   // set by factDirKind for the related path a command runs in
+  function fetchedRef(w) {
+    var c = w.indexOf(":"), ref = (c < 0 ? w : w.slice(0, c)).replace(/(?:[~^]\d*)+$/, "");
+    return factBranches.some(function (b) { return ref === "origin/" + b; });
+  }
+  var HASH = /^[0-9a-fA-F]{4,40}$/;
+  // Options that make log/show/rev-parse read refs other than the ones named (prefixes count: --al is --all).
+  var REF_OPTS = ["all", "branches", "remotes", "tags", "glob", "exclude", "reflog", "walk-reflogs", "bisect",
+    "alternate-refs", "stdin", "indexed-objects", "exclude-hidden", "single-worktree"];
+  // The words of a related-repo show / log / ls-tree / rev-parse / merge-base, redirects left out (their
+  // targets are checked by redirects()): "" when every revision is a fetched ref, else why not.
+  function relatedRevsWhy(sub) {
+    if (/\\/.test(sub)) return "a backslash in a related-repo command (bash and this gate would split it differently)";
+    var raw = sub.match(/(?:"[^"]*"|\x27[^\x27]*\x27|[^\s"\x27])+/g) || [], w = [], i;
+    for (i = 0; i < raw.length; i++) {
+      if (/^(\d*|&)[<>]/.test(raw[i])) { if (/^(\d*|&)(>>?|<)&?$/.test(raw[i])) i++; continue; }
+      w.push(raw[i].replace(/["\x27]/g, ""));
+    }
+    var cmd = w[0], args = w.slice(1), dd = args.indexOf("--"), before = dd < 0 ? args : args.slice(0, dd);
+    var opts = before.filter(function (a) { return /^-/.test(a); }), ops = before.filter(function (a) { return !/^-/.test(a); }), hit;
+    if ((hit = longOpt(opts, REF_OPTS))) return "git " + cmd + " " + hit + " reads refs the readiness agent never fetched";
+    if ((cmd === "log" || cmd === "show") && some(opts, /^-[a-z]*g[a-z]*$/)) return "git " + cmd + " -g reads the reflog";
+    if (cmd === "ls-tree") ops = ops.slice(0, 1);            // after the tree-ish, ls-tree takes paths
+    if (cmd === "show" && ops.length === 1 && HASH.test(ops[0]) && !fetchedRef(ops[0])) return "";   // reading a commit
+    if (cmd === "log" && ops.length === 1 && HASH.test(ops[0]) && !fetchedRef(ops[0]) &&
+      opts.some(function (o) { return o === "-1" || o === "-n1" || o === "--max-count=1"; })) return "";
+    if (cmd === "merge-base" && opts.length === 1 && opts[0] === "--is-ancestor" && ops.length === 2 && HASH.test(ops[0]) &&
+      fetchedRef(ops[1]) && ops[1].indexOf(":") < 0) return "";   // whether a commit landed on the fetched branch
+    if (!ops.length) return "git " + cmd + " with no revision reads HEAD, not the fetched ref";
+    for (var k = 0; k < ops.length; k++) if (!fetchedRef(ops[k])) return "\x27" + ops[k] + "\x27 is not the fetched ref";
+    return "";
   }
   function factSegment(s, cwd, args) {
     var gm = s.match(GIT_C);
@@ -330,7 +378,8 @@ VERDICT=$(printf '%s' "$INPUT" | node -e '
     if (!kind) return "git in " + dir + ": fact-checker runs git only in this repo (its root, a folder under it, or a worktree of it) and in a related_repos path of .claude/project.md";
     if (kind === "related") {
       if (!/^(show|log|grep|ls-tree|rev-parse|merge-base)(\s|$)/.test(sub)) return "git \x27" + (sub.split(/\s+/)[0] || "") + "\x27 in a related repo (status, diff and ls-files rewrite its .git/index); there only show, log, ls-tree, rev-parse, merge-base and grep <pattern> origin/<branch> --";
-      if (/^grep(\s|$)/.test(sub) && !relatedGrepOk(sub)) return "git grep in a related repo must read origin/<branch>, not its working tree: git -C <path> grep [-n -i -w -l -c -E -F …] <pattern> origin/<branch> -- [<paths>] (-- right after the tree-ish; no backslash, no glob in it, no -e, -f or other option that takes a word)";
+      if (/^grep(\s|$)/.test(sub)) { if (!relatedGrepOk(sub)) return "git grep in a related repo must read origin/<branch>, a branch related_repos configures for that path, not its working tree: git -C <path> grep [-n -i -w -l -c -E -F …] <pattern> origin/<branch> -- [<paths>] (-- right after the tree-ish; no backslash, no glob in it, no -e, -f or other option that takes a word)"; }
+      else { var why = relatedRevsWhy(sub); if (why) return why + ": in a related repo every revision is the fetched ref, origin/<branch> of a branch related_repos configures for that path (here " + (factBranches.map(function (b) { return "origin/" + b; }).join(", ") || "none") + "), optionally with ~n, ^n or :<path>; paths go after --, an option and its value in one word (-n5, --format=…); no other ref, no HEAD, no --all, --branches, --remotes, --tags or --glob; a commit hash only as merge-base --is-ancestor <hash> origin/<branch>, show <hash> or log -1 <hash>"; }
     }
     return "allow";
   }

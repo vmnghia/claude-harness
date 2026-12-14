@@ -688,7 +688,7 @@ rgate 2 "fact-checker: git -C <related> check-ignore" "git -C $RREL check-ignore
 rgate 2 "fact-checker: a related repo under the root: status" "git -C $RPROJ/vendor/inrel status"    $FC "$RPROJ"
 rgate 0 "fact-checker: a related repo under the root: show" "git -C $RPROJ/vendor/inrel show origin/main:x" $FC "$RPROJ"
 rgate 0 "fact-checker: git -C <related> rev-parse"    "git -C $RREL rev-parse --verify origin/main"   $FC "$RPROJ"
-rgate 0 "fact-checker: git -C <related> merge-base"   "git -C $RREL merge-base origin/main HEAD"      $FC "$RPROJ"
+rgate 0 "fact-checker: git -C <related> merge-base"   "git -C $RREL merge-base origin/main origin/main~3" $FC "$RPROJ"
 rgate 0 "fact-checker: git -C <related> grep, quoted pattern" "git -C $RREL grep -n -w 'two words' origin/main -- src" $FC "$RPROJ"
 rgate 0 "fact-checker: git -C <related> grep origin/<b>:<dir> --" "git -C $RREL grep -il foo origin/main:src --" $FC "$RPROJ"
 rgate 2 "fact-checker: git -C <related> grep, no tree-ish (working tree)" "git -C $RREL grep -n foo"  $FC "$RPROJ"
@@ -733,6 +733,61 @@ rgate 2 "fact-checker: related grep, a flag between tree-ish and --" "git -C $RR
 rgate 2 "fact-checker: related grep, a redirect before --"       "git -C $RREL grep -n foo origin/main 2>/dev/null" $FC "$RPROJ"
 rgate 0 "fact-checker: related grep, -- then a redirect (the agent file's form)" "git -C $RREL grep -n foo origin/main -- 2>/dev/null" $FC "$RPROJ"
 rgate 0 "fact-checker: related grep origin/<b> -- <path>"        "git -C $RREL grep -n foo origin/main -- src"   $FC "$RPROJ"
+# wave 2 (B1, acceptance 2026-12-14): in a related repo every revision is the fetched ref, origin/<branch> of a
+# branch configured for that path (two entries may share a path), with ~n, ^n or :<path> after it. Another
+# ref, --all and its kin, HEAD, a log/show/ls-tree/rev-parse naming no revision, or a hash is denied, but for
+# merge-base --is-ancestor <hash> origin/<branch> and show <hash> / log -1 <hash> (reading a commit).
+rgproj "[{\"name\": \"other\", \"path\": \"$RREL\", \"branch\": \"main\"}, {\"name\": \"other-prd\", \"path\": \"$RREL/\", \"branch\": \"release/2.x\"}, {\"name\": \"rel\", \"path\": \"../$(basename "$RREL2")\", \"branch\": \"main\"}]"
+rgate 0 "B1: related log origin/main -- <file>"            "git -C $RREL log origin/main -- docs/a.md"                 $FC "$RPROJ"
+rgate 0 "B1: related log -1 --format origin/main~2"       "git -C $RREL log -1 --format=%h origin/main~2"             $FC "$RPROJ"
+rgate 0 "B1: related show origin/main^2"                  "git -C $RREL show origin/main^2"                           $FC "$RPROJ"
+rgate 0 "B1: related show origin/main~1:<path>"           "git -C $RREL show origin/main~1:docs/a.md"                 $FC "$RPROJ"
+rgate 0 "B1: the second branch configured for the path"   "git -C $RREL show origin/release/2.x:docs/a.md"            $FC "$RPROJ"
+rgate 0 "B1: grep on the second configured branch"        "git -C $RREL grep -n foo origin/release/2.x --"            $FC "$RPROJ"
+rgate 0 "B1: rev-parse --verify origin/<b>"               "git -C $RREL rev-parse --verify origin/release/2.x"        $FC "$RPROJ"
+rgate 0 "B1: ls-tree origin/<b> <path>"                   "git -C $RREL ls-tree -r --name-only origin/main docs"      $FC "$RPROJ"
+rgate 0 "B1: merge-base --is-ancestor <hash> origin/<b>"  "git -C $RREL merge-base --is-ancestor 4fe3a1c9 origin/main" $FC "$RPROJ"
+rgate 0 "B1: show <hash> (reading a commit)"              "git -C $RREL show 4fe3a1c9"                                $FC "$RPROJ"
+rgate 0 "B1: show --stat <hash>"                          "git -C $RREL show --stat 4fe3a1c9"                         $FC "$RPROJ"
+rgate 0 "B1: log -1 --format <hash>"                      "git -C $RREL log -1 --format=%cs 4fe3a1c9"                 $FC "$RPROJ"
+rgate 0 "B1: show origin/main:x 2>/dev/null"              "git -C $RREL show origin/main:x 2>/dev/null"               $FC "$RPROJ"
+rgate 2 "B1: a branch not configured for the path"        "git -C $RREL show origin/master:docs/a.md"                 $FC "$RPROJ"
+rgate 2 "B1: a branch configured for another path"        "git -C $RREL2 log -1 origin/release/2.x"                   $FC "$RPROJ"
+rgate 2 "B1: grep on a branch not configured"             "git -C $RREL grep -n foo origin/master --"                 $FC "$RPROJ"
+rgate 2 "B1: a local branch"                              "git -C $RREL log -1 main"                                  $FC "$RPROJ"
+rgate 2 "B1: a tag-like ref"                              "git -C $RREL show v1.2:docs/a.md"                          $FC "$RPROJ"
+rgate 2 "B1: origin/<b>/<more> (another ref)"             "git -C $RREL log -1 origin/main/x"                         $FC "$RPROJ"
+rgate 2 "B1: log --all"                                   "git -C $RREL log --all -- docs/a.md"                       $FC "$RPROJ"
+rgate 2 "B1: log --branches"                              "git -C $RREL log --branches -1"                            $FC "$RPROJ"
+rgate 2 "B1: log --remotes"                               "git -C $RREL log --remotes -1"                             $FC "$RPROJ"
+rgate 2 "B1: log --tags"                                  "git -C $RREL log --tags -1"                                $FC "$RPROJ"
+rgate 2 "B1: log --glob="                                 "git -C $RREL log --glob=origin/* -1"                       $FC "$RPROJ"
+rgate 2 "B1: log --al (a prefix of --all)"                "git -C $RREL log --al -1"                                  $FC "$RPROJ"
+rgate 2 "B1: log -g (reflog)"                             "git -C $RREL log -g -1 origin/main"                        $FC "$RPROJ"
+rgate 2 "B1: rev-parse --all"                             "git -C $RREL rev-parse --all"                              $FC "$RPROJ"
+rgate 2 "B1: show HEAD:<path>"                            "git -C $RREL show HEAD:docs/a.md"                          $FC "$RPROJ"
+rgate 2 "B1: log HEAD"                                    "git -C $RREL log -1 HEAD"                                  $FC "$RPROJ"
+rgate 2 "B1: merge-base origin/main HEAD"                 "git -C $RREL merge-base origin/main HEAD"                  $FC "$RPROJ"
+rgate 2 "B1: bare log (reads HEAD)"                       "git -C $RREL log -1"                                       $FC "$RPROJ"
+rgate 2 "B1: bare log -- <file> (reads HEAD)"             "git -C $RREL log -- docs/a.md"                             $FC "$RPROJ"
+rgate 2 "B1: bare show"                                   "git -C $RREL show"                                         $FC "$RPROJ"
+rgate 2 "B1: bare ls-tree"                                "git -C $RREL ls-tree -r --name-only"                       $FC "$RPROJ"
+rgate 2 "B1: bare rev-parse"                              "git -C $RREL rev-parse --show-toplevel"                    $FC "$RPROJ"
+rgate 2 "B1: a path without -- (read as a revision)"      "git -C $RREL log origin/main docs/a.md"                    $FC "$RPROJ"
+rgate 2 "B1: an option value in its own word"             "git -C $RREL log -n 5 origin/main"                         $FC "$RPROJ"
+rgate 2 "B1: a range"                                     "git -C $RREL log origin/main..HEAD"                        $FC "$RPROJ"
+rgate 2 "B1: a reflog entry"                              "git -C $RREL show origin/main@{1}"                         $FC "$RPROJ"
+rgate 2 "B1: show <hash>:<path>"                          "git -C $RREL show 4fe3a1c9:docs/a.md"                      $FC "$RPROJ"
+rgate 2 "B1: show <hash> <hash>"                          "git -C $RREL show 4fe3a1c9 5ab0c2d1"                       $FC "$RPROJ"
+rgate 2 "B1: log <hash> without -1"                       "git -C $RREL log 4fe3a1c9"                                 $FC "$RPROJ"
+rgate 2 "B1: log -2 <hash>"                               "git -C $RREL log -2 4fe3a1c9"                              $FC "$RPROJ"
+rgate 2 "B1: ls-tree <hash>"                              "git -C $RREL ls-tree -r 4fe3a1c9"                          $FC "$RPROJ"
+rgate 2 "B1: merge-base <hash> origin/<b> (no --is-ancestor)" "git -C $RREL merge-base 4fe3a1c9 origin/main"         $FC "$RPROJ"
+rgate 2 "B1: merge-base --is-ancestor origin/<b> <hash>"  "git -C $RREL merge-base --is-ancestor origin/main 4fe3a1c9" $FC "$RPROJ"
+rgate 2 "B1: merge-base --is-ancestor <hash> origin/master" "git -C $RREL merge-base --is-ancestor 4fe3a1c9 origin/master" $FC "$RPROJ"
+rgate 2 "B1: rev-parse <hash>"                            "git -C $RREL rev-parse 4fe3a1c9"                           $FC "$RPROJ"
+rgate 0 "B1: this repo keeps HEAD and bare log"           "git log -1"                                                $FC "$RPROJ"
+rgate 0 "B1: this repo keeps show HEAD:<path>"            "git show HEAD:src/x.ts"                                    $FC "$RPROJ"
 rgproj "[{\"name\": \"self\", \"path\": \"$RPROJ\", \"branch\": \"main\"}, {\"name\": \"other\", \"path\": \"$RREL\", \"branch\": \"main\"}]"
 rgate 0 "fact-checker: the root listed as related: git -C <root> diff (step 1)" "git -C $RPROJ diff abc123 -- . ':!.claude'" $FC "$RPROJ"
 rgate 0 "fact-checker: the root listed as related: git -C <root> ls-files (step 1)" "git -C $RPROJ ls-files --others --exclude-standard -- . ':!.claude'" $FC "$RPROJ"
@@ -3769,6 +3824,16 @@ if [ "$H" = "$ROOT/core" ]; then
   rdpin "project template (A3, A5, A6)" "$PTT" 'call-site mutants count toward it' 'build first, then test with no build' 'a symlinked dependency folder'
   RDDT=$(tr '\n' ' ' < "$ROOT/docs/2026-12-10-readiness-design.md" | sed 's/  */ /g')
   rdpin "readiness design (wave 2, prover)" "$RDDT" '`conditional`' '`call-site`' 'run a second time' 'after acceptance, 2026-12-14'
+fi
+# -- wave 2, facts (B2, N4): the fact checker judges a related repo only at the fetched ref; several branches per path
+RDA="$AG/readiness.md"; RDA4=$(rdsec '^4\. \*\*Dispatch' '^5\. ' "$RDA")
+rdpin "readiness.md step 4 (B2)" "$RDA4" 'two entries with the same `path`'
+FCA="$AG/fact-checker.md"; FCT=$(tr '\n' ' ' 2>/dev/null < "$FCA" | sed 's/  */ /g')
+rdpin "fact-checker.md (B2)" "$FCT" 'judged only against `origin/<branch>` as fetched' 'merge-base --is-ancestor X origin/B' 'never `false` or `stale`' '"branch not in related_repos"' 'two entries may share a path'
+grep -qF 'no backslash after `git -C <path>`' "$RGATE" && ok "review-bash-gate.sh header: no backslash after git -C <path> (N4)" || fail "review-bash-gate.sh header still says no backslash in the command (N4)"
+if [ "$H" = "$ROOT/core" ]; then
+  RDDT=$(tr '\n' ' ' < "$ROOT/docs/2026-12-10-readiness-design.md" | sed 's/  */ /g')
+  rdpin "readiness design (wave 2, facts)" "$RDDT" '`origin/<branch>` as fetched' 'after acceptance, 2026-12-14'
 fi
 
 echo "== 6. Spec/plan pair naming =="
