@@ -1,6 +1,6 @@
 # Readiness: the final-tree checks
 
-The last checks before a merge request, run on the tree as it is now. The `readiness` agent
+The last checks before a merge request, on the tree as it is now. The `readiness` agent
 owns them: it runs `delta` itself and dispatches `test-prover` (`prover`) and `fact-checker`
 (`facts`). This guide holds the shapes and rules they share, injected at dispatch.
 
@@ -63,7 +63,7 @@ line: no `delta` finding.
 ## Readiness file
 
 `readiness` writes `.claude/runs/YYYY-MM-DD-readiness-<slug>.md` (date from the session, slug
-from the branch, kebab-case, at most five words, `-2`, `-3` on collision). It and its snapshots
+from the branch, kebab-case, at most five words, `-2` on collision). It and its snapshots
 (`<stem>/c<iteration>/`) are all the agent writes. Its first fenced block is keyed `readiness:`,
 never `state:`, so no `--resume` takes it for a run or case file.
 
@@ -122,7 +122,7 @@ block_reason: null
 
 ## Readiness note
 
-Five to ten plain lines for the merge request description, so the human reviewer can skip
+Five to ten plain lines for the merge request, so the human reviewer can skip
 what was checked: per check what ran (mutants run, killed and survived; claims checked, each
 related repo and the date read; the files changed since the review, or that no review was
 found) and what was skipped and why; the open findings by id; the date. It claims nothing a
@@ -142,8 +142,8 @@ Coder: § Standalone fix), `readiness` re-runs only the checks whose inputs the 
   `recheck:` the fixed `F` ids.
 
 A fixed `P` id is `fixed` only when that mutant is now `killed` (a `never-fails` test: it now
-fails under one) or `gone`, else `open`. Fresh mutants go only on the hunks `tree-delta.sh --hunks`
-prints against `since`; `never-fails` is judged only for a test the fix added or changed whose
+fails under its evidence mutant) or `gone`, else `open`. Fresh mutants go only on the hunks
+`tree-delta.sh --hunks` prints against `since`; `never-fails` is judged only for a test the fix added or changed whose
 input drives a mutant of this pass (else counted in a note). A `D` id is
 `fixed` when `delta` lists none of its code. A new finding gets the next id. Each re-check is
 `iteration + 1`, at most `readiness.max_iter` (`project.md`; default 2): at the cap, report what

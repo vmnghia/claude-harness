@@ -72,9 +72,9 @@ hunter), **turns** (the other side's rulings or replies on still-open findings),
    entry of the others' `set_aside` lists too, in `set_aside_rulings`: `AGREE` (not a finding) or
    `PROMOTE` (a finding, with a severity and a reason that cites file:line, names the trigger
    and states the consequence and the fix). A promoted entry becomes one finding, asserted by
-   the lowest-letter promoter; its designated challenger follows guide § Debate rules (at `N = 2`, its author). As its asserter,
-   your first turn states its `consequence` and `suggestion` (guide § Finding discipline, What
-   you set aside).
+   the lowest-letter promoter; its designated challenger follows guide § Debate rules (at
+   `N = 2`, its author). As its asserter, your first turn states its `consequence` and
+   `suggestion` (guide § Finding discipline, What you set aside).
 8. **Take turns when asked.** As asserter: `CONCEDE`, `MAINTAIN` with new evidence, or
    `CLARIFY` with a new trigger or re-graded severity. As challenger: `ACCEPT` or `CHALLENGE`
    with new evidence, only on findings where you are the designated challenger (guide § Debate

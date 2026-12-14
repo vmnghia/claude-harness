@@ -148,8 +148,8 @@ Four merge requests the owner named, each compared with its review case file (20
   3. For each test the diff added or changed: if no mutant made it fail, report it as
      `never-fails` with the mutants that should have. Amended after acceptance, 2026-12-14:
      only with three facts the prover cites (the test is new or changed; a revert, or a mutant
-     dropping the case it sets up, ran against it; the input that drives it through the mutated
-     lines), at most 5 per run; any other test is a count in a note.
+     dropping the case it sets up, ran against it; an input in it that reaches a value the mutant
+     changes), at most 5 per run; any other test is a count in a note.
 - Findings: a surviving revert is `major` (the change itself is untested); any other survivor and
   a `never-fails` test are `minor`. Each carries the mutant's diff, the command, and the tests
   that ran.

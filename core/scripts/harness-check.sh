@@ -3838,7 +3838,7 @@ TPB=$(rdsec '^## The brief' '^## Before anything runs' "$TPA"); TPP=$(rdsec '^##
 rdpin "test-prover.md step 5 (A1 conditional)" "$TP5" '`conditional`' 'a boolean, flag, parameter or emptiness test' 'the `revert` first'
 # fix round 1 (I1): one case dropped, never the base's value there, a condition real inputs can make false, one narrowing retry, distinct lines first
 rdpin "test-prover.md step 5 (I1 conditional)" "$TP5" 'drops exactly one case' 'the narrowest case' 'never the base'"'"'s value' 'false for some real input' \
-  'names that input in `what`' 'narrow it once' 'counts against `per_hunk`' 'distinct value-producing lines' 'one empty value among several'
+  'names that input in `what`' 'narrow it once' 'counts against `per_hunk`' 'distinct value-producing lines'
 printf '%s' "$TP5" | grep -qF 'is its own emptiness test' && fail "test-prover.md: an emptiness test still qualifies every value (I1, M9)" || ok "test-prover.md: no value is its own emptiness test (I1, M9)"
 rdpin "test-prover.md step 5 (I1 call-site)" "$TP5" 'only when it differs from the default' 'one option, not the whole object' 'more than 5 call sites'
 # fix round 1 (M2, M3, M8, R1, R2): re-check scope, call-site severity, calibration edges, a 60 s floor, test_one for every try
@@ -3848,6 +3848,19 @@ rdpin "test-prover.md step 5 (M8, R1, R2)" "$TP5" 'a calibration that times out 
   'only when no test file can be related'
 # fix round 1 (I2): a never-fails finding needs the three facts; the rest is one count; at most 5
 rdpin "test-prover.md step 6 (I2)" "$TP6" '(a)' '(b)' '(c)' 'names the input or setup line' '"not assessed: N tests"' 'At most 5 `never-fails` findings per run' 'the three facts in `evidence`'
+# fix round 2: the re-check tries the evidence mutant; fact (c) needs a value the mutant changes; "never" stated; the count
+# note counts only new or changed tests no mutant failed; the conditional's ranking and line order; renamed files
+TP4=$(rdsec '^4\. \*\*The hunks' '^5\. ' "$TPA")
+rdpin "test-prover.md § The brief (fix 2, I1)" "$TPB" 'tries the mutants its `evidence` names'
+rdpin "test-prover.md step 6 (fix 2, I2)" "$TP6" 'reaches a value the mutant changes' 'no mutant of this pass failed it' 'that no mutant failed'
+rdpin "test-prover.md step 5 (fix 2)" "$TP5" 'never displaces the first conditional of another value line' 'nor the value the new code already gives there' \
+  'an empty or absent value among several first' 'reaches an output field' 'only for a body this pass'"'"'s hunks changed'
+rdpin "test-prover.md step 4 (fix 2, rename)" "$TP4" 'A renamed file'"'"'s changed lines are hunks like any other'
+rdpin "guides/readiness.md § Re-check (fix 2, I1)" "$(awk '/^## /{f=($0=="## Re-check");next} f' "$RDG" | tr '\n' ' ' | sed 's/  */ /g')" 'fails under its evidence mutant'
+rdpin "readiness.md step 8 (fix 2)" "$(rdsec '^8\. \*\*Report' '^\*\*Re-check' "$AG/readiness.md")" '`not re-assessed this pass:`' 'at 540 s it is `not_run`'
+if [ "$H" = "$ROOT/core" ]; then
+  tr '\n' ' ' < "$ROOT/project-template/project.md" | grep -qF 'the conditionals' && ok "project template: the conditionals (fix 2)" || fail "project template: singular 'the conditional' (fix 2)"
+fi
 rdpin "test-prover.md step 5 (A2 call-site)" "$TP5" '`call-site`' 'Grep' 'never under `.claude/`' 'never a test file' 'at most 5 per run' 'the only mutants outside the diff'"'"'s hunks'
 rdpin "test-prover.md step 5 (A3 budget)" "$TP5" 'count toward `max_mutants`, not `per_hunk`'
 rdpin "test-prover.md § Output (A1, A2)" "$TPO" 'kind: revert | conditional | negate | constant | remove-call | call-site' 'what: <'
@@ -3866,7 +3879,7 @@ rdpin "test-prover.md § The brief (N1)" "$TPB" 'no longer in the file' 'rebuilt
 rdpin "test-prover.md step 5 (C6)" "$TP5" 'Send each `try` alone'
 printf '%s' "$TPP" | grep -qF 'never several in one message' && fail "test-prover.md still keeps the one-at-a-time rule only above the steps (C6)" || ok "test-prover.md: the one-at-a-time rule moved beside try (C6)"
 RDA="$AG/readiness.md"; RDA8=$(rdsec '^8\. \*\*Report' '^\*\*Re-check' "$RDA")
-rdpin "readiness.md step 8 (A5, A6, I2)" "$RDA8" 'the `timed_out` count whenever it is above 0' 'flaky baseline:' '`not assessed:` count'
+rdpin "readiness.md step 8 (A5, A6, I2)" "$RDA8" 'the `timed_out` count whenever it is above 0' 'flaky baseline:' '`not assessed:`'
 if [ "$H" = "$ROOT/core" ]; then
   PTT=$(tr '\n' ' ' < "$ROOT/project-template/project.md" | sed 's/  */ /g')
   rdpin "project template (A3, A5, A6, M6)" "$PTT" 'call-site mutants count toward it' 'a plain test command works' 'MSBuild node reuse' 'a symlinked dependency folder'
