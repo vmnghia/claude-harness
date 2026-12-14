@@ -131,14 +131,23 @@ Four merge requests the owner named, each compared with its review case file (20
   1. Set up the worktree by the project's recipe (dependencies, see § 6) and run the test command
      once. A failing baseline ends the check: `skipped: baseline tests fail`, with the output,
      and the readiness status is `BLOCKED` (amended in review, 2026-12-11: a suite that fails in a
-     clean copy of the tree is not ready).
+     clean copy of the tree is not ready). Amended after acceptance, 2026-12-14: a failing
+     baseline is run a second time first; only a second failure ends the check, and a pass the
+     second time goes on, the tests that failed once named as flaky in the note.
   2. For each hunk of non-test code the diff changed, make mutants, at most 3 per hunk and 20 per
      run: **the revert** (put the base's lines back), then a negated condition, a constant or
-     null in place of a value, a removed call. One mutant at a time: apply, run the narrowest
+     null in place of a value, a removed call. Amended after acceptance, 2026-12-14 (the four
+     kinds caught 1 of the 8 review points): a `conditional` mutant, second after the revert,
+     keeps the new value for one case and drops it for another where a flag, parameter or
+     emptiness test is in scope; and up to 5 `call-site` mutants per run flip the argument that
+     selects the changed behaviour at a call site of a changed function, the only mutants
+     outside the diff's hunks, counted against the 20 per run; a survivor of either is `minor`
+     unless it is a revert in effect. One mutant at a time: apply, run the narrowest
      test command that covers the file (the whole suite when the recipe has none), record
      `killed | survived | not_run`, restore, confirm the worktree is clean.
   3. For each test the diff added or changed: if no mutant made it fail, report it as
-     `never-fails` with the mutants that should have.
+     `never-fails` with the mutants that should have. Amended after acceptance, 2026-12-14:
+     only when a mutant changed a line that test executes; a test no mutant reached is a note.
 - Findings: a surviving revert is `major` (the change itself is untested); any other survivor and
   a `never-fails` test are `minor`. Each carries the mutant's diff, the command, and the tests
   that ran.

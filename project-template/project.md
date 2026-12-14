@@ -49,11 +49,20 @@ step and say so; they never guess a value.
   symlinked `node_modules` is right for a single-package project and wrong for a workspace
   (monorepo): there the sibling packages would load from the main tree, so `setup` installs the
   dependencies inside the worktree instead (e.g. `npm ci`, `pnpm install --frozen-lockfile`).
+  Even for a single package a symlinked dependency folder may not work inside a worktree (a
+  bundler that will not load through it, sibling projects reached by two paths): a real install
+  or a copy is the safe `setup`.
   A .NET recipe turns off MSBuild node reuse and the shared compiler server
   (`MSBUILDDISABLENODEREUSE=1`, `UseSharedCompilation=false`): the prover's sweep ends every
   process its run started, build servers included, which another session may then be using.
+  On a compiled stack the Tests command should build first, then test with no build (e.g.
+  `<build the test project> && <test it with no build>`), so the baseline includes a compile;
+  the prover also times one run after touching the first file it mutates, and gives each mutant
+  three times the longer of the two.
 - `readiness`: limits for the readiness checks, `{"max_iter": 2, "max_mutants": 20, "per_hunk": 3}`
-  (fix rounds, mutants per run, mutants per changed hunk); any key may be absent; `null` = those values.
+  (fix rounds; mutants per run, and call-site mutants count toward it; mutants per changed hunk,
+  where the revert, the conditional and the other kinds of one hunk count); any key may be
+  absent; `null` = those values.
 - `related_repos`: other repos this one's docs and comments make claims about,
   `[{"name", "path", "branch"}]` (`path` absolute or from the project root). Before the fact
   checker (`agents/fact-checker.md`) runs, the readiness agent fetches each one with

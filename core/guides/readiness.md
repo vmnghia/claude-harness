@@ -2,7 +2,7 @@
 
 The last checks before a merge request, run on the tree as it is now. The `readiness` agent
 owns them: it runs `delta` itself and dispatches `test-prover` (`prover`) and `fact-checker`
-(`facts`). This guide holds the shapes and rules they share, injected at dispatch for the three.
+(`facts`). This guide holds the shapes and rules they share, injected at dispatch.
 
 Consumers: `readiness`, `test-prover`, `fact-checker`, `/readiness`.
 
@@ -25,7 +25,7 @@ readiness_file: <path>    # flow resume: continue it; fixed:, changed_files: as 
 
 | Check | Run by | Inputs | Skips with |
 |---|---|---|---|
-| `prover` | `test-prover` | the code hunks of `git diff <base>`, untracked files included, and the tests it changed | `no Tests command`, `no prover recipe`, `measurement lock`, `baseline tests fail` |
+| `prover` | `test-prover` | the code hunks of `git diff <base>`, untracked files included, their call sites, and the tests it changed | `no Tests command`, `no prover recipe`, `measurement lock`, `baseline tests fail` |
 | `facts` | `fact-checker` | the diff's doc and comment lines; `related_repos` at `origin/<branch>` | `no related repos` (and no such line) |
 | `delta` | `readiness` | files changed since the branch's last adversarial review | never (no review: all unreviewed) |
 
@@ -50,7 +50,8 @@ gone: it prints `# no snapshot` first and lists every changed file, all unreview
 Every finding has one shape, `{id, check, severity, file, line, issue, evidence, state}`:
 
 - ids `P<n>` (`prover`), `F<n>` (`facts`), `D<n>` (`delta`), per readiness file, never reused;
-- `severity`: `major` for a surviving revert and for a `delta` finding, `minor` otherwise;
+- `severity`: `major` for a surviving revert (or one in effect) and for a `delta` finding,
+  `minor` otherwise;
 - `state`: `open`, or `fixed` once a re-check no longer reproduces it.
 
 **The `delta` finding.** One `D<n>` lists every `code` line of `tree-delta.sh`'s output:
@@ -86,7 +87,7 @@ readiness:
 ```
 
 Then, in this order: `## Readiness note` (§ Readiness note), `## Delta` (the `tree-delta.sh`
-output, verbatim), and one `## <check> reply` per checker reply, verbatim (`## prover reply`).
+output, verbatim), and one `## <check> reply` per checker reply, verbatim.
 A re-check rewrites the block and the note and appends its replies under
 `## Re-check <iteration>`.
 
@@ -143,7 +144,7 @@ Coder: § Standalone fix), `readiness` re-runs only the checks whose inputs the 
 A fixed `P` id is `fixed` only when that mutant is now `killed` (a `never-fails` test: it now
 fails under one) or `gone`, else `open`. Fresh mutants go only on the hunks `tree-delta.sh --hunks`
 prints against `since`; `never-fails` is judged only for a test the fix added or changed that
-exercises a hunk mutated in this pass (else a note). A `D` id is
+exercises a line mutated in this pass (else a note). A `D` id is
 `fixed` when `delta` lists none of its code. A new finding gets the next id. Each re-check is
 `iteration + 1`, at most `readiness.max_iter` (`project.md`; default 2): at the cap, report what
 is still `open`.

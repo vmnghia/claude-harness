@@ -3,7 +3,8 @@
 // prover makes goes through here, into a throwaway worktree, never into the tree it was opened on.
 //
 //   open  --tree <dir>                                          → {"worktree", "id", "ignored", "stale_removed"}
-//   run   --worktree <dir> --cmd <command> [--timeout <s>]      → {"exit", "seconds", "timed_out", "tail", "left_running"}
+//   run   --worktree <dir> --cmd <command> [--timeout <s>] [--touch <file>]
+//                                                               → {"exit", "seconds", "timed_out", "tail", "left_running"}
 //   try   --worktree <dir> --patch <file> --cmd <command> --timeout <s>
 //                       → {"applied", "result": "killed|survived|not_run", "reason", "exit", "seconds", "timed_out", "tail", "clean", "left_running"}
 //   close --worktree <dir>                                      → {"removed": true}; a locked worktree, or one without a record, is left alone
@@ -36,6 +37,10 @@
 // and waited for, and on Linux every process carrying this worktree's tag is killed too (the tag survives
 // setsid and double forks; a process the prover did not start never carries it); left_running counts what
 // still remains (want 0). The same sweep runs before a command, and before open removes a stale worktree.
+// --touch <file> (a file in the worktree, by the same path rules as a patch, never through a symlink) sets that
+// file's mtime to now before the command and changes nothing else: a compiled stack then rebuilds as it will for
+// a mutant, so the prover's calibration run includes one rebuild (acceptance, 2026-12-14: a warm .NET baseline
+// was below one recompile, and a try that timed out counted as killed). The clean state compares content only.
 //
 // try: refuses (not_run) a patch that names a path outside the worktree, under .claude/ or .git, or through a
 // symlinked folder, and one that does not apply. The first try records the untracked, non-ignored files, with
@@ -52,7 +57,7 @@ const fs = require("fs"), path = require("path"), cp = require("child_process"),
 const ID_RE = /^prover-[0-9a-f]{8}$/; // the names open makes; nothing else is ever removed
 const LEASE_MS = 15 * 60 * 1000, BEAT_MS = 30 * 1000, TAIL_LINES = 40, KEEP_BYTES = 256 * 1024, RUN_TIMEOUT_S = 900;
 const WRAPPERS = new Set(["sh", "bash", "zsh", "dash", "ksh", "fish", "env", "timeout", "nohup", "bwrap", "sandbox-exec"]);
-const USAGE = "usage: prover.cjs open --tree <dir> | run --worktree <dir> --cmd <command> [--timeout <s>] | " +
+const USAGE = "usage: prover.cjs open --tree <dir> | run --worktree <dir> --cmd <command> [--timeout <s>] [--touch <file>] | " +
   "try --worktree <dir> --patch <file> --cmd <command> --timeout <s> | close --worktree <dir>";
 // a git variable from the caller's environment would point every git call below at another repo
 for (const k of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_PREFIX"]) delete process.env[k];
@@ -356,7 +361,16 @@ async function run(a) {
   const { wt } = resolveWorktree(a.worktree);
   if (!a.cmd) usage("--cmd is required");
   const timeoutS = seconds(a.timeout, "timeout", RUN_TIMEOUT_S);
+  let touch = null;
+  if (a.touch !== undefined) {
+    const why = unsafePath(wt, a.touch);
+    if (why) usage("refused: --touch " + a.touch + ": " + why.replace(/^the patch /, "it "));
+    touch = path.join(wt, a.touch);
+    const st = lstat(touch);
+    if (!st || !st.isFile()) usage("refused: --touch " + a.touch + " is not a file in the worktree");
+  }
   lock(wt); beat(wt);
+  if (touch) { const now = new Date(); fs.utimesSync(touch, now, now); }
   const r = await exec(wt, a.cmd, timeoutS);
   beat(wt);
   out({ exit: r.exit, ...(r.signal ? { signal: r.signal } : {}), seconds: r.seconds, timed_out: r.timed_out, tail: r.tail, left_running: r.left_running });
