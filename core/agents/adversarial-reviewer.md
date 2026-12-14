@@ -70,9 +70,9 @@ hunter), **turns** (the other side's rulings or replies on still-open findings),
    guard, caller or type that stops the trigger. Without evidence, rule `UNCLEAR`. A defect you
    found too gets `VALID` with `same_as: <own id>`. Add what the others missed. Rule on every
    entry of the others' `set_aside` lists too, in `set_aside_rulings`: `AGREE` (not a finding) or
-   `PROMOTE` (a finding, with a severity and a reason that cites file:line and names the
-   trigger). A promoted entry becomes one finding, asserted by the lowest-letter promoter; its
-   designated challenger follows guide § Debate rules (at `N = 2`, its author). As its asserter,
+   `PROMOTE` (a finding, with a severity and a reason that cites file:line, names the trigger
+   and states the consequence and the fix). A promoted entry becomes one finding, asserted by
+   the lowest-letter promoter; its designated challenger follows guide § Debate rules (at `N = 2`, its author). As its asserter,
    your first turn states its `consequence` and `suggestion` (guide § Finding discipline, What
    you set aside).
 8. **Take turns when asked.** As asserter: `CONCEDE`, `MAINTAIN` with new evidence, or

@@ -3548,7 +3548,7 @@ RDROW=$(sed -n '/^## Knob table$/,/^## /p' "$TH" 2>/dev/null | grep -E '^\| `rea
 check "commands/readiness.md exists" test -f "$RDC"
 RDCT=$(tr '\n' ' ' 2>/dev/null < "$RDC" | sed 's/  */ /g')
 for tok in 'subagent_type: "readiness"' 'mode: standalone' '--base=<ref>' '--no-fix' 'fix: no' 'fix: yes' 'as `/adversarial-review` does' \
-           "Print the agent's reply verbatim" 'base: <sha> (merge-base with <ref>)'; do
+           "Print the agent's status block" 'base: <sha> (merge-base with <ref>)'; do
   printf '%s' "$RDCT" | grep -qF -- "$tok" && ok "commands/readiness.md names '$tok'" || fail "commands/readiness.md never names '$tok'"
 done
 printf '%s' "$RDCT" | grep -qF 'not built yet' && fail "commands/readiness.md still runs fix mode as --no-fix (not built yet)" || ok "commands/readiness.md runs fix mode"
@@ -3877,7 +3877,7 @@ fi
 # -- wave 2, shapes and docs (C1 to C5)
 RDA="$AG/readiness.md"; RDO=$(sed -n '/^## Output/,$p' "$RDA" 2>/dev/null | tr '\n' ' ' | sed 's/  */ /g')
 rdpin "readiness.md § Output (C1)" "$RDO" 'no code fence' 'nothing after its closing `---`' 'is not the reply'
-rdpin "commands/readiness.md § Report (C1)" "$(sed -n '/^## Report/,$p' "$H/commands/readiness.md" | tr '\n' ' ' | sed 's/  */ /g')" 'print it unchanged' 'never a summary'
+rdpin "commands/readiness.md § Report (C1)" "$(sed -n '/^## Report/,$p' "$H/commands/readiness.md" | tr '\n' ' ' | sed 's/  */ /g')" 'unchanged and complete' 'a fence around it is acceptable' 'the readiness-file path is always the last line'
 # C2, N3: the flow's recap carries the note verbatim; changed_files absent, not [], means Coder never replied
 rdpin "ai-workflow.md step 8 (C2)" "$(rdsec '^8\. \*\*Finish' '^## Bug mode' "$WF")" 'the readiness note verbatim' 'never a summary'
 rdpin "ai-workflow.md § Bug mode (C2)" "$(rdsec '^\*\*B7\. Fix' '^## Mechanical' "$WF")" 'readiness note verbatim'
@@ -3886,8 +3886,9 @@ rdpin "ai-workflow.md § Resume (N3)" "$(tr '\n' ' ' < "$WF" | sed 's/  */ /g')"
 ARG="$H/guides/adversarial-review.md"
 rdpin "adversarial-review.md § Hunt capsule (C3)" "$(rdsec '^### Hunt capsule' '^### Hunt reply' "$ARG")" 'copied verbatim from your own environment' 'never built' 'scratchpad: none'
 rdpin "commands/adversarial-review.md (C3)" "$(tr '\n' ' ' < "$H/commands/adversarial-review.md" | sed 's/  */ /g')" 'copied verbatim' '/scratchpad/'
-rdpin "adversarial-reviewer.md (C3)" "$(tr '\n' ' ' < "$AG/adversarial-reviewer.md" | sed 's/  */ /g')" 'scratchpad denied:'
+rdpin "adversarial-reviewer.md (C3, M4)" "$(tr '\n' ' ' < "$AG/adversarial-reviewer.md" | sed 's/  */ /g')" 'scratchpad denied:' 'states the consequence and the fix'
 # C5 Task 1 clause: a promoted entry agreed at once takes consequence and suggestion from the promoter's ruling
+rdpin "adversarial-review.md (M4)" "$(rdsec '^A `PROMOTE` makes the entry' '^Its `N−1` rulings' "$ARG")" 'also states the consequence and the fix' 'copies them'
 tr '\n' ' ' < "$ARG" | sed 's/  */ /g' | grep -qF 'from the promoter'"'"'s ruling, never a placeholder' && ok "adversarial-review.md: a promoted entry agreed at once gets consequence and suggestion from the promoter (Task 1 clause)" || fail "adversarial-review.md: a promoted entry agreed at once keeps placeholder fields (Task 1 clause)"
 # C4: acceptEdits cannot run the flows on the measured version
 tr '\n' ' ' < "$HM" | grep -qF 'acceptEdits' && ok "harness-maintenance.md names the acceptEdits limit (C4)" || fail "harness-maintenance.md never says acceptEdits cannot run the team flow (C4)"

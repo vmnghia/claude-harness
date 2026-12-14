@@ -150,7 +150,8 @@ finding and needs no trigger.
 
 In cross-examination you rule on every entry of every other hunter's `set_aside`, after
 re-reading the cited code: `AGREE` (it is not a finding) or `PROMOTE` (it is one; give the
-severity and a `reason` that cites file:line and names the trigger).
+severity and a `reason` that cites file:line and names the trigger, and also states the
+consequence and the fix).
 Hypothetical edge cases with no trigger are still not findings: do not `PROMOTE` one.
 
 A `PROMOTE` makes the entry a finding of the round, one finding however many hunters promote it:
@@ -160,8 +161,8 @@ severity that promoter's. The orchestrator writes it in finding shape without ju
 `provenance: inferred`; `consequence` and `suggestion` read
 `to be stated in the asserter's first turn`, and the asserter's first turn states them. A
 promoted finding agreed at once (its tally needs no first turn) gets `consequence` and
-`suggestion` from the promoter's ruling, never a placeholder: the orchestrator writes them from
-that ruling's `reason`.
+`suggestion` from the promoter's ruling, never a placeholder: the orchestrator copies them from
+that ruling's `reason`, which also states the consequence and the fix.
 Its `N−1` rulings are taken from the replies already in hand, with no further `RULINGS` request
 (it is not an `added` finding): the hunter that set it aside counts as ruling `FALSE_POSITIVE`
 with its `why`; every `AGREE` counts as `FALSE_POSITIVE` with its `reason`; every other

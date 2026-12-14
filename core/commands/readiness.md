@@ -35,9 +35,8 @@ yourself.
 
 ## Report
 
-Print the agent's reply verbatim: its status block, which carries the readiness note. If it
-arrives in a code fence or with lines around the block, print it unchanged all the same: never a
-summary, never prose in its place. Add only
-two lines: the readiness-file path, and the base as you resolved it,
-`base: <sha> (merge-base with <ref>)` or `base: <sha> (--base=<ref>)`. Nothing else: no summary,
-no restated findings.
+Print the agent's status block, which carries the readiness note: its lines unchanged and
+complete, the two `---` lines included (a fence around it is acceptable; never a summary or prose
+in its place). Then two lines: the base as you resolved it, `base: <sha> (merge-base with <ref>)`
+or `base: <sha> (--base=<ref>)`, and the readiness-file path: the readiness-file path is always
+the last line. Nothing else: no restated findings.
