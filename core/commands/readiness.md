@@ -35,7 +35,9 @@ yourself.
 
 ## Report
 
-Print the agent's reply verbatim: its status block, which carries the readiness note. Add only
+Print the agent's reply verbatim: its status block, which carries the readiness note. If it
+arrives in a code fence or with lines around the block, print it unchanged all the same: never a
+summary, never prose in its place. Add only
 two lines: the readiness-file path, and the base as you resolved it,
 `base: <sha> (merge-base with <ref>)` or `base: <sha> (--base=<ref>)`. Nothing else: no summary,
 no restated findings.

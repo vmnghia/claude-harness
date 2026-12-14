@@ -52,7 +52,9 @@ Raw arguments: `$ARGUMENTS`. Parse out:
 - **Hunters:** `knobs.width.adversarial-reviewer` `Agent` dispatches with
   `subagent_type: "adversarial-reviewer"` in **one message**, so they run in parallel: letters
   from `A`, each with its angle (guide § Procedure round step 1). Each capsule is the guide's
-  hunt capsule; copy the session scratchpad path from your Environment line into it, and the
+  hunt capsule; into it goes the session scratchpad path, copied verbatim from your Environment
+  line (it holds the `/scratchpad/` segment the Bash gate requires; never rebuild or shorten it),
+  and the
   list of paths the hunter never reads (guide § Tool boundaries). Record every agent id in the
   state block.
 - **Cross-examination, turns, judge rulings to the hunters:** `SendMessage` to the hunter's

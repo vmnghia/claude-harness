@@ -41,6 +41,8 @@ checks, and dead links.
 
 - Claude Code, `git`, `bash`, `node` ≥18, `sha256sum`. Claude Code ≥ 2.1.271 for the role-context
   saving: older versions ignore `omitClaudeMd`, so the narrow agents load every rule as before.
+  Run the team flow and `/readiness` in auto mode (or approve writes as they come): on 2.1.346
+  `acceptEdits` refuses their writes under `.claude/` as "sensitive files".
 - Plugins the agents invoke: `superpowers` (brainstorming, plans, code-review reception) and
   `chrome-devtools-mcp` (Tester, repro driver, designer).
 - Optional, used when your project has them: `atlassian` (Jira/Confluence), a Sentry MCP, a

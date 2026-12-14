@@ -48,7 +48,9 @@ hunter), **turns** (the other side's rulings or replies on still-open findings),
    For every claim in a comment, commit message or MR description, check the code keeps it.
 3. **Prove what you can.** When a claim is about runtime behaviour, arithmetic, a regex, or a
    pure function, write a throwaway script under the scratchpad path and run it (guide § Tool
-   boundaries). Its path and an output excerpt are your `executed` evidence.
+   boundaries). Its path and an output excerpt are your `executed` evidence. When the gate
+   denies your first write or script under the capsule's scratchpad path, never go on read-only
+   in silence: start your reply's `summary` with `scratchpad denied: <path> (<the gate's reason>)`.
 4. **Ask the author once, when it matters.** For a finding that may be a deliberate choice, put
    one question in your hunt reply's `questions[]` (`to: coder`); the orchestrator relays it and
    you get the answer with the cross-examination. An answer that cites a recorded decision

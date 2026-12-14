@@ -158,7 +158,10 @@ its asserter is the lowest-letter promoter, its id continuing that promoter's ow
 severity that promoter's. The orchestrator writes it in finding shape without judging content:
 `issue` is the entry's `what`; `trigger` and `evidence` are the asserter's `reason`;
 `provenance: inferred`; `consequence` and `suggestion` read
-`to be stated in the asserter's first turn`, and the asserter's first turn states them.
+`to be stated in the asserter's first turn`, and the asserter's first turn states them. A
+promoted finding agreed at once (its tally needs no first turn) gets `consequence` and
+`suggestion` from the promoter's ruling, never a placeholder: the orchestrator writes them from
+that ruling's `reason`.
 Its `N−1` rulings are taken from the replies already in hand, with no further `RULINGS` request
 (it is not an `added` finding): the hunter that set it aside counts as ruling `FALSE_POSITIVE`
 with its `why`; every `AGREE` counts as `FALSE_POSITIVE` with its `reason`; every other
@@ -327,7 +330,11 @@ Role (`hunter-A` … `hunter-H`) and its angle (`thoroughness.md § Angles`); th
 (§ Procedure, The loop step 5); the owner's context text verbatim (or "none"); `project.md`
 § Stack and § Code layout verbatim (or the line `project.md missing` / `project.md still has
 TODOs`, in which case the hunter infers the stack from the files and says so); the session
-scratchpad path; the case-file path (for
+scratchpad path, copied verbatim from your own environment (its `Scratchpad directory` line, which
+ends in `/scratchpad`), never built from the session folder or shortened: the Bash gate takes
+only a path with that `/scratchpad/` segment, and the hunter's subfolder is that path plus
+`/adv-r<N>-<role>/` (no such line in your environment: `scratchpad: none`, and the hunter's
+evidence is `read` or `inferred`); the case-file path (for
 reference only; the hunter never writes it); the list of paths it never reads (§ Tool
 boundaries). Never the conversation, never another hunter's output, never a spec.
 

@@ -249,9 +249,10 @@ re-dispatched peer if it still applies. The gate resumes per [adversarial-review
 At `step: readiness`, a case file without `## Final` (a step 7 gate round under way) is finished
 first, per [adversarial-review.md](./adversarial-review.md) § Resume; then a fresh `readiness` is
 dispatched with the recorded `readiness_file`, `fixed` and `changed_files`, which it continues,
-and `rounds` counts on toward the cap. A non-`D` id in `fixed` with no `changed_files` means
-Coder never replied: those findings are sent to Coder again (step 7.1) before readiness is
-dispatched. The lead resumes Tester first when `tester_since_fix` is `no`.
+and `rounds` counts on toward the cap. A non-`D` id in `fixed` with `changed_files` absent
+(not `[]`, which is a Coder reply that changed nothing) means Coder never replied: those
+findings are sent to Coder again (step 7.1) before readiness is dispatched. The lead resumes
+Tester first when `tester_since_fix` is `no`.
 
 ## Procedure
 
@@ -347,7 +348,8 @@ rather than discovering it mid-gate.
 8. **Finish.** `step: done`. Recap: spec and plan paths, run-document, case-file and readiness-file
    paths, `changed_files[]`, the three counters, every decision with `by:` and who it applied to,
    the assumptions, the scenarios Tester could not run (not verified, each with its reason),
-   remaining minors and nits, the readiness note (for the merge request) and its open findings,
+   remaining minors and nits, the readiness note verbatim (for the merge request; never a summary)
+   and its open findings,
    and the owner's next step (commit). Then the final block.
 
 ## Bug mode
@@ -492,8 +494,9 @@ these additions to messages and none to routing:
 - Tester's "the tree is ready" names the `repro: yes` scenarios and the red evidence paths. A
   `PASS` needs each of them to meet `expected (fixed)` on the same steps, red and green
   evidence listed side by side. With `repro: waived` Tester says the red half is missing.
-- The recap adds the investigation folders, the bug and fix tickets, the root cause in one
-  line, the repro state, and the red and green evidence paths.
+- The recap (step 8's, the readiness note verbatim in it) adds the investigation folders, the
+  bug and fix tickets, the root cause in one line, the repro state, and the red and green
+  evidence paths.
 
 ## Mechanical enforcement (hooks)
 

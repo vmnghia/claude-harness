@@ -173,4 +173,6 @@ note. The `delta` finding keeps `/adversarial-review --base=<base>` in its `issu
 ## Output
 
 Your reply is the status block only (guide § Status block), with the readiness note inside its
-`note: |`. Nothing before it or after it.
+`note: |`: no code fence around it, nothing before it, nothing after its closing `---` (the
+file's path is in the block). A turn you end while a child is outstanding (step 4's no-flag
+case: one line naming the child) is not the reply; you reply once, after the last check.

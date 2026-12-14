@@ -135,6 +135,9 @@ hunter spends, so it did not pay for the lost findings.
 - `bash .claude/scripts/harness-check.sh` — self-check: hook integrity and deny/allow matrices,
   contract linters, tool boundaries, quote-verification matrices. Run after any change under
   `.claude/`. Exit 0 = all green.
+- Permission mode: on Claude Code 2.1.346 `acceptEdits` refuses writes under `.claude/`
+  ("sensitive file"), so the team flow and `/readiness`, which write specs, runs and readiness
+  files there, need auto mode or a mode that lets you approve those writes.
 - `bash .claude/scripts/verify-quote.sh <url> "<quote>"` — is a quote a verbatim substring of
   the page? `MATCH` / `NO MATCH` / `UNCHECKABLE`.
 - `python3 .claude/scripts/prune-session.py` — truncate a transcript too large to `--resume`.
