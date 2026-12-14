@@ -9,7 +9,7 @@ agent names only; the cases themselves stay private.
 
 | # | Criterion | Result |
 |---|---|---|
-| 1 | Test prover reports at least 6 of the 8 review points that cited an executed mutation | **Not met: 1 of 8** |
+| 1 | Test prover reports at least 6 of the 8 review points that cited an executed mutation | **Not met: 1 of 8** as built; **5 of 8** after the changes these runs led to (§ After the first round) |
 | 2 | Hunters, old and new brief: the new run surfaces the suppressed defect, no fewer other findings | Met by its wording; the pair does not discriminate (below) |
 | 3 | Fact checker flags the stale cross-repo facts once the other repo's commit had landed | Met on the main case (3 of 3 target claims, a fourth in part); mixed on the second (1 flagged, 1 in part, 2 missed) |
 | 4 | A prover leaves no mutant in the working tree and no worktree behind | Held in all 5 prover replays and the fixture; the killed-mid-run case is the executed fixture in `harness-check` § 5n |
@@ -94,9 +94,68 @@ tokens at the first call (project-dependent parts included):
 
 A `/readiness` run therefore starts at about 137 thousand tokens before any work.
 
+## After the first round (same day)
+
+The first round's defects were fixed on the branch (`5ed072f..5ffe7c2`, reviewed, two fix rounds)
+and the affected replays repeated: all five prover trees and a sixth at `1aafcb1`, then three of
+them again at `5ffe7c2`.
+
+**What changed.** Two more mutant kinds: `conditional` (keep the new behaviour for one case, drop
+it for exactly one other) and `call-site` (flip the selecting argument at up to five call sites of
+a function the diff changed, the only mutants outside the diff's hunks). A try's time limit is
+calibrated on a run that includes one rebuild, with a 60 s floor. A failing baseline is run twice
+before the step blocks. A `never-fails` finding needs three cited facts, at most five per run,
+everything else one count line. In a related repo the fact checker may name only the fetched
+`origin/<branch>`. The reply shapes and the flow's recap were tightened.
+
+**Criterion 1 now: 5 of 8.**
+
+| Points | Outcome | Kind | Measured at |
+|---|---|---|---|
+| 1 | reported | `revert` (both `major`) | all rounds |
+| 2 | reported | `call-site`, the reviewer's own mutants at unchanged call sites | `1aafcb1` |
+| 1 | reported, both lines | `conditional` | `1aafcb1` |
+| 1 | reported on 3 of its 4 lines | `conditional`, the reviewer's own mutants (1 of 4 at `1aafcb1`) | `5ffe7c2` |
+| 1 | missed in all three rounds | the decisive lines are outside the diff and are not a call site of changed code |  |
+| 1 | missed | assertion mutant (out of scope) |  |
+| 1 | missed | added behaviour (out of scope) |  |
+
+The three points reported at `1aafcb1` were not repeated on the final text. The target of 6 is
+still not met; the two out-of-scope shapes and the out-of-diff point are the remainder.
+
+**The other measurements.**
+
+- `never-fails`: about 25 findings in the first round, 24 in the second on the compiled stack
+  (the first rule did not work), 0 in the third, with one count line per run.
+- Time limit: with a plain test command the calibrated limit judged every rebuild correctly; no
+  try timed out in any later run. Runs took 9 to 17 minutes, 6 to 17 mutants.
+- Fact checker: no unfetched ref read after the change; the first round's false alarm and
+  wrong-reason findings are gone; a claim about a branch that is not configured comes back
+  `unverified`. Its verdict on one line still differed between runs of the same tree, and three
+  points of the second case stay missed.
+- Survivors beyond the reviewer's points were mostly real gaps (code no test reaches, one of them
+  the fix of the suppressed defect of criterion 2); a few were pre-existing gaps at call sites
+  outside the change, and one conditional was equivalent in practice before the rule required a
+  condition that can be false.
+- Shapes: `readiness` returns the bare status block (it did not in 4 of the first 6 runs); the
+  main session of `/readiness` still drops the block's separator lines in most runs, which the
+  command now tolerates because the readiness file is the record.
+- Not exercised by any run: the fix loop of step 7 in a real flow, a baseline that fails twice,
+  a narrowing retry, a `never-fails` finding under the three-fact rule, an interactive session.
+
+**Load at dispatch, final text** (median of 19 dispatches each over the day, thousand tokens; a
+project with its own `CLAUDE.md` adds that on top, 7.5 in the table above):
+
+| agent | T0 | agent body |
+|---|---|---|
+| readiness | 37.6 | 5.8 |
+| test-prover | 36.0 | 6.2 |
+| fact-checker | 34.2 | 4.5 |
+
 ## Standing
 
-Built and reviewed; criterion 1 is not met and criterion 2 is not shown. The design is not marked
-implemented. Open with the owner: the prover's target and its blind spots (code outside the
-diff, conditional mutants, assertion mutants), limiting the fact checker to the fetched ref,
-the `never-fails` noise, and whether a failing baseline should block.
+Built, reviewed, replayed three times. Criterion 1 stands at 5 of 8 against a target of 6;
+criterion 2 is met by its wording and not shown. The design is not marked implemented: the owner
+decides whether 5 of 8 with the three named blind spots (lines outside the diff that no changed
+function calls, assertion mutants, added behaviour) is the bar, and whether a failing baseline
+should block.

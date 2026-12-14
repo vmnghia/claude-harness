@@ -1,6 +1,6 @@
 # Readiness: the last checks before a merge request
 
-Status: approved by the owner 2026-12-10; built on `feat/readiness` (2026-12-11). Acceptance run 2026-12-14: criterion 1 not met (1 of 8), criterion 2 met but not discriminating; see [the evidence](./2026-12-10-readiness-evidence/acceptance.md). Not marked implemented. Paths start with `core/`,
+Status: approved by the owner 2026-12-10; built on `feat/readiness` (2026-12-11). Acceptance runs 2026-12-14: criterion 1 at 1 of 8 as built and 5 of 8 after the changes those runs led to (target 6), criterion 2 met but not discriminating; see [the evidence](./2026-12-10-readiness-evidence/acceptance.md). Not marked implemented. Paths start with `core/`,
 `packs/`, `docs/` or `scripts/`; an installed project sees `core/` as `.claude/`.
 
 ## Intent
