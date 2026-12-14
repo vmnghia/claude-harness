@@ -786,6 +786,32 @@ rgate 2 "B1: merge-base <hash> origin/<b> (no --is-ancestor)" "git -C $RREL merg
 rgate 2 "B1: merge-base --is-ancestor origin/<b> <hash>"  "git -C $RREL merge-base --is-ancestor origin/main 4fe3a1c9" $FC "$RPROJ"
 rgate 2 "B1: merge-base --is-ancestor <hash> origin/master" "git -C $RREL merge-base --is-ancestor 4fe3a1c9 origin/master" $FC "$RPROJ"
 rgate 2 "B1: rev-parse <hash>"                            "git -C $RREL rev-parse 4fe3a1c9"                           $FC "$RPROJ"
+# fix round 1 (M1): merge-base takes no option but --is-ancestor and no --; the log hash form takes one count
+# and it is 1; --fork-point, --ancestry-path, --merge read other refs; a hash is 7 to 40 hex digits and is denied
+# when a branch or tag of that repo has that name (loose or packed); grep's tree-ish takes ~n / ^n too
+mkdir -p "$RREL/.git/refs/heads" "$RREL/.git/refs/tags"; : > "$RREL/.git/refs/heads/1234abcd"; : > "$RREL/.git/refs/tags/deadbeef0"
+printf '# pack-refs with: peeled\n0000000000000000000000000000000000000000 refs/heads/feature/cafe1234\n' > "$RREL/.git/packed-refs"
+rgate 2 "M1: merge-base origin/<b> -- HEAD"               "git -C $RREL merge-base origin/main -- HEAD"               $FC "$RPROJ"
+rgate 2 "M1: merge-base --fork-point origin/<b>"          "git -C $RREL merge-base --fork-point origin/main"           $FC "$RPROJ"
+rgate 2 "M1: merge-base --octopus (any option but --is-ancestor)"    "git -C $RREL merge-base --octopus origin/main origin/main~1" $FC "$RPROJ"
+rgate 2 "M1: log -1 -n50 <hash>"                          "git -C $RREL log -1 -n50 4fe3a1c9"                         $FC "$RPROJ"
+rgate 2 "M1: log -1 --max-count=50 <hash>"                "git -C $RREL log -1 --max-count=50 4fe3a1c9"               $FC "$RPROJ"
+rgate 2 "M1: log -1 -2 <hash>"                            "git -C $RREL log -1 -2 4fe3a1c9"                           $FC "$RPROJ"
+rgate 2 "M1: log -1 -n1 <hash> (two count options)"       "git -C $RREL log -1 -n1 4fe3a1c9"                          $FC "$RPROJ"
+rgate 0 "M1: log -n1 <hash>"                              "git -C $RREL log -n1 4fe3a1c9"                             $FC "$RPROJ"
+rgate 0 "M1: log --max-count=1 --format=%cs <hash>"       "git -C $RREL log --max-count=1 --format=%cs 4fe3a1c9"      $FC "$RPROJ"
+rgate 2 "M1: log --ancestry-path=HEAD origin/<b>"         "git -C $RREL log --ancestry-path=HEAD origin/main"         $FC "$RPROJ"
+rgate 2 "M1: log --merge origin/<b>"                      "git -C $RREL log --merge -1 origin/main"                   $FC "$RPROJ"
+rgate 2 "M1: show <4 hex> (too short for a hash)"         "git -C $RREL show 1234"                                    $FC "$RPROJ"
+rgate 0 "M1: show <7 hex>"                                "git -C $RREL show 4fe3a1c"                                 $FC "$RPROJ"
+rgate 2 "M1: show <a branch named like a hash>"           "git -C $RREL show 1234abcd"                                $FC "$RPROJ"
+rgate 2 "M1: log -1 <a tag named like a hash>"            "git -C $RREL log -1 deadbeef0"                             $FC "$RPROJ"
+rgate 2 "M1: show <a packed branch named like a hash>"    "git -C $RREL show cafe1234"                                $FC "$RPROJ"
+rgate 2 "M1: merge-base --is-ancestor <branch named like a hash>" "git -C $RREL merge-base --is-ancestor 1234abcd origin/main" $FC "$RPROJ"
+rgate 0 "M1: grep origin/<b>~4 --"                        "git -C $RREL grep -n foo origin/main~4 --"                 $FC "$RPROJ"
+rgate 0 "M1: grep origin/<b>^2:<dir> --"                  "git -C $RREL grep -n foo origin/main^2:src --"             $FC "$RPROJ"
+rgate 2 "M1: grep origin/<b>~ HEAD"                       "git -C $RREL grep -n foo origin/main~HEAD --"              $FC "$RPROJ"
+rm -rf "$RREL/.git"
 rgate 0 "B1: this repo keeps HEAD and bare log"           "git log -1"                                                $FC "$RPROJ"
 rgate 0 "B1: this repo keeps show HEAD:<path>"            "git show HEAD:src/x.ts"                                    $FC "$RPROJ"
 rgproj "[{\"name\": \"self\", \"path\": \"$RPROJ\", \"branch\": \"main\"}, {\"name\": \"other\", \"path\": \"$RREL\", \"branch\": \"main\"}]"
@@ -3842,6 +3868,7 @@ RDA="$AG/readiness.md"; RDA4=$(rdsec '^4\. \*\*Dispatch' '^5\. ' "$RDA")
 rdpin "readiness.md step 4 (B2)" "$RDA4" 'two entries with the same `path`'
 FCA="$AG/fact-checker.md"; FCT=$(tr '\n' ' ' 2>/dev/null < "$FCA" | sed 's/  */ /g')
 rdpin "fact-checker.md (B2)" "$FCT" 'judged only against `origin/<branch>` as fetched' 'merge-base --is-ancestor X origin/B' 'never `false` or `stale`' '"branch not in related_repos"' 'two entries may share a path'
+rdpin "fact-checker.md (M5, R3)" "$FCT" 'judge it at each' 'none dropped' '`unverified` only when the rules give it no ref'
 grep -qF 'no backslash after `git -C <path>`' "$RGATE" && ok "review-bash-gate.sh header: no backslash after git -C <path> (N4)" || fail "review-bash-gate.sh header still says no backslash in the command (N4)"
 if [ "$H" = "$ROOT/core" ]; then
   RDDT=$(tr '\n' ' ' < "$ROOT/docs/2026-12-10-readiness-design.md" | sed 's/  */ /g')

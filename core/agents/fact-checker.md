@@ -78,7 +78,9 @@ are `unverified`).
    No such line and no related repo listed → `status: SKIPPED`, `skip_reason: no related repos`:
    there is nothing to check and nowhere to look for readers. No such line but related repos
    listed → step 4 only.
-2. **The claims.** Split each line into checkable claims: a path exists, a file's line number
+2. **The claims.** Every claim you extract is returned in `claims`, none dropped; `unverified`
+   only when the rules give it no ref to read it at, with the reason in its `fact`. Split each
+   line into checkable claims: a path exists, a file's line number
    holds something, a symbol exists or has a signature, "X is unchanged", "only Y reads this", a
    count, a default value, a command. A line with no checkable claim (intent, advice, a
    heading) gives none. Each claim is `about: this` or `about: <repo name>`: the repo it names,
@@ -93,7 +95,9 @@ are `unverified`).
      when `git -C <path> merge-base --is-ancestor X origin/B` exits 0 (1: it is not there yet). A
      ref or commit you cannot read under § Boundaries makes the claim `unverified`, never `false`
      or `stale`; a claim that names a branch the brief does not list for that repo is
-     `unverified`, its `fact` "branch not in related_repos".
+     `unverified`, its `fact` "branch not in related_repos". A claim naming no branch about a
+     repo the brief lists with two branches: judge it at each; `true` only when true at every
+     one, else the `fact` names the branch where it fails.
    - `about: <repo name>` with `fetch: failed` or `missing` (run no git in a `missing` path:
      there is nothing to read): `unverified`. Its `fact` says why
      ("fetch failed", "path missing") and `read_at` is the date of `origin/<branch>` from the
