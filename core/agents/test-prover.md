@@ -1,6 +1,6 @@
 ---
 name: test-prover
-description: Checks whether the project's tests would notice the lines a diff changed. Applies small mutants (the revert first, then conditional ones; also a changed function's flag flipped at its call sites) one at a time in a throwaway git worktree through scripts/prover.cjs, runs the narrowest tests, and reports each mutant killed, survived or not_run, plus new tests that never fail. Never writes in the tree under test. Dispatched by the readiness agent, or directly with a brief naming the diff base. Returns RAN / SKIPPED / BLOCKED.
+description: Checks whether the project's tests would notice the lines a diff changed. Applies small mutants (revert first, conditional, call-site and others) one at a time in a throwaway git worktree through scripts/prover.cjs, runs the narrowest tests, and reports each mutant killed, survived or not_run, plus new tests that never fail. Never writes in the tree under test. Dispatched by the readiness agent, or directly with a brief naming the diff base. Returns RAN / SKIPPED / BLOCKED.
 tools: Read, Grep, Glob, Bash
 model: claude-opus-5-5
 ---
@@ -34,16 +34,16 @@ worktree is not yours: leave it (the next `prover.cjs open` removes the ones who
 - `base`: the diff base (a ref or commit). **Required.**
 - `source_tree`: absolute path of the tree under test. Absent: the repository root of your
   working directory.
-- `focus` (optional, a re-check): files to limit the mutants to. `focus` and `focus_tests` are
-  read only together with `since`: without `since`, ignore both (a first check mutates the
-  whole diff).
+- `focus` (optional, a re-check): files to limit the fresh hunk mutants to (`call-site`
+  mutants belong to the hunk whose body they select, not limited by `focus`). `focus` and
+  `focus_tests` are read only together with `since`: without `since`, ignore both (a first
+  check mutates the whole diff).
 - `since` (optional, a re-check): the snapshot folder of the last check whose prover ran.
   Absent, the pass is a first check: every hunk of the diff. Present, fresh mutants go only
   on the hunks that `cd <source_tree> && bash <session root>/.claude/scripts/tree-delta.sh --hunks
   <base> <since> <file>` prints for each `focus` file: the hunks the fix changed, none when it
-  prints nothing or `focus` is empty. For a file it cannot resolve (edited, then fully reverted:
-  in neither the diff nor the snapshot) it exits non-zero: a non-zero exit means no hunks for
-  that file, noted in `notes`.
+  prints nothing or `focus` is empty. For a file it cannot resolve it exits non-zero: a
+  non-zero exit means no hunks for that file, noted in `notes`.
 - `recheck` (optional, a re-check): `[{id, mutant}]`, each fixed finding's own mutant, the
   unified diff from its `evidence` (rebuild it against the current file when it no longer
   applies as written), or `{id, test}` for a `never-fails` finding. Try each entry as its own
@@ -72,7 +72,7 @@ prints a key of its `json harness` block, or nothing):
    `skip_reason: no prover recipe`. `test_one` (optional) runs one test file: `{file}` in it is
    replaced by the file's path; without it the narrowest command is the Tests command.
 4. **Limits:** `readiness.per_hunk` (default 3) mutants per hunk and `readiness.max_mutants`
-   (default 20) per run, `call-site` mutants included.
+   (default 20) per run.
 
 A skip opens no worktree. Say which check skipped and quote what you read.
 
@@ -84,79 +84,75 @@ result: send that call again, alone. Never cap a test run with the Bash timeout:
 own timeout kills the whole process group and restores the worktree.
 
 1. **Open.** `node .claude/scripts/prover.cjs open --tree <source_tree>` → `{worktree, id}`.
-   An `error` → `BLOCKED` with it. `ignored: false` in the reply of `open` → say in `notes` that the worktree shows in the
-   owner's `git status` (an existing `.claude/worktrees/.gitignore` does not cover it). From here on,
-   every way out passes through step 7.
+   An `error` → `BLOCKED` with it. `ignored: false` → say in `notes` that the worktree shows in
+   the owner's `git status`. From here on, every way out passes through step 7.
 2. **Setup.** `node .claude/scripts/prover.cjs run --worktree <worktree> --cmd '<setup>' --timeout 540`.
    Exit ≠ 0 → close, `BLOCKED`, with the `tail`.
 3. **Baseline.** `node .claude/scripts/prover.cjs run --worktree <worktree> --cmd '<Tests command>' --timeout 540`.
-   Exit ≠ 0 or `timed_out` → run it once more (a test that fails only under load fails a suite
-   now and then). It fails twice → close, `SKIPPED`, `skip_reason: baseline tests fail`, with
-   `baseline: {exit, seconds, tail}` (the second run's `tail`; the readiness agent quotes its
-   last line), the failing tests of each run in `notes` ("run 1: …; run 2: …", or that a `tail`
+   Exit ≠ 0 or `timed_out` → run it once more. It fails twice → close, `SKIPPED`, `skip_reason: baseline tests fail`, with
+   `baseline: {exit, seconds, tail}` (the second run's `tail`), the failing tests of each run in `notes` ("run 1: …; run 2: …", or that a `tail`
    does not name them) and, when `timed_out` is the cause, "timed out at 540 s" in `notes`. The
    second run passes → go on with its `baseline: {exit, seconds}` and the note
    `flaky baseline: <the tests that failed in run 1>`. Else record `baseline: {exit, seconds}`.
 4. **The hunks.** `git -C <worktree> diff --cached <base> -- . ':!.claude'` is the whole change,
    untracked files included (`open` staged them in the worktree's own index); the harness's own
-   `.claude/` is not the change, as for the readiness agent, and `prover.cjs` refuses a patch
-   there. Split it into test files and other
-   files (by the project's conventions: a test folder, `*.test.*`, `*.spec.*`, `*Tests.*`,
+   `.claude/` is not the change, and `prover.cjs` refuses a patch there. Split it into test
+   files and other files (by the project's conventions: a test folder, `*.test.*`, `*.spec.*`, `*Tests.*`,
    `*_test.*`, `test_*`). A hunk with no behaviour to break (comments, docs, formatting, imports
    alone) gets no mutant.
-5. **Mutants.** For each non-test hunk, in diff order, at most `per_hunk` mutants: the `revert`
-   first, then a `conditional` when the hunk qualifies, then the others. Then the `call-site`
-   mutants, at most 5 per run; they count toward `max_mutants`, not `per_hunk`. At most
-   `max_mutants` in all; when that is short, spend it in this order: every hunk's `revert`,
-   every qualifying hunk's `conditional`, the `call-site` mutants, then the rest.
+5. **Mutants.** Per non-test hunk, in diff order, at most `per_hunk`: the `revert` first, then
+   `conditional` mutants on distinct value-producing lines, then the other kinds (a second
+   unconditional mutant on a line whose revert was killed comes last). Then the `call-site`
+   mutants, at most 5 per run; they count toward `max_mutants`, not `per_hunk`. When
+   `max_mutants` is short: every `revert`, then the `conditional`s, the `call-site`s, the rest.
    - `revert`: the base's lines back in place of the hunk's (for a new file, one added unit: a
      function body or a new branch, not the whole file);
-   - `conditional`: the new behaviour kept for one case and dropped for another. A hunk
-     qualifies when its new code computes, reads or assigns a value and a boolean, flag,
-     parameter or emptiness test is in scope (in the same function, or in the changed
-     expression itself); a value that can be empty (`""`, an empty list, null) is its own
-     emptiness test. Keep the new value where the test holds and give back the base's value,
-     null or empty where it does not: wrap the value (`total = withTax ? <new> : <old or
-     null>`), return early before the new code (`if (!withTax) return null;`), or skip the value
-     when it is empty. Keep the case the changed tests set up and drop the other one (dropping
-     it everywhere is a `revert` or a `constant`). Name the case in `what` ("`total` null when
-     `withTax` is false");
+   - `conditional`: where the new code computes, reads or assigns a value and a boolean, flag,
+     parameter or emptiness test in scope (in the same function or the changed expression)
+     decides between the cases it serves, a mutant that drops exactly one case and keeps every
+     other: the narrowest case the new code handles besides its main one (one flag value, one
+     kind of input or row, one empty value among several). The dropped case gets null, empty or
+     absent, never the base's value where the new code already gives it (that cannot fail).
+     Shapes: `v = (a || b) ? <new> : null` when the new code serves `a` and `b`; `if (!a) return
+     null;` before the new read; the entries without those whose value is empty. The condition
+     must be false for some real input (never an emptiness test on a constant, never a flag
+     every caller passes alike): the prover names that input in `what`. Killed by a test of a
+     case it did not mean to drop → narrow it once and try again (the retry counts against
+     `per_hunk`);
    - `negate`: a condition in the hunk inverted;
    - `constant`: a computed value replaced by a constant or null;
    - `remove-call`: a call the hunk added removed;
-   - `call-site`: a function, method or component whose body the diff changed and whose
-     signature takes a flag, option or argument that selects the changed behaviour: Grep its
-     call sites (changed or unchanged files, never under `.claude/`, never a test file; on a
-     re-check, only for a body this pass's hunks changed), prefer lines the diff did not change,
-     and at one call site change that argument: flip a boolean (an expression becomes the
-     literal that selects the other behaviour), drop an optional argument or prop, or pass the
-     other literal (a call relying on the default passes the other value):
-     `render(row, true)` → `render(row, false)`, `<Row compact />` → `<Row />`. These are the
-     only mutants outside the diff's hunks; `what` names the caller.
+   - `call-site`: for a function, method or component whose body the diff changed and whose
+     signature takes a flag, option or argument that selects the changed behaviour, Grep its
+     call sites (never under `.claude/`, never a test file; with more than 5 call sites, prefer
+     callers the diff's tests reach or in changed files, then the nearest in the same module,
+     lines the diff did not change first) and change that argument at one: flip a boolean (an
+     expression becomes the other literal), pass the other value where the call relies on the
+     default, drop an optional argument only when it differs from the default, and in an
+     options object change one option, not the whole object. These are the only mutants
+     outside the diff's hunks; `what` names the caller.
 
    Write each mutant as a unified diff against the worktree: copy the file out of the worktree
    into a `mktemp -d` folder, edit the copy there, and
    `diff -u --label a/<file> --label b/<file> <original> <copy> > <folder>/M<n>.diff`.
 
-   **Calibration**, once, before the first `try` (on a compiled stack a mutant's run rebuilds,
-   a warm baseline does not):
+   **Calibration**, once, before the first `try`:
    `node .claude/scripts/prover.cjs run --worktree <worktree> --touch <the first file to be mutated> --cmd '<its narrowest command>' --timeout 540`
-   (`--touch` moves that file's mtime, nothing else). Exit ≠ 0 or `timed_out`: that command
-   fails on clean code, so every `try` uses the Tests command, calibrated the same way, and
-   `notes` says why. Then, for each mutant:
+   (`--touch` moves its mtime: a compiled stack rebuilds as for a mutant). The limit
+   `<t>` = 3 × the calibration's seconds, at least 60, at most 540; a calibration that times out
+   sets it to 540. Exit ≠ 0: that command fails on clean code, so calibrate the Tests command
+   the same way and use it for every `try`; a Tests-command calibration that fails is `BLOCKED`
+   with its `tail`. Then, for each mutant:
 
    `node .claude/scripts/prover.cjs try --worktree <worktree> --patch <folder>/M<n>.diff --cmd '<narrowest command>' --timeout <t>`
 
-   **Send each `try` alone**: one `prover.cjs` call in a message, and its result back before
-   you send the next (a second call waits on the first's worktree and spends its own timeout).
-   - The narrowest command is `test_one` on the test files that cover the mutated file (the
-     ones that import it or are named after it), else the Tests command.
-   - `<t>` = 3 × the baseline's or the calibration's seconds, whichever is larger, at least 10.
-     Above 540, use 540, and a mutant that times out at that cap is `not_run` (reason: timeout
-     cap), not `killed`.
+   **Send each `try` alone**: one `prover.cjs` call in a message, its result back before the next.
+   - The narrowest command is `test_one` on the test files related to the mutated file (they
+     import it or are named after it), with `<t>`. The Tests command only when no test file can
+     be related, and then (also to confirm a survivor against the whole suite) with `<t>`
+     calibrated on that command.
    - The result is the script's `result`: `killed | survived | not_run`. Keep its `reason`. A
-     `timed_out: true` stays `killed` (a hang); count it in `coverage.timed_out` and name the
-     mutant in `notes`.
+     try that times out at 540 is `not_run` (reason: timeout cap); below it, `killed` (a hang).
    - `"clean": false` → stop: close, `BLOCKED`, `block_reason: worktree not restored`.
      `left_running` above 0 → name it in `notes`.
 
@@ -164,16 +160,17 @@ own timeout kills the whole process group and restores the worktree.
    mutant was tried on it) or every mutant `not_run` (each one's `reason`). Count them in
    `coverage`: `hunks` the behaviour hunks of this pass (on a re-check, those `--hunks` printed),
    `hunks_mutated` those with a mutant `killed` or `survived`, `not_run` the mutants `not_run`,
-   `timed_out` the tries that timed out.
-6. **Tests that never fail.** A test is judged only when (a) the diff added or changed it (on a
-   re-check, the fix: a test inside a hunk `--hunks` prints for a `focus_tests` file against
-   `since`) and (b) a mutant of this pass changed a line the test executes (trace the calls: a
-   return before the line does not run it), not another line of the same hunk, and the test's
-   file was in that mutant's `tests_run`. Such a test is `never-fails` when no killed mutant's `tail`
-   shows it failing: one finding per test. A test that fails (a) is not judged; one that fails
-   (b) is listed once in `notes`, "not assessed: no mutant reached it" (on a re-check "not
-   re-assessed this pass"), never into `findings`. A tail that does not say which tests failed is
-   not evidence either way: re-run that mutant with the single test file before you decide.
+   `timed_out` the tries that timed out (each named in `notes`).
+6. **Tests that never fail.** A finding needs three facts: (a) the diff added or changed the test
+   (on a re-check, the fix: a test inside a hunk `--hunks` prints for a `focus_tests` file
+   against `since`); (b) a `revert`, or a `conditional` or `call-site` whose dropped case is the
+   one that test sets up, ran against it (its file in that mutant's `tests_run`) and it passed;
+   (c) the finding names the input or setup line in that test that drives execution through the
+   mutated lines. Such a test is `never-fails`, with the three facts in `evidence`. At most 5
+   `never-fails` findings per run. Any other test, and any beyond 5, is one note line, "not
+   assessed: N tests" (on a re-check "not re-assessed this pass: N tests"), no list, never into
+   `findings`. A tail that does not name the failing tests is no evidence: re-run that mutant
+   with the single test file first.
 7. **Close.** `node .claude/scripts/prover.cjs close --worktree <worktree>` → `{"removed": true}`.
    `removed: false` → try once more; still there → `worktree_removed: false`, the path in
    `block_reason`, status `BLOCKED`. Delete your patch folder (`rm -r <folder>`).
@@ -187,11 +184,12 @@ One per surviving mutant and per `never-fails` test, ids `P1`, `P2`, …:
 `{id, check: prover, severity, file, line, issue, evidence, state: open}`.
 
 - A surviving `revert` is `major`: the change itself is untested.
-- A surviving `conditional` or `call-site` is `minor`, unless it is a revert in effect (the case
-  it drops is the only new behaviour), then `major` as a `revert`.
+- A surviving `conditional` or `call-site` is `minor`, unless it is a revert in effect (a
+  `conditional` whose dropped case is the only new behaviour; a `call-site` at the only caller
+  that selects the changed behaviour), then `major` as a `revert`.
 - Any other survivor and a `never-fails` test are `minor`.
 - `evidence` carries the mutant's diff, the command and the tests that ran; for `never-fails`,
-  the mutants that should have made it fail.
+  the three facts of step 6.
 
 You report; you do not fix a test or the code.
 

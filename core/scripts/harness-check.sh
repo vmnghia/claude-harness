@@ -3152,7 +3152,7 @@ done
 # did not touch. The script checks a patch's paths, never its place in the diff, and that stays so (the agent
 # keeps call-site mutants off test files and .claude/): a patch on an unchanged file applies like any other
 pvpatch callsite 'diff --git a/test.js b/test.js\n--- a/test.js\n+++ b/test.js\n@@ -3 +3 @@\n-console.log("ok");\n+console.log("ok", false);\n'
-pvtry callsite survived "a patch on a file the diff did not change (a call-site mutant)"
+pvtry callsite survived "a patch on a file the diff did not change"
 [ "$(pvj applied)" = true ] && ok "try: the call-site patch on an unchanged file was applied" || fail "try: call-site patch: applied '$(pvj applied)', reason '$(pvj reason)'"
 # wave 2 (A5): run --touch <file> sets that file's mtime to now before the command, so a compiled stack rebuilds
 # and the prover's calibration run includes one rebuild; content and clean state stay; a path outside is refused
@@ -3339,7 +3339,7 @@ if [ -f "$TPA" ]; then ok "agents/test-prover.md exists"; else fail "agents/test
 [ "$(model_of "$TPA" 2>/dev/null)" = claude-opus-5-5 ] && ok "test-prover model claude-opus-5-5" || fail "test-prover model is '$(model_of "$TPA" 2>/dev/null)'"
 TPT=$(tr '\n' ' ' 2>/dev/null < "$TPA")
 for tok in 'ignored: false' 'prover.cjs open' 'prover.cjs run' 'prover.cjs try' 'prover.cjs close' 'revert first' 'per_hunk' 'max_mutants' 'no Tests command' 'no prover recipe' 'measurement lock' 'baseline tests fail' \
-           'not a deletion to ask about' 'never-fails' 'killed | survived | not_run' 'revert | conditional | negate | constant | remove-call | call-site' 'RAN | SKIPPED | BLOCKED' 'worktree_removed' '3 × the baseline'; do
+           'not a deletion to ask about' 'never-fails' 'killed | survived | not_run' 'revert | conditional | negate | constant | remove-call | call-site' 'RAN | SKIPPED | BLOCKED' 'worktree_removed' '3 × the calibration'; do
   printf '%s' "$TPT" | grep -qF -- "$tok" && ok "test-prover.md names '$tok'" || fail "test-prover.md never names '$tok'"
 done
 printf '%s' "$TPT" | grep -qE 'git worktree (add|remove)|rm -rf' && fail "test-prover.md has a worktree action that is not prover.cjs (git worktree add/remove, rm -rf)" || ok "test-prover.md touches worktrees only through prover.cjs"
@@ -3549,7 +3549,7 @@ done
 printf '%s' "$RDCT" | grep -qF 'run_in_background: false' && ok "commands/readiness.md dispatches readiness in the foreground" || fail "commands/readiness.md does not dispatch readiness in the foreground"
 RDGC=$(awk '/^## /{f=($0=="## Re-check");next} f' "$RDG" 2>/dev/null | tr '\n' ' ' | sed 's/  */ /g')
 for tok in '`recheck:`' 'own mutant' 'only when that mutant is now `killed`' '`since:`' 'Fresh mutants go only on the hunks `tree-delta.sh --hunks` prints against `since`' \
-           '`never-fails` is judged only for a test the fix added or changed that exercises a line mutated in this pass'; do
+           '`never-fails` is judged only for a test the fix added or changed whose input drives a mutant of this pass'; do
   printf '%s' "$RDGC" | grep -qF -- "$tok" && ok "guides/readiness.md § Re-check: '$tok'" || fail "guides/readiness.md § Re-check lacks '$tok'"
 done
 printf '%s' "$RDGT" | grep -qF 'It is the only file the agent writes' && fail "guides/readiness.md still says the readiness file is all the agent writes (it keeps snapshots)" || ok "guides/readiness.md names the agent's snapshots beside its file"
@@ -3563,7 +3563,7 @@ for tok in '`recheck`' '{id, mutant}' '`focus_tests`' 'its own mutant first' '`s
 done
 grep -qF 'rechecked: []' "$TPA" 2>/dev/null && ok "test-prover status block carries rechecked: []" || fail "test-prover status block lacks 'rechecked: []'"
 TP6=$(sed -n '/^6\. \*\*Tests that never fail/,/^7\. /p' "$TPA" | tr '\n' ' ' | sed 's/  */ /g')
-for tok in '`focus_tests`' '(a)' '(b)' '--hunks' 'a mutant of this pass changed' 'not assessed: no mutant reached it' 'not re-assessed this pass' 'never into `findings`'; do
+for tok in '`focus_tests`' '(a)' '(b)' '(c)' '--hunks' 'not re-assessed this pass' 'never into `findings`'; do
   printf '%s' "$TP6" | grep -qF -- "$tok" && ok "test-prover step 6 (never-fails): '$tok'" || fail "test-prover step 6 (never-fails) lacks '$tok'"
 done
 sed -n '/^## The one rule/,/^## The brief/p' "$TPA" | tr '\n' ' ' | grep -qF 'tree-delta.sh --hunks' && ok "test-prover's one rule allows tree-delta.sh --hunks (it writes nothing)" || fail "test-prover's one rule does not list tree-delta.sh --hunks among its reads"
@@ -3798,16 +3798,27 @@ TP3=$(rdsec '^3\. \*\*Baseline' '^4\. ' "$TPA"); TP5=$(rdsec '^5\. \*\*Mutants' 
 TPF=$(rdsec '^## Findings' '^## Output' "$TPA"); TPO=$(sed -n '/^## Output/,$p' "$TPA" 2>/dev/null | tr '\n' ' ' | sed 's/  */ /g')
 TPB=$(rdsec '^## The brief' '^## Before anything runs' "$TPA"); TPP=$(rdsec '^## Procedure' '^1\. \*\*Open' "$TPA")
 # A1, A2, A3: two more kinds, their order and budget; the severity of their survivors
-rdpin "test-prover.md step 5 (A1 conditional)" "$TP5" '`conditional`' 'a boolean, flag, parameter or emptiness test' 'Name the case in `what`' 'the `revert` first, then a `conditional`'
+rdpin "test-prover.md step 5 (A1 conditional)" "$TP5" '`conditional`' 'a boolean, flag, parameter or emptiness test' 'the `revert` first'
+# fix round 1 (I1): one case dropped, never the base's value there, a condition real inputs can make false, one narrowing retry, distinct lines first
+rdpin "test-prover.md step 5 (I1 conditional)" "$TP5" 'drops exactly one case' 'the narrowest case' 'never the base'"'"'s value' 'false for some real input' \
+  'names that input in `what`' 'narrow it once' 'counts against `per_hunk`' 'distinct value-producing lines' 'one empty value among several'
+printf '%s' "$TP5" | grep -qF 'is its own emptiness test' && fail "test-prover.md: an emptiness test still qualifies every value (I1, M9)" || ok "test-prover.md: no value is its own emptiness test (I1, M9)"
+rdpin "test-prover.md step 5 (I1 call-site)" "$TP5" 'only when it differs from the default' 'one option, not the whole object' 'more than 5 call sites'
+# fix round 1 (M2, M3, M8, R1, R2): re-check scope, call-site severity, calibration edges, a 60 s floor, test_one for every try
+rdpin "test-prover.md (M2)" "$TPT" 'fresh hunk mutants' 'not limited by `focus`'
+rdpin "test-prover.md § Findings (M3)" "$TPF" 'the only caller that selects the changed behaviour'
+rdpin "test-prover.md step 5 (M8, R1, R2)" "$TP5" 'a calibration that times out sets it to 540' 'fails is `BLOCKED` with its `tail`' '3 × the calibration'"'"'s seconds, at least 60' \
+  'only when no test file can be related'
+# fix round 1 (I2): a never-fails finding needs the three facts; the rest is one count; at most 5
+rdpin "test-prover.md step 6 (I2)" "$TP6" '(a)' '(b)' '(c)' 'names the input or setup line' '"not assessed: N tests"' 'At most 5 `never-fails` findings per run' 'the three facts in `evidence`'
 rdpin "test-prover.md step 5 (A2 call-site)" "$TP5" '`call-site`' 'Grep' 'never under `.claude/`' 'never a test file' 'at most 5 per run' 'the only mutants outside the diff'"'"'s hunks'
 rdpin "test-prover.md step 5 (A3 budget)" "$TP5" 'count toward `max_mutants`, not `per_hunk`'
 rdpin "test-prover.md § Output (A1, A2)" "$TPO" 'kind: revert | conditional | negate | constant | remove-call | call-site' 'what: <'
 rdpin "test-prover.md § Findings (A3)" "$TPF" 'A surviving `conditional` or `call-site` is `minor`' 'a revert in effect'
 # A4: never-fails needs a mutant that changed a line the test executes, the test in that mutant's run
-rdpin "test-prover.md step 6 (A4)" "$TP6" 'a line the test executes' 'not another line of the same hunk' '`tests_run`' '"not assessed: no mutant reached it"' 'never into `findings`' 'not re-assessed this pass'
 printf '%s' "$TP6" | grep -qF 'got a mutant in this pass' && fail "test-prover step 6 still judges a test by its hunk getting a mutant (A4)" || ok "test-prover step 6 no longer judges a test by its hunk (A4)"
 # A5: a try's limit is measured against a run that includes one rebuild; timeouts are counted
-rdpin "test-prover.md (A5 calibration)" "$TPT" '--touch' 'Calibration' '3 × the baseline'"'"'s or the calibration'"'"'s seconds'
+rdpin "test-prover.md (A5 calibration)" "$TPT" '--touch' 'Calibration'
 rdpin "test-prover.md § Output (A5)" "$TPO" 'coverage: {hunks_mutated: <X>, hunks: <Y>, not_run: <N>, timed_out: <T>}'
 grep -qF -- '--touch <file>' "$PV" && ok "prover.cjs documents run --touch <file> (A5)" || fail "prover.cjs never documents run --touch (A5)"
 # A6: a failing baseline runs once more before the prover gives up
@@ -3818,10 +3829,11 @@ rdpin "test-prover.md § The brief (N1)" "$TPB" 'no longer in the file' 'rebuilt
 rdpin "test-prover.md step 5 (C6)" "$TP5" 'Send each `try` alone'
 printf '%s' "$TPP" | grep -qF 'never several in one message' && fail "test-prover.md still keeps the one-at-a-time rule only above the steps (C6)" || ok "test-prover.md: the one-at-a-time rule moved beside try (C6)"
 RDA="$AG/readiness.md"; RDA8=$(rdsec '^8\. \*\*Report' '^\*\*Re-check' "$RDA")
-rdpin "readiness.md step 8 (A5, A6)" "$RDA8" 'the `timed_out` count whenever it is above 0' 'flaky baseline:'
+rdpin "readiness.md step 8 (A5, A6, I2)" "$RDA8" 'the `timed_out` count whenever it is above 0' 'flaky baseline:' '`not assessed:` count'
 if [ "$H" = "$ROOT/core" ]; then
   PTT=$(tr '\n' ' ' < "$ROOT/project-template/project.md" | sed 's/  */ /g')
-  rdpin "project template (A3, A5, A6)" "$PTT" 'call-site mutants count toward it' 'build first, then test with no build' 'a symlinked dependency folder'
+  rdpin "project template (A3, A5, A6, M6)" "$PTT" 'call-site mutants count toward it' 'a plain test command works' 'MSBuild node reuse' 'a symlinked dependency folder'
+  printf '%s' "$PTT" | grep -qF 'build first, then test with no build' && fail "project template still asks a compiled stack to build first (M6)" || ok "project template: no build-first advice (M6)"
   RDDT=$(tr '\n' ' ' < "$ROOT/docs/2026-12-10-readiness-design.md" | sed 's/  */ /g')
   rdpin "readiness design (wave 2, prover)" "$RDDT" '`conditional`' '`call-site`' 'run a second time' 'after acceptance, 2026-12-14'
 fi

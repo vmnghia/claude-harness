@@ -55,10 +55,9 @@ step and say so; they never guess a value.
   A .NET recipe turns off MSBuild node reuse and the shared compiler server
   (`MSBUILDDISABLENODEREUSE=1`, `UseSharedCompilation=false`): the prover's sweep ends every
   process its run started, build servers included, which another session may then be using.
-  On a compiled stack the Tests command should build first, then test with no build (e.g.
-  `<build the test project> && <test it with no build>`), so the baseline includes a compile;
-  the prover also times one run after touching the first file it mutates, and gives each mutant
-  three times the longer of the two.
+  On a compiled stack a plain test command works (one that builds as needed): the prover times
+  one run after touching the first file it mutates, so the rebuild a mutant needs is inside its
+  limit (three times that run, at least 60 s).
 - `readiness`: limits for the readiness checks, `{"max_iter": 2, "max_mutants": 20, "per_hunk": 3}`
   (fix rounds; mutants per run, and call-site mutants count toward it; mutants per changed hunk,
   where the revert, the conditional and the other kinds of one hunk count); any key may be

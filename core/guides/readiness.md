@@ -143,8 +143,8 @@ Coder: § Standalone fix), `readiness` re-runs only the checks whose inputs the 
 
 A fixed `P` id is `fixed` only when that mutant is now `killed` (a `never-fails` test: it now
 fails under one) or `gone`, else `open`. Fresh mutants go only on the hunks `tree-delta.sh --hunks`
-prints against `since`; `never-fails` is judged only for a test the fix added or changed that
-exercises a line mutated in this pass (else a note). A `D` id is
+prints against `since`; `never-fails` is judged only for a test the fix added or changed whose
+input drives a mutant of this pass (else counted in a note). A `D` id is
 `fixed` when `delta` lists none of its code. A new finding gets the next id. Each re-check is
 `iteration + 1`, at most `readiness.max_iter` (`project.md`; default 2): at the cap, report what
 is still `open`.

@@ -139,7 +139,7 @@ the status block, the readiness note and the re-check. If you do not see a line 
    note gives the mutants run, killed and survived, and "hunks mutated X of Y" with the
    `not_run` count whenever X < Y or N > 0 (the prover's `coverage`: X `hunks_mutated`, Y
    `hunks`, N `not_run`), the `timed_out` count whenever it is above 0 (a try that timed out
-   counts as killed), and the prover's `flaky baseline:` note verbatim. For `facts` the
+   counts as killed), the prover's `flaky baseline:` note verbatim and its `not assessed:` count. For `facts` the
    note gives the claims checked and their verdicts, the `unverified` ones and why, each related
    repo with its `fetch` result and the commit and date it was read at, and the notes.
 

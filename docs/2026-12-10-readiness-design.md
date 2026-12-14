@@ -138,8 +138,8 @@ Four merge requests the owner named, each compared with its review case file (20
      run: **the revert** (put the base's lines back), then a negated condition, a constant or
      null in place of a value, a removed call. Amended after acceptance, 2026-12-14 (the four
      kinds caught 1 of the 8 review points): a `conditional` mutant, second after the revert,
-     keeps the new value for one case and drops it for another where a flag, parameter or
-     emptiness test is in scope; and up to 5 `call-site` mutants per run flip the argument that
+     drops exactly one case the new code serves (never giving back the base's value there) where
+     a flag, parameter or emptiness test decides it; and up to 5 `call-site` mutants per run flip the argument that
      selects the changed behaviour at a call site of a changed function, the only mutants
      outside the diff's hunks, counted against the 20 per run; a survivor of either is `minor`
      unless it is a revert in effect. One mutant at a time: apply, run the narrowest
@@ -147,7 +147,9 @@ Four merge requests the owner named, each compared with its review case file (20
      `killed | survived | not_run`, restore, confirm the worktree is clean.
   3. For each test the diff added or changed: if no mutant made it fail, report it as
      `never-fails` with the mutants that should have. Amended after acceptance, 2026-12-14:
-     only when a mutant changed a line that test executes; a test no mutant reached is a note.
+     only with three facts the prover cites (the test is new or changed; a revert, or a mutant
+     dropping the case it sets up, ran against it; the input that drives it through the mutated
+     lines), at most 5 per run; any other test is a count in a note.
 - Findings: a surviving revert is `major` (the change itself is untested); any other survivor and
   a `never-fails` test are `minor`. Each carries the mutant's diff, the command, and the tests
   that ran.
