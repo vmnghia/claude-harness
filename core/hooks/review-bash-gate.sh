@@ -343,16 +343,18 @@ VERDICT=$(printf '%s' "$INPUT" | node -e '
     return factBranches.some(function (b) { return ref === "origin/" + b; });
   }
   // A commit hash: 7 to 40 hex digits that no ref of that repo is named (git would take the ref first; fix
-  // round 1: `show 1234` read a local branch). Loose refs by the names git tries, and any packed ref ending
-  // in /<word>; the git dir is <repo>/.git, or the one its .git file names (and its commondir).
+  // round 1: `show <a short number>` read a local branch). Loose refs by the names git tries, and any packed ref ending
+  // in /<word>; the git dir is <repo>/.git, or the one its .git file names (and its commondir), or the path
+  // itself for a bare repo (it holds HEAD). Fails closed (fix round 2): no git dir to read, or a reftable one.
   function hashOk(w) {
     if (!/^[0-9a-fA-F]{7,40}$/.test(w)) return false;
     var gd = path.join(factRepo, ".git"), dirs = [];
     try {
       if (fs.statSync(gd).isFile()) {
-        var m = fs.readFileSync(gd, "utf8").match(/^gitdir:\s*(.+?)\s*$/m); gd = m ? path.resolve(factRepo, m[1]) : gd;
+        var m = fs.readFileSync(gd, "utf8").match(/^gitdir:\s*(.+?)\s*$/m); if (!m) return false; gd = path.resolve(factRepo, m[1]);
       }
-    } catch (e) { return true; }
+    } catch (e) { if (!fs.existsSync(path.join(factRepo, "HEAD"))) return false; gd = factRepo; }
+    if (fs.existsSync(path.join(gd, "reftable"))) return false;
     dirs.push(gd);
     try { dirs.push(path.resolve(gd, fs.readFileSync(path.join(gd, "commondir"), "utf8").trim())); } catch (e) {}
     for (var i = 0; i < dirs.length; i++) {

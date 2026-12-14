@@ -738,6 +738,7 @@ rgate 0 "fact-checker: related grep origin/<b> -- <path>"        "git -C $RREL g
 # ref, --all and its kin, HEAD, a log/show/ls-tree/rev-parse naming no revision, or a hash is denied, but for
 # merge-base --is-ancestor <hash> origin/<branch> and show <hash> / log -1 <hash> (reading a commit).
 rgproj "[{\"name\": \"other\", \"path\": \"$RREL\", \"branch\": \"main\"}, {\"name\": \"other-prd\", \"path\": \"$RREL/\", \"branch\": \"release/2.x\"}, {\"name\": \"rel\", \"path\": \"../$(basename "$RREL2")\", \"branch\": \"main\"}]"
+mkdir -p "$RREL/.git"   # fix round 2: a hash form needs a git dir the gate can read; one without fails closed (rows below)
 rgate 0 "B1: related log origin/main -- <file>"            "git -C $RREL log origin/main -- docs/a.md"                 $FC "$RPROJ"
 rgate 0 "B1: related log -1 --format origin/main~2"       "git -C $RREL log -1 --format=%h origin/main~2"             $FC "$RPROJ"
 rgate 0 "B1: related show origin/main^2"                  "git -C $RREL show origin/main^2"                           $FC "$RPROJ"
@@ -811,6 +812,16 @@ rgate 2 "M1: merge-base --is-ancestor <branch named like a hash>" "git -C $RREL 
 rgate 0 "M1: grep origin/<b>~4 --"                        "git -C $RREL grep -n foo origin/main~4 --"                 $FC "$RPROJ"
 rgate 0 "M1: grep origin/<b>^2:<dir> --"                  "git -C $RREL grep -n foo origin/main^2:src --"             $FC "$RPROJ"
 rgate 2 "M1: grep origin/<b>~ HEAD"                       "git -C $RREL grep -n foo origin/main~HEAD --"              $FC "$RPROJ"
+# fix round 2: hashOk fails closed: a reftable repo, and a related path with no .git that is not a bare repo
+# (a folder inside a repo), allow no hash form; a bare repo (HEAD in the path itself) is read for refs
+mkdir -p "$RREL/.git/reftable"
+rgate 2 "R2: show <hash> in a reftable repo"               "git -C $RREL show 4fe3a1c9"                                $FC "$RPROJ"
+rmdir "$RREL/.git/reftable"
+rgate 2 "R2: show <hash> where no git dir can be read"     "git -C $RREL2 show 4fe3a1c9"                               $FC "$RPROJ"
+printf 'ref: refs/heads/main\n' > "$RREL2/HEAD"; mkdir -p "$RREL2/refs/heads"; : > "$RREL2/refs/heads/1234cdef0"
+rgate 0 "R2: show <hash> in a bare repo"                   "git -C $RREL2 show 4fe3a1c9"                               $FC "$RPROJ"
+rgate 2 "R2: show <a branch named like a hash> in a bare repo" "git -C $RREL2 show 1234cdef0"                         $FC "$RPROJ"
+rm -rf "$RREL2/HEAD" "$RREL2/refs"
 rm -rf "$RREL/.git"
 rgate 0 "B1: this repo keeps HEAD and bare log"           "git log -1"                                                $FC "$RPROJ"
 rgate 0 "B1: this repo keeps show HEAD:<path>"            "git show HEAD:src/x.ts"                                    $FC "$RPROJ"
