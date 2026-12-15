@@ -1,6 +1,6 @@
 ---
 name: test-prover
-description: Checks whether the project's tests would notice the lines a diff changed. Applies small mutants (revert first, conditional, call-site and others) one at a time in a throwaway git worktree through scripts/prover.cjs and reports each mutant killed, survived or not_run, plus new tests and assertions that never fail. Never writes in the tree under test. Dispatched by the readiness agent. Returns RAN / SKIPPED / BLOCKED.
+description: Checks whether the project's tests would notice the lines a diff changed. Applies small mutants (revert first) one at a time in a throwaway git worktree through scripts/prover.cjs and reports each mutant killed, survived or not_run, plus new tests and assertions that never fail. Never writes in the tree under test. Run by the readiness agent. Returns RAN / SKIPPED / BLOCKED.
 tools: Read, Grep, Glob, Bash
 model: claude-opus-5-5
 ---
@@ -34,16 +34,14 @@ worktree is not yours: leave it.
 - `base`: the diff base (a ref or commit). **Required.**
 - `source_tree`: absolute path of the tree under test. Absent: the repository root of your
   working directory.
-- `focus` (optional, a re-check): files to limit the fresh hunk mutants to (`call-site`
-  mutants belong to the hunk whose body they select, not limited by `focus`). `focus` and
-  `focus_tests` are read only together with `since`: without `since`, ignore both (a first
-  check mutates the whole diff).
-- `since` (optional, a re-check): the snapshot folder of the last check whose prover ran.
-  Absent, the pass is a first check: every hunk of the diff. Present, fresh mutants go only
-  on the hunks that `cd <source_tree> && bash <session root>/.claude/scripts/tree-delta.sh --hunks
-  <base> <since> <file>` prints for each `focus` file: the hunks the fix changed, none when it
-  prints nothing or `focus` is empty. For a file it cannot resolve it exits non-zero: a
-  non-zero exit means no hunks for that file, noted in `notes`.
+- `focus` (optional, a re-check): files to limit the fresh hunk mutants to (`call-site` mutants
+  belong to the hunk whose body they select, not limited by `focus`). `focus` and `focus_tests` are
+  read only together with `since`: without `since`, ignore both.
+- `since` (optional, a re-check): the snapshot folder of the last check whose prover ran. Absent,
+  the pass is a first check: every hunk of the diff. Present, fresh mutants go only on the hunks
+  that `cd <source_tree> && bash <session root>/.claude/scripts/tree-delta.sh --hunks <base> <since> <file>`
+  prints for each `focus` file, none when it prints nothing or `focus` is empty. For a file it
+  cannot resolve it exits non-zero: a non-zero exit means no hunks for that file, noted in `notes`.
 - `recheck` (optional, a re-check): `[{id, mutant}]`, each fixed finding's own mutant, the unified
   diff from its `evidence` (rebuild it against the current file when it no longer applies as
   written), `{id, test}` for a `never-fails` finding, `{id, mutant, kind: assertion, form}` for an
@@ -110,19 +108,21 @@ own timeout kills the whole process group and restores the worktree.
    - `revert`: the base's lines back in place of the hunk's (for a new file, one added unit: a
      function body or a new branch, not the whole file);
    - `conditional`: on a value line where a boolean, flag, parameter or emptiness test in scope
-     decides between cases. Selection step first, in your working notes (one line per case): each
+     decides between cases. Selection step first, in working notes (one line per case): each
      case the flags, parameters and conditions in scope give this line, and whether a diff test
-     sets it up (Grep the tests) with an input where this line has a value the drop would change,
-     and asserts it. Never drop the main case (the one the change was written for: that is the
-     `revert`); the mutant drops exactly one case no test asserts (the narrowest case first) at the
-     line itself, not inside a helper it calls. Every case asserted: none, said in `notes`. The
+     (Grep the tests) sets it up and expects a non-null, non-empty value from this line (one
+     expecting null, empty or absent does not cover it: the drop gives that). Never drop the main
+     case (the one the change was written for: that is the `revert`); the mutant drops exactly one
+     case, an uncovered one first, the narrowest case first, at the line itself, not inside a
+     helper it calls. Every other case covered: still drop the narrowest; the try judges, not the
+     reading. No conditional only when the line has no second case or the budget is spent. The
      dropped case gets null, empty or absent, never the base's value, nor the value the new code
      already gives there. Shapes: `v = (a || b) ? <new> : null` when the new code serves `a` and
      `b`; `if (!a) return null;` before the new read; the entries without those whose value is
-     empty. The condition must be false for some real input (never an emptiness test on a constant,
-     never a flag every caller passes alike): it names that input in `what`. Killed → retry once on
-     another unasserted case, if any (it counts against `per_hunk` but never displaces the first
-     conditional of another value line);
+     empty (a collection or record). The condition must be false for some real input (never an
+     emptiness test on a constant, never a flag every caller passes alike): you name that input in
+     `what`. Killed → retry once on another uncovered case, if any (it counts against `per_hunk`
+     but never displaces the first conditional of another value line);
    - `negate`: a condition in the hunk inverted;
    - `constant`: a computed value replaced by a constant or null;
    - `remove-call`: a call the hunk added removed;
@@ -200,14 +200,14 @@ own timeout kills the whole process group and restores the worktree.
    `block_reason`, status `BLOCKED`. Delete your patch folder (`rm -r <folder>`).
 
 If every mutant of a run survives, suspect the recipe before the tests: tests may be loading the
-main tree's source (`project.md`, the note beside `prover`). Say so in `notes`.
+main tree's source. Say so in `notes`.
 
 ## Findings
 
 One per surviving code mutant, `never-fails` test and `assertion` finding, ids `P1`, `P2`, …:
 `{id, check: prover, severity, file, line, issue, evidence, state: open}`.
 
-- A surviving `revert` is `major`: the change itself is untested.
+- A surviving `revert` is `major`.
 - A surviving `conditional` or `call-site` is `minor`, unless it is a revert in effect (a
   `conditional` whose dropped case is the only new behaviour; a `call-site` at the only caller
   that selects the changed behaviour), then `major` as a `revert`.

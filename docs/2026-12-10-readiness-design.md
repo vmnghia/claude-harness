@@ -144,9 +144,10 @@ Four merge requests the owner named, each compared with its review case file (20
      outside the diff's hunks, counted against the 20 per run; a survivor of either is `minor`
      unless it is a revert in effect. Amended 2026-12-15: a selection step comes before any
      `conditional`: the prover lists the cases the flags, parameters and conditions in scope give
-     the line and, for each, whether a test the diff added or changed sets it up and asserts a
-     value the drop would change; it never drops the main case (that is the revert), drops one no
-     test asserts at the line itself, not in a helper, and writes none when every case is asserted.
+     the line, a case covered only with a non-empty value expected from the line by a test the
+     diff added or changed (a test expecting null there does not cover it); it never drops the
+     main case (that is the revert), drops an uncovered case first, at the line itself, not in a
+     helper, and only orders the choice: it never skips a line that has a second case.
      One mutant at a time: apply, run the narrowest
      test command that covers the file (the whole suite when the recipe has none), record
      `killed | survived | not_run`, restore, confirm the worktree is clean.

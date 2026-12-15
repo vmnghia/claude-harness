@@ -3849,7 +3849,7 @@ TPB=$(rdsec '^## The brief' '^## Before anything runs' "$TPA"); TPP=$(rdsec '^##
 rdpin "test-prover.md step 5 (A1 conditional)" "$TP5" '`conditional`' 'a boolean, flag, parameter or emptiness test' 'the `revert` first'
 # fix round 1 (I1): one case dropped, never the base's value there, a condition real inputs can make false, one narrowing retry, distinct lines first
 rdpin "test-prover.md step 5 (I1 conditional)" "$TP5" 'drops exactly one case' 'the narrowest case' 'never the base'"'"'s value' 'false for some real input' \
-  'names that input in `what`' 'counts against `per_hunk`' 'distinct value-producing lines'
+  'name that input in `what`' 'counts against `per_hunk`' 'distinct value-producing lines'
 printf '%s' "$TP5" | grep -qF 'is its own emptiness test' && fail "test-prover.md: an emptiness test still qualifies every value (I1, M9)" || ok "test-prover.md: no value is its own emptiness test (I1, M9)"
 rdpin "test-prover.md step 5 (I1 call-site)" "$TP5" 'only when it differs from the default' 'one option, not the whole object' 'more than 5 call sites'
 # fix round 1 (M2, M3, M8, R1, R2): re-check scope, call-site severity, calibration edges, a 60 s floor, test_one for every try
@@ -3954,8 +3954,8 @@ rdpin "test-prover.md step 6 (wave 3 fix 1)" "$TP6" 'at most `max_assertions` pe
 printf '%s' "$TP6" | grep -qF 'reads as a check of the mutated behaviour' && fail "test-prover step 6 still finds on any assertion that reads as a check of the behaviour (wave 3 fix 1, I1)" || ok "test-prover step 6: a finding needs an assertion of the outcome the mutant changes (wave 3 fix 1, I1)"
 rdpin "test-prover.md § The brief (wave 3 fix 1)" "$TPB" '{id, mutant, kind: assertion, form}' '`gone` if that test kills it'
 rdpin "test-prover.md limits (wave 3 fix 1, B)" "$(rdsec '^4\. \*\*Limits' '^A skip opens' "$TPA")" '`readiness.max_assertions` (default 5; 0: none)'
-rdpin "test-prover.md step 5 (wave 3 fix 1, C)" "$(rdsec '^5\. \*\*Mutants' '^6\. ' "$TPA")" 'its selection step' 'one line per case' 'Grep the tests' 'a value the drop would change' \
-  'Never drop the main case' 'that is the `revert`' 'not inside a helper' 'Every case asserted' 'retry once on another unasserted case'
+rdpin "test-prover.md step 5 (wave 3 fix 1, C)" "$(rdsec '^5\. \*\*Mutants' '^6\. ' "$TPA")" 'its selection step' 'one line per case' 'Grep the tests' \
+  'Never drop the main case' 'that is the `revert`' 'not inside a helper'
 rdsec '^5\. \*\*Mutants' '^6\. ' "$TPA" | grep -qF 'a case it did not mean to drop' && fail "test-prover step 5 still retries a conditional only when killed by a case it did not mean to drop (wave 3 fix 1, C)" || ok "test-prover step 5: the old conditional retry condition is gone (wave 3 fix 1, C)"
 # -- wave 3 fix round 2: the cases come from what is in scope, not only what the line names; a filter that runs no
 # test is not a pass; the collection shape is back; the design names the selection step and max_assertions
@@ -3966,6 +3966,18 @@ rdpin "test-prover.md step 6 (wave 3 fix 2)" "$(rdsec '^6\. \*\*Tests that never
 if [ "$H" = "$ROOT/core" ]; then
   rdpin "readiness design (wave 3 fix 2)" "$(tr '\n' ' ' < "$ROOT/docs/2026-12-10-readiness-design.md" | sed 's/  */ /g')" \
     'Amended 2026-12-15: a selection step' '`readiness.max_assertions` (default 5; 0 turns assertion mutants off)' 'claims the outcome the mutant changes'
+fi
+# -- wave 3 fix round 3 (replay, round 5): covered means a test expects a non-empty value from this line; the
+# selection step orders the choice and never suppresses a conditional on a line with a second case
+TP5F3=$(rdsec '^5\. \*\*Mutants' '^6\. ' "$TPA")
+rdpin "test-prover.md step 5 (wave 3 fix 3)" "$TP5F3" 'expects a non-null, non-empty value from this line' 'does not cover it' \
+  'the try judges, not the reading' 'no second case' 'retry once on another uncovered case' 'you name that input in `what`' '(a collection or record)'
+for neg in 'Every case asserted' 'a value the drop would change'; do
+  printf '%s' "$TP5F3" | grep -qF "$neg" && fail "test-prover step 5 still says '$neg' (wave 3 fix 3)" || ok "test-prover step 5 no longer says '$neg' (wave 3 fix 3)"
+done
+if [ "$H" = "$ROOT/core" ]; then
+  rdpin "readiness design (wave 3 fix 3)" "$(tr '\n' ' ' < "$ROOT/docs/2026-12-10-readiness-design.md" | sed 's/  */ /g')" \
+    'a non-empty value expected' 'never skips a line that has a second case'
 fi
 rdpin "guides/readiness.md § Re-check (wave 3 fix 1)" "$(awk '/^## /{f=($0=="## Re-check");next} f' "$RDG" | tr '\n' ' ' | sed 's/  */ /g')" '`assertion` one: with its form'
 rdpin "test-prover.md § Findings (wave 3)" "$TPF" 'an `assertion` finding are `minor`' 'the cited assertion' 'deleted or inverted assertion'
