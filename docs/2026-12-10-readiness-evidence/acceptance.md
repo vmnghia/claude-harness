@@ -9,7 +9,7 @@ agent names only; the cases themselves stay private.
 
 | # | Criterion | Result |
 |---|---|---|
-| 1 | Test prover reports at least 6 of the 8 review points that cited an executed mutation | **Not met: 1 of 8** as built; **5 of 8** after the changes these runs led to (§ After the first round) |
+| 1 | Test prover reports at least 6 of the 8 review points that cited an executed mutation | 1 of 8 as built; 5 of 8 after the first changes; **met: 6 of 8** with assertion mutants and the selection step (§ Second day) |
 | 2 | Hunters, old and new brief: the new run surfaces the suppressed defect, no fewer other findings | Met by its wording; the pair does not discriminate (below) |
 | 3 | Fact checker flags the stale cross-repo facts once the other repo's commit had landed | Met on the main case (3 of 3 target claims, a fourth in part); mixed on the second (1 flagged, 1 in part, 2 missed) |
 | 4 | A prover leaves no mutant in the working tree and no worktree behind | Held in all 5 prover replays and the fixture; the killed-mid-run case is the executed fixture in `harness-check` § 5n |
@@ -152,10 +152,65 @@ project with its own `CLAUDE.md` adds that on top, 7.5 in the table above):
 | test-prover | 36.0 | 6.2 |
 | fact-checker | 34.2 | 4.5 |
 
+## Second day (2026-12-15): assertion mutants and the selection step
+
+The owner asked for assertion mutants. The branch gained a seventh kind and, after the runs
+showed the `conditional` kind choosing a different case each time, a selection step
+(`9e72ea2..ef80287`; one review, three fix rounds, each re-reviewed).
+
+**What changed.** `assertion`, the only kind that edits a test file (in the prover's worktree
+only), in two forms: re-run a killed code mutant with the one failing assertion removed, a
+finding when a remaining assertion claims the outcome the mutant changes; and invert the main
+assertion of a diff test no mutant failed, a finding when it still passes. At most
+`readiness.max_assertions` tries per run (default 5, 0 turns the kind off). For `conditional`:
+before writing one, the prover lists the cases in scope and which of them a diff test covers
+(a test covers a case only by expecting a non-empty value from the line); it never drops the
+main case, drops an uncovered case first, and still writes the mutant when every case looks
+covered.
+
+**Criterion 1: 6 of 8.**
+
+| Point | Outcome | Kind | Last measured at |
+|---|---|---|---|
+| two reverts | reported, `major` | `revert` | `5ffe7c2` (three rounds) |
+| a call site outside the diff | reported | `call-site` | `f7b00f5` (two rounds) |
+| two unchanged call sites | reported | `call-site` | `9e47cdf` (two rounds) |
+| a blind assertion beside one that notices | reported | `assertion`, form (a) | `f7b00f5` |
+| two conditional lines | reported | `conditional` | `9e47cdf` (two rounds) |
+| four conditional lines | reported on 3 and on 4 of the 4 lines in two runs | `conditional` | `ef80287` |
+| lines outside the diff that no changed function calls | missed in every round |  |  |
+| added behaviour | missed |  |  |
+
+Only the last text change (`ef80287`) was followed by runs of the tree it targets; the other
+points stand on the text they were last measured at, and that change does not touch their kinds
+except to suppress fewer conditionals.
+
+**The four-line point across the texts**, because it shows how much the wording decides: 0 of 4
+lines as first built, 1 of 4 with the first conditional rule, 3 of 4 after its rewrite, 0 of 4 in
+the next run of the same text (the conditionals dropped the main case), 0 of 4 in two runs while
+a selection step could skip a line (it took a test that expects null for coverage and then wrote
+no conditional at all), 3 of 4 and 4 of 4 once the step only orders the choice. One of those last mutants came from a narrowing retry.
+
+**Assertion tries in the runs:** 40 over eight runs on both stacks, 1 finding (the reference
+point, a real weakness of the test), no bogus finding; surviving form (a) tries whose remaining
+assertions check other things were correctly not reported; no patch failed to compile. On a
+large suite the five tries added about nine minutes to a run of thirteen.
+
+**Still seen in the last runs:** the main session of `/readiness` rewrote or trimmed the status
+block in most runs (the readiness file and the agent's own reply were exact); one conditional
+dropped a case no real input reaches, against the rule; one run took 58 minutes through two
+slow steps outside the prover, which ran 9. The prover's case lists are not written anywhere a
+reader can see: only each mutant's `what` shows the case.
+
+**Load at dispatch** (median of 8 dispatches each on the second day, thousand tokens, without a
+project `CLAUDE.md`): readiness 37.7 (body 5.8), test-prover 36.7 (body 7.0), fact-checker 34.3
+(body 4.5).
+
 ## Standing
 
-Built, reviewed, replayed three times. Criterion 1 stands at 5 of 8 against a target of 6;
-criterion 2 is met by its wording and not shown. The design is not marked implemented: the owner
-decides whether 5 of 8 with the three named blind spots (lines outside the diff that no changed
-function calls, assertion mutants, added behaviour) is the bar, and whether a failing baseline
-should block.
+Criterion 1 is met at 6 of 8, with two named blind spots (lines outside the diff that no changed
+function calls; added behaviour). Criterion 2 is met by its wording and does not show that the
+set-aside list rescues a dropped defect. Criteria 3 to 6 are met as stated above. Not exercised by
+any run: the fix loop of step 7 in a real flow, a baseline that fails twice, a `never-fails`
+finding under the three-fact rule, a full run from an interactive session. The design is marked
+implemented with those limits.
