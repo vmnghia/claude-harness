@@ -142,7 +142,12 @@ Four merge requests the owner named, each compared with its review case file (20
      a flag, parameter or emptiness test decides it; and up to 5 `call-site` mutants per run flip the argument that
      selects the changed behaviour at a call site of a changed function, the only mutants
      outside the diff's hunks, counted against the 20 per run; a survivor of either is `minor`
-     unless it is a revert in effect. One mutant at a time: apply, run the narrowest
+     unless it is a revert in effect. Amended 2026-12-15: a selection step comes before any
+     `conditional`: the prover lists the cases the flags, parameters and conditions in scope give
+     the line and, for each, whether a test the diff added or changed sets it up and asserts a
+     value the drop would change; it never drops the main case (that is the revert), drops one no
+     test asserts at the line itself, not in a helper, and writes none when every case is asserted.
+     One mutant at a time: apply, run the narrowest
      test command that covers the file (the whole suite when the recipe has none), record
      `killed | survived | not_run`, restore, confirm the worktree is clean.
   3. For each test the diff added or changed: if no mutant made it fail, report it as
@@ -153,8 +158,10 @@ Four merge requests the owner named, each compared with its review case file (20
      Amended 2026-12-15: assertion mutants, at most 5 per run after every code mutant and counted
      against the 20, the only mutants in a test file (one the diff added or changed): a test that
      killed a mutant runs again with the assertion that failed deleted, a `minor` finding when it
-     passes and a remaining assertion reads as a check of that behaviour; a test no mutant failed
-     has its main assertion inverted, a `minor` finding when it still passes.
+     passes and a remaining assertion claims the outcome the mutant changes; a test no mutant
+     failed has its main assertion inverted, a `minor` finding when it still passes. Amended
+     2026-12-15: `readiness.max_assertions` (default 5; 0 turns assertion mutants off) sets that
+     limit.
 - Findings: a surviving revert is `major` (the change itself is untested); any other survivor and
   a `never-fails` test are `minor`. Each carries the mutant's diff, the command, and the tests
   that ran.

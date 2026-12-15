@@ -3957,6 +3957,16 @@ rdpin "test-prover.md limits (wave 3 fix 1, B)" "$(rdsec '^4\. \*\*Limits' '^A s
 rdpin "test-prover.md step 5 (wave 3 fix 1, C)" "$(rdsec '^5\. \*\*Mutants' '^6\. ' "$TPA")" 'its selection step' 'one line per case' 'Grep the tests' 'a value the drop would change' \
   'Never drop the main case' 'that is the `revert`' 'not inside a helper' 'Every case asserted' 'retry once on another unasserted case'
 rdsec '^5\. \*\*Mutants' '^6\. ' "$TPA" | grep -qF 'a case it did not mean to drop' && fail "test-prover step 5 still retries a conditional only when killed by a case it did not mean to drop (wave 3 fix 1, C)" || ok "test-prover step 5: the old conditional retry condition is gone (wave 3 fix 1, C)"
+# -- wave 3 fix round 2: the cases come from what is in scope, not only what the line names; a filter that runs no
+# test is not a pass; the collection shape is back; the design names the selection step and max_assertions
+TP5F2=$(rdsec '^5\. \*\*Mutants' '^6\. ' "$TPA")
+rdpin "test-prover.md step 5 (wave 3 fix 2)" "$TP5F2" 'the flags, parameters and conditions in scope give this line' 'the entries without those whose value is empty'
+printf '%s' "$TP5F2" | grep -qF 'the line distinguishes' && fail "test-prover step 5 still takes the cases from what the line itself distinguishes (wave 3 fix 2)" || ok "test-prover step 5: the cases come from the flags, parameters and conditions in scope (wave 3 fix 2)"
+rdpin "test-prover.md step 6 (wave 3 fix 2)" "$(rdsec '^6\. \*\*Tests that never fail' '^7\. ' "$TPA")" '(a filter that runs no test: `not_run`)'
+if [ "$H" = "$ROOT/core" ]; then
+  rdpin "readiness design (wave 3 fix 2)" "$(tr '\n' ' ' < "$ROOT/docs/2026-12-10-readiness-design.md" | sed 's/  */ /g')" \
+    'Amended 2026-12-15: a selection step' '`readiness.max_assertions` (default 5; 0 turns assertion mutants off)' 'claims the outcome the mutant changes'
+fi
 rdpin "guides/readiness.md § Re-check (wave 3 fix 1)" "$(awk '/^## /{f=($0=="## Re-check");next} f' "$RDG" | tr '\n' ' ' | sed 's/  */ /g')" '`assertion` one: with its form'
 rdpin "test-prover.md § Findings (wave 3)" "$TPF" 'an `assertion` finding are `minor`' 'the cited assertion' 'deleted or inverted assertion'
 rdpin "test-prover.md § Output (wave 3)" "$TPO" '| call-site | assertion'
