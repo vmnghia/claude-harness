@@ -35,7 +35,9 @@ The caller (orchestrator or human) provides one of:
   and never edit the readiness file. A `prover` finding is fixed by a test that kills the named
   mutant (its `evidence` carries the mutant's diff), a `facts` finding by the corrected doc line.
   A `never-fails` finding is fixed by strengthening that test so that it fails when the behaviour
-  it names breaks.
+  it names breaks. An `assertion` finding is fixed in that test only, never in the code: the
+  assertion it cites made able to fail under its code mutant (form a), or the inverted one made
+  to run and check (form b).
   A `delta` finding is never sent to Coder: its review is the gate's.
 
 Alongside the spec, read its sibling `-plan.md` (same filename stem) when it

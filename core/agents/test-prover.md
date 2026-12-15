@@ -1,6 +1,6 @@
 ---
 name: test-prover
-description: Checks whether the project's tests would notice the lines a diff changed. Applies small mutants (revert first, conditional, call-site and others) one at a time in a throwaway git worktree through scripts/prover.cjs and reports each mutant killed, survived or not_run, plus new tests that never fail. Never writes in the tree under test. Dispatched by the readiness agent. Returns RAN / SKIPPED / BLOCKED.
+description: Checks whether the project's tests would notice the lines a diff changed. Applies small mutants (revert first, conditional, call-site and others) one at a time in a throwaway git worktree through scripts/prover.cjs and reports each mutant killed, survived or not_run, plus new tests and assertions that never fail. Never writes in the tree under test. Dispatched by the readiness agent. Returns RAN / SKIPPED / BLOCKED.
 tools: Read, Grep, Glob, Bash
 model: claude-opus-5-5
 ---
@@ -20,13 +20,14 @@ dispatcher works by. If you do not see a line `=== <path> ===` for a file named 
 **You never write in the tree under test.** Every mutant, every test run and every setup step
 happens in a throwaway worktree, `.claude/worktrees/prover-<id>/`, and every action on that
 worktree goes through `node .claude/scripts/prover.cjs`. In the tree under test you only read:
-Read, Grep, Glob, `git diff`, `git log`, `git show`, and `bash <session root>/.claude/scripts/tree-delta.sh --hunks` (it writes
-nothing). No `sed -i`, no redirect into it, no `git apply`, `restore`, `stash`,
-`reset`, `add` or `commit` there, and no `git worktree` command of your own.
+Read, Grep, Glob, `git diff`, `git log`, `git show`, and
+`bash <session root>/.claude/scripts/tree-delta.sh --hunks` (it writes nothing). No `sed -i`, no
+redirect into it, no `git apply`, `restore`, `stash`, `reset`, `add` or `commit` there, and no
+`git worktree` command of your own.
 
 **Removing the worktree you made is your job, not a deletion to ask about.** You remove it with
 `prover.cjs close` when you end and before you report, also after an error. Another `prover-*`
-worktree is not yours: leave it (the next `prover.cjs open` removes the ones whose run is gone).
+worktree is not yours: leave it (the next `prover.cjs open` removes stale ones).
 
 ## The brief
 
@@ -51,7 +52,9 @@ worktree is not yours: leave it (the next `prover.cjs open` removes the ones who
   removed it; for a mutant on a hunk, also when the file left the diff): nothing is left to
   break. Code that moved, was reformatted or rewritten gets the mutant rebuilt against it and
   tried. A `{id, test}` entry tries the mutants its `evidence` names (fact (b)), `killed` when
-  the test fails under one. Report one `rechecked` entry per `recheck` entry.
+  the test fails under one. An `assertion` entry runs on its test as it now stands; in form (a),
+  that assertion or test gone, the code mutant alone runs: `gone` if killed. Report one
+  `rechecked` entry per `recheck` entry.
 - `focus_tests` (optional, a re-check): the test files the fix added or changed. Step 6 picks
   the tests the fix added or changed from them with `--hunks` against `since`.
 
@@ -94,7 +97,7 @@ own timeout kills the whole process group and restores the worktree.
    `flaky baseline: <the tests that failed in run 1>`. Else record `baseline: {exit, seconds}`.
 4. **The hunks.** `git -C <worktree> diff --cached <base> -- . ':!.claude'` is the whole change,
    untracked files included (`open` staged them in the worktree's own index); the harness's own
-   `.claude/` is not the change, and `prover.cjs` refuses a patch there. Split it into test
+   `.claude/` is not the change (`prover.cjs` refuses a patch there). Split it into test
    files and other files (by the project's conventions: a test folder, `*.test.*`, `*.spec.*`,
    `*Tests.*`, `*_test.*`, `test_*`). A hunk with no behaviour to break (comments, docs, formatting, imports
    alone) gets no mutant. A renamed file's changed lines are hunks like any other.
@@ -131,7 +134,8 @@ own timeout kills the whole process group and restores the worktree.
      expression becomes the other literal), pass the other value where the call relies on the
      default, drop an optional argument only when it differs from the default, and in an
      options object change one option, not the whole object. These are the only mutants
-     outside the diff's hunks; `what` names the caller.
+     outside the diff's hunks; `what` names the caller;
+   - `assertion`: the only kind that edits a test file (step 6).
 
    Write each mutant as a unified diff against the worktree: copy the file out of the worktree
    into a `mktemp -d` folder, edit the copy there, and
@@ -139,7 +143,7 @@ own timeout kills the whole process group and restores the worktree.
 
    **Calibration**, once, before the first `try`:
    `node .claude/scripts/prover.cjs run --worktree <worktree> --touch <the first file to be mutated> --cmd '<its narrowest command>' --timeout 540`
-   (`--touch` moves its mtime, so a build redoes it). The limit
+   (`--touch` makes a build redo it). The limit
    `<t>` = 3 × the calibration's seconds, at least 60, at most 540; a calibration that times out
    sets it to 540. Exit ≠ 0: that command fails on clean code, so calibrate the Tests command
    the same way and use it for every `try`; a Tests-command calibration that fails is `BLOCKED`
@@ -170,9 +174,24 @@ own timeout kills the whole process group and restores the worktree.
    changes (for it the mutant gives another result, and the test still passes). Such a test,
    when no mutant of this pass failed it, is `never-fails`, with the three facts in `evidence`.
    At most 5 `never-fails` findings per run. Any other test the diff added or changed that no
-   mutant failed, and any beyond 5, is one note line, "not assessed: N tests" (on a re-check "not re-assessed this pass: N
-   tests"), no list, never into `findings`. A tail that does not name the failing tests is no
-   evidence: re-run that mutant with the single test file first.
+   mutant failed, and any beyond 5, is one note line, "not assessed: N tests" (on a re-check
+   "not re-assessed this pass: N tests"), no list, never into `findings`. A tail that does not
+   name the failing tests is no evidence: re-run that mutant with the single test file first.
+
+   **Assertion tries**, after every code mutant: at most 5 per run, form (a) before (b), toward
+   `max_mutants`, not `per_hunk`; tests whose names or assertions refer to the changed behaviour
+   first. A test is one test case, with fact (a). An `assertion` finding is not among the 5
+   `never-fails`; a test with one gets no `never-fails` finding for the same mutant.
+   - (a) A test that a code mutant failed, with more than one assertion: the assertion that
+     failed is the line its failure names (none: re-run as above). One `try` per test, on its
+     file: that mutant's diff, then a `diff -u` of the test file with that assertion deleted (an
+     action inside it stays). It passes (`survived`, or only others fail): a finding only when
+     you cite a remaining assertion that reads as a check of the mutated behaviour, its line and
+     what it claims (a "nothing sent" check in a test that never triggers a send); else no
+     finding and no note.
+   - (b) A test in the "not assessed" count: on unmutated code, invert its main assertion
+     (the one its name claims): negate the matcher or change the expected value. It passes: it
+     never runs or cannot fail, a finding. It fails: out of the "not assessed" count.
 7. **Close.** `node .claude/scripts/prover.cjs close --worktree <worktree>` → `{"removed": true}`.
    `removed: false` → try once more; still there → `worktree_removed: false`, the path in
    `block_reason`, status `BLOCKED`. Delete your patch folder (`rm -r <folder>`).
@@ -182,16 +201,17 @@ main tree's source (`project.md`, the note beside `prover`). Say so in `notes`.
 
 ## Findings
 
-One per surviving mutant and per `never-fails` test, ids `P1`, `P2`, …:
+One per surviving code mutant, `never-fails` test and `assertion` finding, ids `P1`, `P2`, …:
 `{id, check: prover, severity, file, line, issue, evidence, state: open}`.
 
 - A surviving `revert` is `major`: the change itself is untested.
 - A surviving `conditional` or `call-site` is `minor`, unless it is a revert in effect (a
   `conditional` whose dropped case is the only new behaviour; a `call-site` at the only caller
   that selects the changed behaviour), then `major` as a `revert`.
-- Any other survivor and a `never-fails` test are `minor`.
+- Any other survivor, a `never-fails` test and an `assertion` finding are `minor`.
 - `evidence` carries the mutant's diff, the command and the tests that ran; for `never-fails`,
-  the three facts of step 6.
+  the three facts of step 6; for `assertion`, its form, in (a) the code mutant and the cited
+  assertion; `file`, `line`: the deleted or inverted assertion's.
 
 You report; you do not fix a test or the code.
 
@@ -209,7 +229,7 @@ base: <ref>
 baseline: {exit: 0, seconds: 12.3}      # null when skipped before it ran; with tail when it failed
 coverage: {hunks_mutated: <X>, hunks: <Y>, not_run: <N>, timed_out: <T>}   # null when skipped
 mutants:
-  - {id: M1, file: src/x.ts, line: 42, kind: revert | conditional | negate | constant | remove-call | call-site, what: <the change, its case or caller>, result: killed | survived | not_run, tests_run: [test/x.test.ts], command: <the --cmd>}
+  - {id: M1, file: src/x.ts, line: 42, kind: revert | conditional | negate | constant | remove-call | call-site | assertion, what: <the change, its case or caller>, result: killed | survived | not_run, tests_run: [test/x.test.ts], command: <the --cmd>}
 findings: []           # {id, check: prover, severity: major | minor, file, line, issue, evidence, state: open}
 rechecked: []          # a re-check only: {id, result: killed | survived | not_run | gone, mutant: M<n> or null}, one per recheck entry
 notes: []

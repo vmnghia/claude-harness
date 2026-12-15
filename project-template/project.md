@@ -59,9 +59,9 @@ step and say so; they never guess a value.
   one run after touching the first file it mutates, so the rebuild a mutant needs is inside its
   limit (three times that run, at least 60 s).
 - `readiness`: limits for the readiness checks, `{"max_iter": 2, "max_mutants": 20, "per_hunk": 3}`
-  (fix rounds; mutants per run, and call-site mutants count toward it; mutants per changed hunk,
-  where the revert, the conditionals and the other kinds of one hunk count); any key may be
-  absent; `null` = those values.
+  (fix rounds; mutants per run, and call-site mutants count toward it, and so do assertion tries;
+  mutants per changed hunk, where the revert, the conditionals and the other kinds of one hunk
+  count); any key may be absent; `null` = those values.
 - `related_repos`: other repos this one's docs and comments make claims about,
   `[{"name", "path", "branch"}]` (`path` absolute or from the project root). Before the fact
   checker (`agents/fact-checker.md`) runs, the readiness agent fetches each one with

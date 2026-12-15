@@ -3191,6 +3191,17 @@ done
 pvpatch callsite 'diff --git a/test.js b/test.js\n--- a/test.js\n+++ b/test.js\n@@ -3 +3 @@\n-console.log("ok");\n+console.log("ok", false);\n'
 pvtry callsite survived "a patch on a file the diff did not change"
 [ "$(pvj applied)" = true ] && ok "try: the call-site patch on an unchanged file was applied" || fail "try: call-site patch: applied '$(pvj applied)', reason '$(pvj reason)'"
+# wave 3 (2026-12-15): an assertion try (form a) is one patch on two files, written as the agent writes it: the
+# code mutant's diff -u, then the test file's with the assertion that failed deleted. Both halves are in place for
+# the one run (the command checks each before it runs the test), and both files are restored after it
+PVA="$PVX/assert"; mkdir -p "$PVA"; cp "$PVW/lib.js" "$PVW/test.js" "$PVA/"
+sed -i 's/return a + b;/return a - b;/' "$PVA/lib.js"; sed -i '/add(2, 3) !== 5/d' "$PVA/test.js"
+{ diff -u --label a/lib.js --label b/lib.js "$PVW/lib.js" "$PVA/lib.js"; diff -u --label a/test.js --label b/test.js "$PVW/test.js" "$PVA/test.js"; } > "$PVX/assert.diff"
+pv try --worktree "$PVW" --patch "$PVX/assert.diff" --cmd 'grep -qF "a - b" lib.js && ! grep -qF "add(2, 3)" test.js && node test.js' --timeout 30
+{ [ "$PVRC" = 0 ] && [ "$(pvj applied)" = true ] && [ "$(pvj result)" = survived ] && [ "$(pvj clean)" = true ] && [ "$(pvsum "$PVW")" = "$PVWS0" ] \
+    && grep -qF 'add(2, 3) !== 5' "$PVW/test.js" && grep -qF 'return a + b;' "$PVW/lib.js" && pvown; } \
+  && ok "try: a two-file patch (a code mutant plus its test's failing assertion deleted) applies both halves for the run, then restores both: clean, the owner's tree unchanged" \
+  || fail "try: two-file assertion patch: rc $PVRC, applied '$(pvj applied)', result '$(pvj result)' (want survived), clean '$(pvj clean)', worktree clean $([ "$(pvsum "$PVW")" = "$PVWS0" ] && echo yes || echo no): $(printf '%s' "$PVOUT" | head -c 300)"
 # wave 2 (A5): run --touch <file> sets that file's mtime to now before the command, so a compiled stack rebuilds
 # and the prover's calibration run includes one rebuild; content and clean state stay; a path outside is refused
 pvmt() { node -e 'process.stdout.write(String(Math.floor(require("fs").statSync(process.argv[1]).mtimeMs/1000)))' "$1"; }
@@ -3918,6 +3929,32 @@ tr '\n' ' ' < "$ARG" | sed 's/  */ /g' | grep -qF 'from the promoter'"'"'s rulin
 tr '\n' ' ' < "$HM" | grep -qF 'acceptEdits' && ok "harness-maintenance.md names the acceptEdits limit (C4)" || fail "harness-maintenance.md never says acceptEdits cannot run the team flow (C4)"
 if [ "$H" = "$ROOT/core" ]; then
   tr '\n' ' ' < "$ROOT/README.md" | grep -qF 'acceptEdits' && ok "README.md names the acceptEdits limit (C4)" || fail "README.md never says acceptEdits cannot run the team flow (C4)"
+fi
+# -- wave 3 (owner, 2026-12-15): assertion mutants, the one kind that edits a test file (one the diff added or
+# changed). Form (a): a test that killed a code mutant, run again with the assertion that failed deleted; form (b):
+# a test no mutant failed, its main assertion inverted. At most 5 per run, after every code mutant, minor findings.
+TPA="$AG/test-prover.md"; TPT=$(tr '\n' ' ' 2>/dev/null < "$TPA" | sed 's/  */ /g')
+TP5=$(rdsec '^5\. \*\*Mutants' '^6\. ' "$TPA"); TP6=$(rdsec '^6\. \*\*Tests that never fail' '^7\. ' "$TPA")
+TPF=$(rdsec '^## Findings' '^## Output' "$TPA"); TPO=$(sed -n '/^## Output/,$p' "$TPA" 2>/dev/null | tr '\n' ' ' | sed 's/  */ /g')
+TPB=$(rdsec '^## The brief' '^## Before anything runs' "$TPA")
+TPAB=$(wc -c < "$TPA" 2>/dev/null || echo 0); TPAB=${TPAB// /}
+[ "$TPAB" -le 17200 ] && ok "agents/test-prover.md is $TPAB bytes, within its 17,200 ceiling (wave 3)" || fail "agents/test-prover.md is $TPAB bytes, over its 17,200 ceiling (wave 3)"
+sed -n 's/^description: //p' "$TPA" | grep -qF 'assertions' && ok "test-prover description names its assertion tries (wave 3)" || fail "test-prover description never names assertions (wave 3)"
+rdpin "test-prover.md step 5 (wave 3)" "$TP5" '`assertion`: the only kind that edits a test file' 'never a test file'
+rdpin "test-prover.md step 6 (wave 3)" "$TP6" '**Assertion tries**' 'after every code mutant' 'at most 5 per run' 'form (a) before (b)' 'toward `max_mutants`, not `per_hunk`' \
+  'names or assertions refer to the changed behaviour' 'one test case' 'more than one assertion' 'the assertion that failed' '`diff -u` of the test file' \
+  'reads as a check of the mutated behaviour' 'no finding and no note' 'invert its main assertion' 'out of the "not assessed" count' \
+  'not among the 5 `never-fails`' 'gets no `never-fails` finding for the same mutant'
+rdpin "test-prover.md § The brief (wave 3)" "$TPB" 'An `assertion` entry' 'as it now stands' 'the code mutant alone'
+rdpin "test-prover.md § Findings (wave 3)" "$TPF" 'an `assertion` finding are `minor`' 'the cited assertion' 'deleted or inverted assertion'
+rdpin "test-prover.md § Output (wave 3)" "$TPO" '| call-site | assertion'
+rdpin "guides/readiness.md § Re-check (wave 3)" "$(awk '/^## /{f=($0=="## Re-check");next} f' "$RDG" | tr '\n' ' ' | sed 's/  */ /g')" 'an `assertion` one'
+rdpin "readiness.md step 8 (wave 3)" "$(rdsec '^8\. \*\*Report' '^\*\*Re-check' "$AG/readiness.md")" 'the `assertion` tries'
+rdpin "readiness.md § Re-check (wave 3)" "$(rdsec '^\*\*Re-check\.\*\*' '^\*\*Fix\*\*' "$AG/readiness.md")" 'an `assertion` finding'
+rdpin "coder.md § Input (wave 3)" "$(tr '\n' ' ' < "$AG/coder.md" | sed 's/  */ /g')" 'An `assertion` finding is fixed in that test only'
+if [ "$H" = "$ROOT/core" ]; then
+  rdpin "project template (wave 3)" "$(tr '\n' ' ' < "$ROOT/project-template/project.md" | sed 's/  */ /g')" 'so do assertion tries'
+  rdpin "readiness design (wave 3)" "$(tr '\n' ' ' < "$ROOT/docs/2026-12-10-readiness-design.md" | sed 's/  */ /g')" 'Amended 2026-12-15: assertion mutants'
 fi
 
 echo "== 6. Spec/plan pair naming =="

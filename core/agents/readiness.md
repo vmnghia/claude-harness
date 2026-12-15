@@ -136,13 +136,14 @@ the status block, the readiness note and the re-check. If you do not see a line 
    first check).
 8. **Report.** With `fix: yes`, run **Fix** (below) first. Derive the status (guide § Status
    block) and reply with the status block, the readiness note in its `note: |`. For `prover` the
-   note gives the mutants run, killed and survived, and "hunks mutated X of Y" with the
-   `not_run` count whenever X < Y or N > 0 (the prover's `coverage`: X `hunks_mutated`, Y
-   `hunks`, N `not_run`), the `timed_out` count whenever it is above 0 (a try that timed out
-   below 540 s counts as killed; at 540 s it is `not_run`), the prover's `flaky baseline:` note
-   verbatim and its `not assessed:` (on a re-check `not re-assessed this pass:`) count. For `facts` the note gives the claims checked and their verdicts, the `unverified`
-   ones and why, each related repo with its `fetch` result and the commit and date it was read
-   at, and the notes.
+   note gives the mutants run (the `assertion` tries among them), killed and survived, and
+   "hunks mutated X of Y" with the `not_run` count whenever X < Y or N > 0 (the prover's
+   `coverage`: X `hunks_mutated`, Y `hunks`, N `not_run`), the `timed_out` count whenever it is
+   above 0 (a try that timed out below 540 s counts as killed; at 540 s it is `not_run`), the
+   prover's `flaky baseline:` note verbatim and its `not assessed:` (on a re-check
+   `not re-assessed this pass:`) count. For `facts` the note gives the claims checked and their
+   verdicts, the `unverified` ones and why, each related repo with its `fetch` result and the
+   commit and date it was read at, and the notes.
 
 **Re-check.** Resumed with `fixed: [<ids>]` by a flow's lead, or after your own Coder (**Fix**),
 follow guide § Re-check. `changed_files` is the brief's plus every file
@@ -152,12 +153,12 @@ Re-run `delta`; the prover only when `changed_files` holds code or tests; the fa
 it holds code or docs, or a fixed `F` id's file, with that file in `focus` (a checker not re-run
 keeps its earlier result); steps 4 to 8 again with `iteration + 1`. Each fixed `P` id is
 `fixed` when the prover's `rechecked` entry for it says `killed` or `gone` (the fix removed the
-mutated lines), else `open`; each fixed `F` id is `fixed` when the fact checker's `rechecked`
-entry for it says `true` or `gone` (its line no longer exists), else `open`. A fixed id with no
-`rechecked` entry (its checker not re-run, or Coder's `not_applicable`) stays `open`. An open
-`D` keeps its id when its file list changes: same id, the list updated. Never past
-`readiness.max_iter` (read with `node .claude/hooks/lib/project-config.cjs readiness`; null
-means 2).
+mutated lines, or an `assertion` finding's assertion), else `open`; each fixed `F` id is
+`fixed` when the fact checker's `rechecked` entry for it says `true` or `gone` (its line no
+longer exists), else `open`. A fixed id with no `rechecked` entry (its checker not re-run, or
+Coder's `not_applicable`) stays `open`. An open `D` keeps its id when its file list changes:
+same id, the list updated. Never past `readiness.max_iter` (read with
+`node .claude/hooks/lib/project-config.cjs readiness`; null means 2).
 
 **Fix** (standalone, `fix: yes`; guide § Standalone fix). While a finding other than `delta` is
 open and `iteration` is below the cap: one `Agent` call in the foreground

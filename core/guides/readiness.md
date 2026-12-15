@@ -122,7 +122,7 @@ block_reason: null
 
 ## Readiness note
 
-Five to ten plain lines for the merge request, so the human reviewer can skip
+Five to ten plain lines for the merge request, so its reviewer can skip
 what was checked: per check what ran (mutants run, killed and survived; claims checked, each
 related repo and the date read; the files changed since the review, or that no review was
 found) and what was skipped and why; the open findings by id; the date. It claims nothing a
@@ -141,13 +141,13 @@ Coder: § Standalone fix), `readiness` re-runs only the checks whose inputs the 
 - `facts` when it holds a `code` or `doc` file or a fixed `F` id's file: `focus` those,
   `recheck:` the fixed `F` ids.
 
-A fixed `P` id is `fixed` only when that mutant is now `killed` (a `never-fails` test: it now
-fails under its evidence mutant) or `gone`, else `open`. Fresh mutants go only on the hunks
-`tree-delta.sh --hunks` prints against `since`; `never-fails` is judged only for a test the fix added or changed whose
-input drives a mutant of this pass (else counted in a note). A `D` id is
-`fixed` when `delta` lists none of its code. A new finding gets the next id. Each re-check is
-`iteration + 1`, at most `readiness.max_iter` (`project.md`; default 2): at the cap, report what
-is still `open`.
+A fixed `P` id is `fixed` only when that mutant is now `killed` (a `never-fails` or an
+`assertion` one: its test fails under its evidence mutant) or `gone`, else `open`. Fresh
+mutants go only on the hunks `tree-delta.sh --hunks` prints against `since`; `never-fails` is
+judged only for a test the fix added or changed whose input drives a mutant of this pass (else
+a note count). A `D` id is `fixed` when `delta` lists none of its code. A new finding gets the
+next id. Each re-check is `iteration + 1`, at most `readiness.max_iter` (`project.md`; default
+2): at the cap, report what is still `open`.
 
 ## Standalone fix
 
@@ -156,4 +156,4 @@ fresh `coder` with `FIX FROM READINESS`, the `readiness_file` and those findings
 (`agents/coder.md` § Input), then re-checks with `fixed:` their ids; again while one is open, up
 to `readiness.max_iter`. A `delta` finding is never sent to Coder: it stays `open`, its `issue`
 and the note naming the command that reviews it, `/adversarial-review --base=<base>`.
-`readiness` never starts hunters, and replies once, after the last check.
+`readiness` never starts hunters and replies once, after the last check.

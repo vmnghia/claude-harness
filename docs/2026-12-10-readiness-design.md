@@ -150,6 +150,11 @@ Four merge requests the owner named, each compared with its review case file (20
      only with three facts the prover cites (the test is new or changed; a revert, or a mutant
      dropping the case it sets up, ran against it; an input in it that reaches a value the mutant
      changes), at most 5 per run; any other test is a count in a note.
+     Amended 2026-12-15: assertion mutants, at most 5 per run after every code mutant and counted
+     against the 20, the only mutants in a test file (one the diff added or changed): a test that
+     killed a mutant runs again with the assertion that failed deleted, a `minor` finding when it
+     passes and a remaining assertion reads as a check of that behaviour; a test no mutant failed
+     has its main assertion inverted, a `minor` finding when it still passes.
 - Findings: a surviving revert is `major` (the change itself is untested); any other survivor and
   a `never-fails` test are `minor`. Each carries the mutant's diff, the command, and the tests
   that ran.
