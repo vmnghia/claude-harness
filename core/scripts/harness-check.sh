@@ -3849,7 +3849,7 @@ TPB=$(rdsec '^## The brief' '^## Before anything runs' "$TPA"); TPP=$(rdsec '^##
 rdpin "test-prover.md step 5 (A1 conditional)" "$TP5" '`conditional`' 'a boolean, flag, parameter or emptiness test' 'the `revert` first'
 # fix round 1 (I1): one case dropped, never the base's value there, a condition real inputs can make false, one narrowing retry, distinct lines first
 rdpin "test-prover.md step 5 (I1 conditional)" "$TP5" 'drops exactly one case' 'the narrowest case' 'never the base'"'"'s value' 'false for some real input' \
-  'names that input in `what`' 'narrow it once' 'counts against `per_hunk`' 'distinct value-producing lines'
+  'names that input in `what`' 'counts against `per_hunk`' 'distinct value-producing lines'
 printf '%s' "$TP5" | grep -qF 'is its own emptiness test' && fail "test-prover.md: an emptiness test still qualifies every value (I1, M9)" || ok "test-prover.md: no value is its own emptiness test (I1, M9)"
 rdpin "test-prover.md step 5 (I1 call-site)" "$TP5" 'only when it differs from the default' 'one option, not the whole object' 'more than 5 call sites'
 # fix round 1 (M2, M3, M8, R1, R2): re-check scope, call-site severity, calibration edges, a 60 s floor, test_one for every try
@@ -3865,7 +3865,7 @@ TP4=$(rdsec '^4\. \*\*The hunks' '^5\. ' "$TPA")
 rdpin "test-prover.md § The brief (fix 2, I1)" "$TPB" 'tries the mutants its `evidence` names'
 rdpin "test-prover.md step 6 (fix 2, I2)" "$TP6" 'reaches a value the mutant changes' 'no mutant of this pass failed it' 'that no mutant failed'
 rdpin "test-prover.md step 5 (fix 2)" "$TP5" 'never displaces the first conditional of another value line' 'nor the value the new code already gives there' \
-  'an empty or absent value among several first' 'reaches an output field' 'only for a body this pass'"'"'s hunks changed'
+  'reaches an output field' 'only for a body this pass'"'"'s hunks changed'
 rdpin "test-prover.md step 4 (fix 2, rename)" "$TP4" 'A renamed file'"'"'s changed lines are hunks like any other'
 rdpin "guides/readiness.md § Re-check (fix 2, I1)" "$(awk '/^## /{f=($0=="## Re-check");next} f' "$RDG" | tr '\n' ' ' | sed 's/  */ /g')" 'fails under its evidence mutant'
 rdpin "readiness.md step 8 (fix 2)" "$(rdsec '^8\. \*\*Report' '^\*\*Re-check' "$AG/readiness.md")" '`not re-assessed this pass:`' 'at 540 s it is `not_run`'
@@ -3938,14 +3938,26 @@ TP5=$(rdsec '^5\. \*\*Mutants' '^6\. ' "$TPA"); TP6=$(rdsec '^6\. \*\*Tests that
 TPF=$(rdsec '^## Findings' '^## Output' "$TPA"); TPO=$(sed -n '/^## Output/,$p' "$TPA" 2>/dev/null | tr '\n' ' ' | sed 's/  */ /g')
 TPB=$(rdsec '^## The brief' '^## Before anything runs' "$TPA")
 TPAB=$(wc -c < "$TPA" 2>/dev/null || echo 0); TPAB=${TPAB// /}
-[ "$TPAB" -le 17200 ] && ok "agents/test-prover.md is $TPAB bytes, within its 17,200 ceiling (wave 3)" || fail "agents/test-prover.md is $TPAB bytes, over its 17,200 ceiling (wave 3)"
+[ "$TPAB" -le 17600 ] && ok "agents/test-prover.md is $TPAB bytes, within its 17,600 ceiling (wave 3 fix 1)" || fail "agents/test-prover.md is $TPAB bytes, over its 17,600 ceiling (wave 3 fix 1)"
 sed -n 's/^description: //p' "$TPA" | grep -qF 'assertions' && ok "test-prover description names its assertion tries (wave 3)" || fail "test-prover description never names assertions (wave 3)"
 rdpin "test-prover.md step 5 (wave 3)" "$TP5" '`assertion`: the only kind that edits a test file' 'never a test file'
-rdpin "test-prover.md step 6 (wave 3)" "$TP6" '**Assertion tries**' 'after every code mutant' 'at most 5 per run' 'form (a) before (b)' 'toward `max_mutants`, not `per_hunk`' \
+rdpin "test-prover.md step 6 (wave 3)" "$TP6" '**Assertion tries**' 'after every code mutant' 'form (a) before (b)' 'toward `max_mutants`, not `per_hunk`' \
   'names or assertions refer to the changed behaviour' 'one test case' 'more than one assertion' 'the assertion that failed' '`diff -u` of the test file' \
-  'reads as a check of the mutated behaviour' 'no finding and no note' 'invert its main assertion' 'out of the "not assessed" count' \
-  'not among the 5 `never-fails`' 'gets no `never-fails` finding for the same mutant'
+  'no finding and no note' 'out of the "not assessed" count' 'not among the 5 `never-fails`'
 rdpin "test-prover.md § The brief (wave 3)" "$TPB" 'An `assertion` entry' 'as it now stands' 'the code mutant alone'
+# -- wave 3 fix round 1: a finding only for an assertion of the outcome the mutant changes (I1); each try's result is
+# its own test's (I2); minors 1-6; the max_assertions limit (B); the conditional's selection step (C)
+rdpin "test-prover.md step 6 (wave 3 fix 1)" "$TP6" 'at most `max_assertions` per run' 'claims the outcome the mutant changes, not another input' \
+  'runs that test alone' 'its result is that test'"'"'s' 'only others fail: `survived`' 'on a re-check too' 'no room left: say so in `notes`' \
+  '(a `revert` first)' 'not one that qualifies as `never-fails`' 'a `try` on unmutated code that inverts its main assertion' \
+  'It fails at that line' 'any other failure: `not_run`' 'never also a `never-fails` finding'
+printf '%s' "$TP6" | grep -qF 'reads as a check of the mutated behaviour' && fail "test-prover step 6 still finds on any assertion that reads as a check of the behaviour (wave 3 fix 1, I1)" || ok "test-prover step 6: a finding needs an assertion of the outcome the mutant changes (wave 3 fix 1, I1)"
+rdpin "test-prover.md § The brief (wave 3 fix 1)" "$TPB" '{id, mutant, kind: assertion, form}' '`gone` if that test kills it'
+rdpin "test-prover.md limits (wave 3 fix 1, B)" "$(rdsec '^4\. \*\*Limits' '^A skip opens' "$TPA")" '`readiness.max_assertions` (default 5; 0: none)'
+rdpin "test-prover.md step 5 (wave 3 fix 1, C)" "$(rdsec '^5\. \*\*Mutants' '^6\. ' "$TPA")" 'its selection step' 'one line per case' 'Grep the tests' 'a value the drop would change' \
+  'Never drop the main case' 'that is the `revert`' 'not inside a helper' 'Every case asserted' 'retry once on another unasserted case'
+rdsec '^5\. \*\*Mutants' '^6\. ' "$TPA" | grep -qF 'a case it did not mean to drop' && fail "test-prover step 5 still retries a conditional only when killed by a case it did not mean to drop (wave 3 fix 1, C)" || ok "test-prover step 5: the old conditional retry condition is gone (wave 3 fix 1, C)"
+rdpin "guides/readiness.md § Re-check (wave 3 fix 1)" "$(awk '/^## /{f=($0=="## Re-check");next} f' "$RDG" | tr '\n' ' ' | sed 's/  */ /g')" '`assertion` one: with its form'
 rdpin "test-prover.md § Findings (wave 3)" "$TPF" 'an `assertion` finding are `minor`' 'the cited assertion' 'deleted or inverted assertion'
 rdpin "test-prover.md § Output (wave 3)" "$TPO" '| call-site | assertion'
 rdpin "guides/readiness.md § Re-check (wave 3)" "$(awk '/^## /{f=($0=="## Re-check");next} f' "$RDG" | tr '\n' ' ' | sed 's/  */ /g')" 'an `assertion` one'
@@ -3953,7 +3965,8 @@ rdpin "readiness.md step 8 (wave 3)" "$(rdsec '^8\. \*\*Report' '^\*\*Re-check' 
 rdpin "readiness.md § Re-check (wave 3)" "$(rdsec '^\*\*Re-check\.\*\*' '^\*\*Fix\*\*' "$AG/readiness.md")" 'an `assertion` finding'
 rdpin "coder.md § Input (wave 3)" "$(tr '\n' ' ' < "$AG/coder.md" | sed 's/  */ /g')" 'An `assertion` finding is fixed in that test only'
 if [ "$H" = "$ROOT/core" ]; then
-  rdpin "project template (wave 3)" "$(tr '\n' ' ' < "$ROOT/project-template/project.md" | sed 's/  */ /g')" 'so do assertion tries'
+  rdpin "project template (wave 3)" "$(tr '\n' ' ' < "$ROOT/project-template/project.md" | sed 's/  */ /g')" 'so do assertion tries' \
+    '"per_hunk": 3, "max_assertions": 5}' '0 turns the kind off'
   rdpin "readiness design (wave 3)" "$(tr '\n' ' ' < "$ROOT/docs/2026-12-10-readiness-design.md" | sed 's/  */ /g')" 'Amended 2026-12-15: assertion mutants'
 fi
 

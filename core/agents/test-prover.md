@@ -27,7 +27,7 @@ redirect into it, no `git apply`, `restore`, `stash`, `reset`, `add` or `commit`
 
 **Removing the worktree you made is your job, not a deletion to ask about.** You remove it with
 `prover.cjs close` when you end and before you report, also after an error. Another `prover-*`
-worktree is not yours: leave it (the next `prover.cjs open` removes stale ones).
+worktree is not yours: leave it (the next `open` removes stale ones).
 
 ## The brief
 
@@ -44,17 +44,17 @@ worktree is not yours: leave it (the next `prover.cjs open` removes stale ones).
   <base> <since> <file>` prints for each `focus` file: the hunks the fix changed, none when it
   prints nothing or `focus` is empty. For a file it cannot resolve it exits non-zero: a
   non-zero exit means no hunks for that file, noted in `notes`.
-- `recheck` (optional, a re-check): `[{id, mutant}]`, each fixed finding's own mutant, the
-  unified diff from its `evidence` (rebuild it against the current file when it no longer
-  applies as written), or `{id, test}` for a `never-fails` finding. Try each entry as its own
-  mutant first, before any fresh one; they count toward `max_mutants`. An entry is
-  `result: gone`, not `not_run`, only when the code it mutated is no longer in the file (the fix
-  removed it; for a mutant on a hunk, also when the file left the diff): nothing is left to
-  break. Code that moved, was reformatted or rewritten gets the mutant rebuilt against it and
-  tried. A `{id, test}` entry tries the mutants its `evidence` names (fact (b)), `killed` when
-  the test fails under one. An `assertion` entry runs on its test as it now stands; in form (a),
-  that assertion or test gone, the code mutant alone runs: `gone` if killed. Report one
-  `rechecked` entry per `recheck` entry.
+- `recheck` (optional, a re-check): `[{id, mutant}]`, each fixed finding's own mutant, the unified
+  diff from its `evidence` (rebuild it against the current file when it no longer applies as
+  written), `{id, test}` for a `never-fails` finding, `{id, mutant, kind: assertion, form}` for an
+  `assertion` one. Try each entry as its own mutant first, before any fresh one; they count toward
+  `max_mutants`. An entry is `result: gone`, not `not_run`, only when the code it mutated is no
+  longer in the file (the fix removed it; for a mutant on a hunk, also when the file left the
+  diff): nothing is left to break. Code that moved, was reformatted or rewritten gets the mutant
+  rebuilt against it and tried. A `{id, test}` entry tries the mutants its `evidence` names (fact
+  (b)), `killed` when the test fails under one. An `assertion` entry runs on its test as it now
+  stands; in form (a), that assertion or test gone, the code mutant alone runs: `gone` if that test
+  kills it. Report one `rechecked` entry per `recheck` entry.
 - `focus_tests` (optional, a re-check): the test files the fix added or changed. Step 6 picks
   the tests the fix added or changed from them with `--hunks` against `since`.
 
@@ -72,8 +72,8 @@ prints a key of its `json harness` block, or nothing):
 3. **Recipe:** `prover` is `{"setup", "test_one"}`. No `prover` key or no `setup` → `SKIPPED`,
    `skip_reason: no prover recipe`. `test_one` (optional) runs one test file: `{file}` in it is
    replaced by the file's path; without it the narrowest command is the Tests command.
-4. **Limits:** `readiness.per_hunk` (default 3) mutants per hunk and `readiness.max_mutants`
-   (default 20) per run.
+4. **Limits:** `readiness.per_hunk` (default 3) mutants per hunk, `readiness.max_mutants` (default
+   20) per run, `readiness.max_assertions` (default 5; 0: none) assertion tries per run.
 
 A skip opens no worktree; quote what you read.
 
@@ -103,25 +103,25 @@ own timeout kills the whole process group and restores the worktree.
    alone) gets no mutant. A renamed file's changed lines are hunks like any other.
 5. **Mutants.** Per non-test hunk, in diff order, at most `per_hunk`: the `revert` first, then
    `conditional` mutants on distinct value-producing lines (those whose value reaches an output
-   field first), then the other kinds (a second
-   unconditional mutant on a line whose revert was killed comes last). Then the `call-site`
-   mutants, at most 5 per run; they count toward `max_mutants`, not `per_hunk`. When
-   `max_mutants` is short: every `revert`, then the `conditional`s, the `call-site`s, the rest.
+   field first), then the other kinds; every value line gets its selection step before a second
+   unconditional mutant goes on any line. Then the `call-site` mutants, at most 5 per run; they
+   count toward `max_mutants`, not `per_hunk`. When `max_mutants` is short: every `revert`, then
+   the `conditional`s, the `call-site`s, the rest.
    - `revert`: the base's lines back in place of the hunk's (for a new file, one added unit: a
      function body or a new branch, not the whole file);
-   - `conditional`: where the new code computes, reads or assigns a value and a boolean, flag,
-     parameter or emptiness test in scope (in the same function or the changed expression)
-     decides between the cases it serves, a mutant that drops exactly one case and keeps every
-     other: the narrowest case the new code handles besides its main one (an empty or absent
-     value among several first, then one flag value, then one kind of input or row). The dropped
-     case gets null, empty or absent, never the base's value, nor the value the new code already
-     gives there (neither can fail).
-     Shapes: `v = (a || b) ? <new> : null` when the new code serves `a` and `b`; `if (!a) return
-     null;` before the new read; the entries without those whose value is empty. The condition
-     must be false for some real input (never an emptiness test on a constant, never a flag
-     every caller passes alike): the prover names that input in `what`. Killed by a test of a
-     case it did not mean to drop → narrow it once and try again (the retry counts against
-     `per_hunk` but never displaces the first conditional of another value line);
+   - `conditional`: on a value line where a boolean, flag, parameter or emptiness test in scope
+     decides between cases. Selection step first, in your working notes (one line per case): each
+     case the line distinguishes, and whether a diff test sets it up (Grep the tests) with an input
+     where this line has a value the drop would change, and asserts it. Never drop the main case
+     (the one the change was written for: that is the `revert`); the mutant drops exactly one case
+     no test asserts (the narrowest case first) at the line itself, not inside a helper it calls.
+     Every case asserted: none, said in `notes`. The dropped case gets null, empty or absent, never
+     the base's value, nor the value the new code already gives there. Shapes:
+     `v = (a || b) ? <new> : null` when the new code serves `a` and `b`; `if (!a) return null;`
+     before the new read. The condition must be false for some real input (never an emptiness test
+     on a constant, never a flag every caller passes alike): the prover names that input in `what`.
+     Killed → retry once on another unasserted case, if any (it counts against `per_hunk` but never
+     displaces the first conditional of another value line);
    - `negate`: a condition in the hunk inverted;
    - `constant`: a computed value replaced by a constant or null;
    - `remove-call`: a call the hunk added removed;
@@ -143,11 +143,10 @@ own timeout kills the whole process group and restores the worktree.
 
    **Calibration**, once, before the first `try`:
    `node .claude/scripts/prover.cjs run --worktree <worktree> --touch <the first file to be mutated> --cmd '<its narrowest command>' --timeout 540`
-   (`--touch` makes a build redo it). The limit
-   `<t>` = 3 × the calibration's seconds, at least 60, at most 540; a calibration that times out
-   sets it to 540. Exit ≠ 0: that command fails on clean code, so calibrate the Tests command
-   the same way and use it for every `try`; a Tests-command calibration that fails is `BLOCKED`
-   with its `tail`. Then, for each mutant:
+   The limit `<t>` = 3 × the calibration's seconds, at least 60, at most 540; a calibration that
+   times out sets it to 540. Exit ≠ 0: that command fails on clean code, so calibrate the Tests
+   command the same way and use it for every `try`; a Tests-command calibration that fails is
+   `BLOCKED` with its `tail`. Then, for each mutant:
 
    `node .claude/scripts/prover.cjs try --worktree <worktree> --patch <folder>/M<n>.diff --cmd '<narrowest command>' --timeout <t>`
 
@@ -161,8 +160,8 @@ own timeout kills the whole process group and restores the worktree.
    - `"clean": false` → stop: close, `BLOCKED`, `block_reason: worktree not restored`.
      `left_running` above 0 → name it in `notes`.
 
-   List in `notes` each behaviour hunk left without a mutant, with the reason: limit reached (no
-   mutant was tried on it) or every mutant `not_run` (each one's `reason`). Count them in
+   List in `notes` each behaviour hunk left without a mutant, with the reason: limit reached or
+   every mutant `not_run` (each one's `reason`). Count them in
    `coverage`: `hunks` the behaviour hunks of this pass (on a re-check, those `--hunks` printed),
    `hunks_mutated` those with a mutant `killed` or `survived`, `not_run` the mutants `not_run`,
    `timed_out` the tries that timed out (each named in `notes`).
@@ -178,20 +177,22 @@ own timeout kills the whole process group and restores the worktree.
    "not re-assessed this pass: N tests"), no list, never into `findings`. A tail that does not
    name the failing tests is no evidence: re-run that mutant with the single test file first.
 
-   **Assertion tries**, after every code mutant: at most 5 per run, form (a) before (b), toward
-   `max_mutants`, not `per_hunk`; tests whose names or assertions refer to the changed behaviour
-   first. A test is one test case, with fact (a). An `assertion` finding is not among the 5
-   `never-fails`; a test with one gets no `never-fails` finding for the same mutant.
-   - (a) A test that a code mutant failed, with more than one assertion: the assertion that
-     failed is the line its failure names (none: re-run as above). One `try` per test, on its
-     file: that mutant's diff, then a `diff -u` of the test file with that assertion deleted (an
-     action inside it stays). It passes (`survived`, or only others fail): a finding only when
-     you cite a remaining assertion that reads as a check of the mutated behaviour, its line and
-     what it claims (a "nothing sent" check in a test that never triggers a send); else no
-     finding and no note.
-   - (b) A test in the "not assessed" count: on unmutated code, invert its main assertion
-     (the one its name claims): negate the matcher or change the expected value. It passes: it
-     never runs or cannot fail, a finding. It fails: out of the "not assessed" count.
+   **Assertion tries**, after every code mutant: at most `max_assertions` per run, form (a) before
+   (b), toward `max_mutants`, not `per_hunk` (no room left: say so in `notes`); tests whose names
+   or assertions refer to the changed behaviour first. A test is one test case, with fact (a); each
+   try runs that test alone where the runner can filter to it, and its result is that test's, from
+   the tail (only others fail: `survived`), on a re-check too. An `assertion` finding is not among
+   the 5 `never-fails`; its test is never also a `never-fails` finding.
+   - (a) A test that a code mutant failed (a `revert` first), with more than one assertion: the
+     assertion that failed is the line its failure names (none: re-run as above). One `try`: that
+     mutant's diff, then a `diff -u` of the test file with that assertion deleted (an action inside
+     it stays). It passes: a finding only when you cite a remaining assertion that claims the
+     outcome the mutant changes, not another input's, its line and what it claims (a "nothing sent"
+     check where nothing triggers a send); else no finding and no note.
+   - (b) A test in the "not assessed" count, not one that qualifies as `never-fails`: a `try` on
+     unmutated code that inverts its main assertion (what its name claims): negate the matcher or
+     change the expected value. It passes: it never runs or cannot fail, a finding. It fails at
+     that line: out of the "not assessed" count; any other failure: `not_run`.
 7. **Close.** `node .claude/scripts/prover.cjs close --worktree <worktree>` → `{"removed": true}`.
    `removed: false` → try once more; still there → `worktree_removed: false`, the path in
    `block_reason`, status `BLOCKED`. Delete your patch folder (`rm -r <folder>`).
