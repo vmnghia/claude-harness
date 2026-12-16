@@ -11,10 +11,10 @@ The checks, the shapes and the readiness file are in
 
 Raw arguments: `$ARGUMENTS`. Parse out:
 
-- `--base=<ref>` → the diff base. Default: resolve it as `/adversarial-review` does
-  (`reviewer.md` § Procedure step 1: the merge-base against `origin/stable`, else
-  `origin/master`, else `master`). Resolve it to a sha with `git rev-parse --verify`; a ref
-  that does not resolve stops here, with the error.
+- `--base=<ref>` → the diff base. Default: resolve it as `reviewer.md` § Procedure step 1 does
+  (the merge-base with the first default branch that exists; none → stop with its error).
+  Resolve it to a sha with `git rev-parse --verify`; a ref that does not resolve stops here,
+  with the error.
 - `--no-fix` → `fix: no`: report the findings and fix nothing. Without it, `fix: yes`: the agent
   dispatches a fresh Coder for its findings and re-checks (guide § Standalone fix).
 

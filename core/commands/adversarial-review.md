@@ -19,7 +19,7 @@ judge a finding's content: that is what the hunters and the judge are for.
 Raw arguments: `$ARGUMENTS`. Parse out:
 
 - `--base=<ref>` → the diff base. Default: resolve as `reviewer.md` § Procedure step 1 does
-  (merge-base against `origin/stable`, else `origin/master`, else `master`).
+  (the merge-base with the first default branch that exists; none → stop with its error).
 - `--max-iter=N` → the cap on `review_iter`. Must be a positive integer; otherwise warn
   `--max-iter ignored, using <cap>` and use the preset's adversarial cap. Default: that cap.
 - Thoroughness flags (`--effort`, `--width`, `--dry`, `--max-agents`) → parse and validate per

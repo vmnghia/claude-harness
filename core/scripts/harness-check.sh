@@ -3569,7 +3569,7 @@ RDROW=$(sed -n '/^## Knob table$/,/^## /p' "$TH" 2>/dev/null | grep -E '^\| `rea
 # the command: a thin dispatch in standalone mode, fixes on unless --no-fix (Task 4)
 check "commands/readiness.md exists" test -f "$RDC"
 RDCT=$(tr '\n' ' ' 2>/dev/null < "$RDC" | sed 's/  */ /g')
-for tok in 'subagent_type: "readiness"' 'mode: standalone' '--base=<ref>' '--no-fix' 'fix: no' 'fix: yes' 'as `/adversarial-review` does' \
+for tok in 'subagent_type: "readiness"' 'mode: standalone' '--base=<ref>' '--no-fix' 'fix: no' 'fix: yes' '`reviewer.md` § Procedure step 1 does' \
            "Print the agent's status block" 'base: <sha> (merge-base with <ref>)'; do
   printf '%s' "$RDCT" | grep -qF -- "$tok" && ok "commands/readiness.md names '$tok'" || fail "commands/readiness.md never names '$tok'"
 done
@@ -3991,6 +3991,38 @@ if [ "$H" = "$ROOT/core" ]; then
     '"per_hunk": 3, "max_assertions": 5}' '0 turns the kind off'
   rdpin "readiness design (wave 3)" "$(tr '\n' ' ' < "$ROOT/docs/2026-12-10-readiness-design.md" | sed 's/  */ /g')" 'Amended 2026-12-15: assertion mutants'
 fi
+# -- wave 4 (2026-12-16, first rolled-out project), item 1: the default diff base. One home, reviewer.md § Procedure
+# step 1; its chain, read from the text and executed: a repo whose only default branch is `main` resolves, and
+# `origin/stable` wins when it exists. The commands point at that step and state no chain of their own.
+RVS=$(rdsec '^1\. \*\*Resolve the diff base' '^2\. \*\*Read the spec' "$AG/reviewer.md")
+BCREFS=$(printf '%s' "$RVS" | sed -n 's/.*Else the first of \(.*\) that `git rev-parse.*/\1/p' | grep -o '`[^`]*`' | tr -d '`' | paste -sd' ')
+BCVER=$(printf '%s' "$RVS" | grep -o '`git rev-parse --verify[^`]*<ref>`' | head -1 | tr -d '`')
+BCMB=$(printf '%s' "$RVS" | grep -o '`BASE=\$(git merge-base HEAD <ref>)`' | head -1 | tr -d '`')
+[ "$BCREFS" = "origin/stable origin/master origin/main master main" ] && ok "reviewer.md step 1: the default chain is origin/stable, origin/master, origin/main, master, main" \
+  || fail "reviewer.md step 1: the default chain reads '$BCREFS', want 'origin/stable origin/master origin/main master main'"
+bcres() { # bcres <repo>: "<ref> <base sha>" by the chain as reviewer.md states it, or "none"
+  ( cd "$1" && for r in $BCREFS; do if eval "${BCVER//<ref>/$r}" >/dev/null 2>&1; then eval "${BCMB//<ref>/$r}"; printf '%s %s' "$r" "$BASE"; exit 0; fi; done; printf none )
+}
+BCX=$(mktemp -d); BCA="$BCX/a"; BCB="$BCX/b"
+git init -q -b main "$BCA"; git -C "$BCA" config user.email hc@local; git -C "$BCA" config user.name harness-check
+for c in c1 c2; do git -C "$BCA" commit -q --allow-empty -m "$c"; done; BC1=$(git -C "$BCA" rev-parse HEAD~1); BC2=$(git -C "$BCA" rev-parse HEAD)
+git -C "$BCA" switch -q -c feature; git -C "$BCA" commit -q --allow-empty -m c3
+if [ -n "$BCVER" ] && [ -n "$BCMB" ]; then
+  [ "$(bcres "$BCA")" = "main $BC2" ] && ok "default base: a repo whose only default branch is main resolves to the merge-base with main" || fail "default base, only main: '$(bcres "$BCA")', want 'main $BC2'"
+  git -C "$BCA" update-ref refs/remotes/origin/stable "$BC1"
+  [ "$(bcres "$BCA")" = "origin/stable $BC1" ] && ok "default base: origin/stable is preferred when it exists" || fail "default base with origin/stable: '$(bcres "$BCA")', want 'origin/stable $BC1'"
+  git -C "$BCA" update-ref -d refs/remotes/origin/stable; git -C "$BCA" update-ref refs/heads/master "$BC1"; git -C "$BCA" update-ref refs/remotes/origin/main "$BC2"
+  [ "$(bcres "$BCA")" = "origin/main $BC2" ] && ok "default base: origin/main comes before a local master" || fail "default base, origin/main and master: '$(bcres "$BCA")', want 'origin/main $BC2'"
+  git init -q -b trunk "$BCB"; git -C "$BCB" -c user.email=hc@local -c user.name=hc commit -q --allow-empty -m t1
+  [ "$(bcres "$BCB")" = none ] && ok "default base: no ref of the chain → none" || fail "default base, only trunk: '$(bcres "$BCB")', want none"
+else fail "reviewer.md step 1: no literal \`git rev-parse --verify … <ref>\` or \`BASE=\$(git merge-base HEAD <ref>)\` to execute"; fi
+rm -rf "$BCX"
+rdpin "reviewer.md step 1 (wave 4)" "$RVS" 'Explicit `--base=<ref>` → use it' 'pass `--base=<ref>`'
+for f in commands/adversarial-review.md commands/readiness.md commands/reviewer.md; do
+  BCT=$(tr '\n' ' ' < "$H/$f" | sed 's/  */ /g')
+  { printf '%s' "$BCT" | grep -qF '§ Procedure step 1' && ! printf '%s' "$BCT" | grep -qE 'origin/(stable|master|main)|falling back to master'; } \
+    && ok "$f: the default base points at reviewer.md § Procedure step 1 and states no chain of its own" || fail "$f: the default base does not point at reviewer.md § Procedure step 1, or restates a chain"
+done
 
 echo "== 6. Spec/plan pair naming =="
 PAIR_OK=true

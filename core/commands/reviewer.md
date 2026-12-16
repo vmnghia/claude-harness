@@ -7,7 +7,7 @@ Dispatch the `reviewer` subagent (defined at `.claude/agents/reviewer.md`)
 via the `Agent` tool with `subagent_type: "reviewer"` and pass `$ARGUMENTS`
 verbatim as the input. If `$ARGUMENTS` is empty, instruct the subagent to
 use the newest `*-spec.md` under `.claude/specs/` (by filename date) plus
-its sibling `-plan.md`, and to auto-resolve the diff base per its procedure
-(merge-base against origin/stable, falling back to master). Forward the
+its sibling `-plan.md`, and to auto-resolve the diff base per its § Procedure step 1
+(the merge-base with the first default branch that exists). Forward the
 subagent's full reply, including its trailing YAML status block, back to me
 unchanged.

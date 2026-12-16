@@ -97,7 +97,9 @@ The lead's finding shape, which the hunters copy: severity marker, **file and li
 - `/adversarial-review [--base=<ref>] [--max-iter=N] [--no-fix] [--auto] [--resume] [context…]`.
 - Diff base exactly as `reviewer.md` § Procedure 1: explicit `--base`, else merge-base against
   `origin/stable`, else `origin/master`, else `master`; `git diff $BASE` plus `git status` for
-  uncommitted work. Empty diff: stop with `NO_DIFF`.
+  uncommitted work. Empty diff: stop with `NO_DIFF`. (Amended 2026-12-16: the chain is now
+  `origin/stable`, `origin/master`, `origin/main`, `master`, `main`, the first that exists, and
+  none stops with an error naming `--base`; `reviewer.md` § Procedure step 1 holds it.)
 - **Context capsule** to each hunter: the base ref, the changed-file list, the free-text
   context, `project.md` § Stack and § Code layout, and the session scratchpad path. Never the
   conversation, never the other hunter's output.
