@@ -4,9 +4,9 @@
 //
 //   open  --tree <dir>                                          → {"worktree", "id", "ignored", "stale_removed"}
 //   run   --worktree <dir> --cmd <command> [--timeout <s>] [--touch <file>]
-//                                                               → {"exit", "seconds", "timed_out", "tail", "left_running"}
+//                                                               → {"exit", "seconds", "timed_out", "tail", "left_running", "git_dir_changed"}
 //   try   --worktree <dir> --patch <file> --cmd <command> --timeout <s>
-//                       → {"applied", "result": "killed|survived|not_run", "reason", "exit", "seconds", "timed_out", "tail", "clean", "left_running"}
+//                       → {"applied", "result": "killed|survived|not_run", "reason", "exit", "seconds", "timed_out", "tail", "clean", "left_running", "git_dir_changed"}
 //   close --worktree <dir>                                      → {"removed": true}; a locked worktree, or one without a record, is left alone
 //
 // Each prints one JSON object. Exit 0, also when the action failed ({"error": …}); exit 2 for wrong usage,
@@ -21,14 +21,17 @@
 // does not change; an existing one is never touched, and "ignored" says whether git ignores the worktree.
 // It refuses a .claude or .claude/worktrees that is a symlink (it would write outside the tree). Nothing
 // else in the owner's repo is written. Repo hooks are off for every git call
-// (core.hooksPath=/dev/null).
+// (core.hooksPath=/dev/null). The worktree shares the main repo's git dir, so a command run in it (a setup's
+// install script, a git-hooks manager) can rewrite the owner's hooks or config: open records a fingerprint of
+// the common git dir's hooks/ (name, size, mtime) and config, and run and try report "git_dir_changed": true,
+// with "git_dir_changes" naming each entry added, removed or changed, when it differs from that fingerprint.
 //
 // Owner: the script runs once per subcommand from an agent's Bash tool, so its own pid and its shell's are
 // dead as soon as it returns. The owner is the nearest ancestor that is not a shell or a wrapper (bash,
 // sh, env, timeout, bwrap…): the Claude Code session that runs the agent. It is recorded with its start
 // time (a reused pid is not the owner). A session can outlive an agent that was stopped mid-run, so run
-// and try also refresh a heartbeat (every 30 s while a command runs). A worktree is stale when its owner
-// is gone or its heartbeat is older than LEASE_MS; the next open removes it. Only a worktree named
+// and try also refresh a heartbeat (every 30 s while a command runs; every subcommand beats once). A
+// worktree is stale when its owner is gone or its heartbeat is older than LEASE_MS; the next open removes it. Only a worktree named
 // prover-<8 hex> whose .git points at the git dir its record or marker names is ever removed, never a locked one:
 // .claude/worktrees/ is shared with Claude Code's own worktrees and with anything a person puts there.
 //
@@ -42,8 +45,9 @@
 // a mutant, so the prover's calibration run includes one rebuild (acceptance, 2026-12-14: a warm .NET baseline
 // was below one recompile, and a try that timed out counted as killed). The clean state compares content only.
 //
-// try: refuses (not_run) a patch that names a path outside the worktree, under .claude/ or .git, or through a
-// symlinked folder, and one that does not apply. The first try records the untracked, non-ignored files, with
+// try: first restores a worktree a dead run or an earlier run left unclean, so every result, a refusal
+// included, reports the state after that restore. It refuses (not_run) a patch that names a path outside
+// the worktree, under .claude/ or .git, or through a symlinked folder, and one that does not apply. The first try records the untracked, non-ignored files, with
 // their content (written to the object store to restore from), as part of the clean state (the setup may have
 // made some). Before applying, the files the patch will create go into
 // the record (pending), so a later try can undo a run that died. Then it applies, runs, restores (index and
@@ -55,7 +59,7 @@
 "use strict";
 const fs = require("fs"), path = require("path"), cp = require("child_process"), crypto = require("crypto");
 const ID_RE = /^prover-[0-9a-f]{8}$/; // the names open makes; nothing else is ever removed
-const LEASE_MS = 15 * 60 * 1000, BEAT_MS = 30 * 1000, TAIL_LINES = 40, KEEP_BYTES = 256 * 1024, RUN_TIMEOUT_S = 900;
+const LEASE_MS = 60 * 60 * 1000, BEAT_MS = 30 * 1000, TAIL_LINES = 40, KEEP_BYTES = 256 * 1024, RUN_TIMEOUT_S = 900;
 const WRAPPERS = new Set(["sh", "bash", "zsh", "dash", "ksh", "fish", "env", "timeout", "nohup", "bwrap", "sandbox-exec"]);
 const USAGE = "usage: prover.cjs open --tree <dir> | run --worktree <dir> --cmd <command> [--timeout <s>] [--touch <file>] | " +
   "try --worktree <dir> --patch <file> --cmd <command> --timeout <s> | close --worktree <dir>";
@@ -137,6 +141,23 @@ function updateRecord(wt, fn) { // read fresh, change, write; null when there is
   return rec;
 }
 const beat = (wt) => updateRecord(wt, (r) => { r.heartbeat = Date.now(); });
+function gitDirPrint(wt) { // the shared git dir's config and hooks/ entries: {name: "<size>:<mtime>"}
+  const r = git(wt, ["rev-parse", "--git-common-dir"]);
+  if (!r.ok) return {};
+  const dir = path.resolve(wt, r.out.trim()), p = {}, st = (f) => { const s = lstat(f); return s ? s.size + ":" + Math.round(s.mtimeMs) : null; };
+  p.config = st(path.join(dir, "config"));
+  let names = []; try { names = fs.readdirSync(path.join(dir, "hooks")); } catch (e) { /* no hooks folder */ }
+  for (const n of names) p["hooks/" + n] = st(path.join(dir, "hooks", n));
+  return p;
+}
+function gitDirReport(wt) { // {git_dir_changed, git_dir_changes?} against the fingerprint open recorded
+  const rec = readRecord(wt), was = (rec && rec.git_dir) || null;
+  if (!was) return { git_dir_changed: null };
+  const now = gitDirPrint(wt), ch = [];
+  for (const k of new Set([...Object.keys(was), ...Object.keys(now)]))
+    if (was[k] !== now[k]) ch.push(k + (was[k] == null ? " added" : now[k] == null ? " removed" : " changed"));
+  return ch.length ? { git_dir_changed: true, git_dir_changes: ch } : { git_dir_changed: false };
+}
 const markerPath = (base, id) => path.join(base, ".prover-" + id + ".json");
 function readJson(f) { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch (e) { return null; } }
 
@@ -272,7 +293,7 @@ function open(a) {
     const copied = copyUntracked(tree, wt);
     const st = git(wt, ["add", "-A"]), t = git(wt, ["write-tree"]);
     if (!st.ok || !t.ok) throw new Error("recording the clean state: " + (st.err || t.err));
-    writeRecord(wt, { id, tree, head: head.out.trim(), untracked_copied: copied, clean_tree: t.out.trim(), owner, gitdir, heartbeat: Date.now() });
+    writeRecord(wt, { id, tree, head: head.out.trim(), untracked_copied: copied, clean_tree: t.out.trim(), owner, gitdir, heartbeat: Date.now(), git_dir: gitDirPrint(wt) });
     fs.unlinkSync(marker);
   } catch (e) {
     git(tree, ["worktree", "remove", "--force", wt]); removeDir(base, wt); git(tree, ["worktree", "prune"]);
@@ -373,7 +394,7 @@ async function run(a) {
   if (touch) { const now = new Date(); fs.utimesSync(touch, now, now); }
   const r = await exec(wt, a.cmd, timeoutS);
   beat(wt);
-  out({ exit: r.exit, ...(r.signal ? { signal: r.signal } : {}), seconds: r.seconds, timed_out: r.timed_out, tail: r.tail, left_running: r.left_running });
+  out({ exit: r.exit, ...(r.signal ? { signal: r.signal } : {}), seconds: r.seconds, timed_out: r.timed_out, tail: r.tail, left_running: r.left_running, ...gitDirReport(wt) });
 }
 
 // --- try -----------------------------------------------------------------------------------------------
@@ -480,19 +501,19 @@ async function tryMutant(a) {
   const timeoutS = seconds(a.timeout, "timeout");
   if (!readRecord(wt) || !readRecord(wt).clean_tree) out({ error: "no prover record in this worktree: make it with prover.cjs open" });
   lock(wt); beat(wt);
-  const notRun = (reason, clean, wasApplied = false) => out({ applied: wasApplied, result: "not_run", reason, exit: null, seconds: 0, timed_out: false, tail: "", clean });
+  const notRun = (reason, clean) => out({ applied: false, result: "not_run", reason, exit: null, seconds: 0, timed_out: false, tail: "", clean });
   let rec = readRecord(wt);
   if (rec.dirty) notRun("the worktree could not be restored earlier (" + rec.dirty + "): close it and open a new one", false);
+  const pending = rec.pending || []; // the files a run that died had created; settled before a refusal is judged
+  if (pending.length || !isClean(wt, rec, [])) {
+    if (!settle(wt, pending)) notRun("the worktree is not in its clean state and could not be restored: close it and open a new one", false);
+    rec = readRecord(wt);
+  }
   let patch;
   try { patch = fs.readFileSync(a.patch); } catch (e) { notRun("the patch file cannot be read: " + e.message, isClean(wt, rec, [])); }
   const pp = patchPaths(wt, patch);
   if (pp.error) notRun(pp.error, isClean(wt, rec, []));
   for (const p of pp.list) { const why = unsafePath(wt, p); if (why) notRun(why, isClean(wt, rec, [])); }
-  const pending = rec.pending || []; // the files a run that died had created
-  if (pending.length || !isClean(wt, rec, [])) {
-    if (!settle(wt, pending)) notRun("the worktree is not in its clean state and could not be restored: close it and open a new one", false);
-    rec = readRecord(wt);
-  }
   if (!rec.untracked) rec = updateRecord(wt, (r) => { r.untracked = untrackedState(wt, true); }); // the clean state, setup included
   const chk = git(wt, ["apply", "--check", "-"], patch);
   if (!chk.ok) notRun("the patch does not apply: " + chk.err.split("\n")[0], isClean(wt, rec, []));
@@ -504,17 +525,17 @@ async function tryMutant(a) {
   const r = await exec(wt, a.cmd, timeoutS);
   const clean = settle(wt, created); applied = null;
   beat(wt);
-  if (!clean) notRun("the worktree could not be restored after the run: close it and open a new one", false, true);
+  if (!clean) out({ applied: true, result: "not_run", reason: "the worktree could not be restored after the run: close it and open a new one", exit: null, seconds: 0, timed_out: false, tail: "", clean: false, ...gitDirReport(wt) });
   const killed = r.timed_out || r.exit !== 0;
   const reason = r.timed_out ? "timed out after " + timeoutS + " s" : killed ? "the tests failed (exit " + (r.exit === null ? r.signal : r.exit) + ")" : "the tests passed with the mutant";
   out({ applied: true, result: killed ? "killed" : "survived", reason, exit: r.exit, ...(r.signal ? { signal: r.signal } : {}), seconds: r.seconds,
-    timed_out: r.timed_out, tail: r.tail, clean, left_running: r.left_running });
+    timed_out: r.timed_out, tail: r.tail, clean, left_running: r.left_running, ...gitDirReport(wt) });
 }
 
 // --- close ---------------------------------------------------------------------------------------------
 function close(a) {
   const { wt, tree } = resolveWorktree(a.worktree);
-  lock(wt);
+  lock(wt); beat(wt);
   if (!readRecord(wt)) out({ removed: false, error: "no prover record: open did not make this worktree, left alone" });
   if (worktreeEntries(tree).some((e) => e.path === wt && e.locked)) out({ removed: false, error: "the worktree is locked: left alone (git worktree unlock it first)" });
   sweep(path.basename(wt).slice("prover-".length));

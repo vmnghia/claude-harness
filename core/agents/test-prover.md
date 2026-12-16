@@ -86,7 +86,9 @@ own timeout kills the whole process group and restores the worktree.
    An `error` → `BLOCKED` with it. `ignored: false` → say in `notes` that the worktree shows in
    the owner's `git status`. From here on, every way out passes through step 7.
 2. **Setup.** `node .claude/scripts/prover.cjs run --worktree <worktree> --cmd '<setup>' --timeout 540`.
-   Exit ≠ 0 → close, `BLOCKED`, with the `tail`.
+   Exit ≠ 0 → close, `BLOCKED`, with the `tail`. Any `run` or `try` with `git_dir_changed: true`:
+   its `git_dir_changes` in `notes`; in setup, close and `BLOCKED` (the owner's git hooks or
+   config were touched).
 3. **Baseline.** `node .claude/scripts/prover.cjs run --worktree <worktree> --cmd '<Tests command>' --timeout 540`.
    Exit ≠ 0 or `timed_out` → run it once more. It fails twice → close, `SKIPPED`, `skip_reason: baseline tests fail`, with
    `baseline: {exit, seconds, tail}` (the second run's `tail`), the failing tests of each run in `notes` ("run 1: …; run 2: …", or that a `tail`
@@ -145,19 +147,23 @@ own timeout kills the whole process group and restores the worktree.
    **Calibration**, once, before the first `try`:
    `node .claude/scripts/prover.cjs run --worktree <worktree> --touch <the first file to be mutated> --cmd '<its narrowest command>' --timeout 540`
    The limit `<t>` = 3 × the calibration's seconds, at least 60, at most 540; a calibration that
-   times out sets it to 540. Exit ≠ 0: calibrate the Tests command the same way and use it for
-   every `try`; a Tests-command calibration that fails is `BLOCKED` with its `tail`. Then, for each
-   mutant:
+   times out sets it to 540, one replayed from a cache (its tail says so) too. Exit ≠ 0, or its tail
+   shows no test ran: calibrate the Tests command the same way and use it for every `try`; a
+   Tests-command calibration that fails is `BLOCKED` with its `tail`. Then, for each mutant:
 
    `node .claude/scripts/prover.cjs try --worktree <worktree> --patch <folder>/M<n>.diff --cmd '<narrowest command>' --timeout <t>`
 
    **Send each `try` alone**: one `prover.cjs` call in a message, its result back before the next.
+   Before each, check the measurement lock again: there → close, `SKIPPED`, `measurement lock`,
+   what ran in `notes`.
    - The narrowest command is `test_one` on the test files related to the mutated file (they
      import it or are named after it), with `<t>`. The Tests command only when no test file can
      be related, and then (also to confirm a survivor against the whole suite) with `<t>`
      calibrated on that command.
    - The result is the script's `result`: `killed | survived | not_run`. Keep its `reason`. A
      try that times out at 540 is `not_run` (reason: timeout cap); below it, `killed` (a hang).
+     A tail that shows no test ran (no test files found, 0 tests, a filter that matched none) is
+     `not_run` with that reason, whatever its exit.
    - `"clean": false` → stop: close, `BLOCKED`, `block_reason: worktree not restored`.
      `left_running` above 0 → name it in `notes`.
 
@@ -181,10 +187,9 @@ own timeout kills the whole process group and restores the worktree.
    **Assertion tries**, after every code mutant: at most `max_assertions` per run, form (a) before
    (b), toward `max_mutants`, not `per_hunk` (no room left: say so in `notes`); tests whose names
    or assertions refer to the changed behaviour first. A test is one test case, with fact (a); each
-   try runs that test alone where the runner can filter to it (a filter that runs no test:
-   `not_run`), and its result is that test's, from the tail (only others fail: `survived`), on a
-   re-check too. An `assertion` finding is not among the 5 `never-fails`; its test is never also a
-   `never-fails` finding.
+   try runs that test alone where the runner can filter to it, and its result is that test's,
+   from the tail (only others fail: `survived`), on a re-check too. An `assertion` finding is
+   not among the 5 `never-fails`; its test is never also a `never-fails` finding.
    - (a) A test that a code mutant failed (a `revert` first), with more than one assertion: the
      assertion that failed is the line its failure names (none: re-run as above). One `try`: that
      mutant's diff, then a `diff -u` of the test file with that assertion deleted (an action inside
@@ -242,5 +247,5 @@ block_reason: null
 ```
 
 - `RAN`: the baseline passed and the mutants ran.
-- `SKIPPED`: one of the four skip reasons; no mutant ran.
+- `SKIPPED`: one of the four skip reasons; no mutant ran, or a lock found mid-run (`notes`).
 - `BLOCKED`: the brief, `open`, the setup, a restore or `close` failed.

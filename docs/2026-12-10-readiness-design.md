@@ -103,7 +103,9 @@ Four merge requests the owner named, each compared with its review case file (20
   counts; one with a later base would hide the code between the two bases.)
 - It fetches each related repo once (§ 3), dispatches the test prover and the fact checker in one
   message, and does the **delta check** itself: the files changed since the reviewed tree, split
-  into code, tests and docs. Non-test code changed since the review is a finding of check `delta`.
+  into code, tests and docs. Non-test code changed since the review is a finding of check `delta`. (Amended 2026-12-16: the
+  delta finding ids were `D<n>` and collided with the lead's decisions `D<n>` in the run document;
+  they are `R<n>`, for unreviewed.)
 - It writes `.claude/runs/YYYY-MM-DD-readiness-<slug>.md`. Its first fenced block is keyed
   `readiness:`, not `state:`, so that `/feature-flow --resume` and `/adversarial-review --resume`
   never pick it up: tree, base, branch, mode, iteration, dispatched, each check with
@@ -280,7 +282,8 @@ Four merge requests the owner named, each compared with its review case file (20
    given that the other repo's commit had landed.
 4. A prover killed mid-run leaves no mutant in the main working tree and no worktree behind after
    the next run. (Amended in review, 2026-12-11: a prover agent stopped mid-run in a session that
-   stays alive leaves its worktree until the 15-minute lease passes; "after the next run" holds
-   after that.)
+   stays alive leaves its worktree until the 60-minute lease passes; "after the next run" holds
+   after that. Amended 2026-12-16: the lease was 15 minutes, shorter than an agent's thinking
+   between two calls, so a peer's `open` could judge a live run stale.)
 5. A fixture `/feature-flow` run reaches the Readiness step and ends with a readiness note.
 6. `harness-check` passes; `scripts/dispatch-load.py` records what each new agent loads.

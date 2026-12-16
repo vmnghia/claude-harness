@@ -49,12 +49,12 @@ gone: it prints `# no snapshot` first and lists every changed file, all unreview
 
 Every finding has one shape, `{id, check, severity, file, line, issue, evidence, state}`:
 
-- ids `P<n>` (`prover`), `F<n>` (`facts`), `D<n>` (`delta`), per readiness file, never reused;
+- ids `P<n>` (`prover`), `F<n>` (`facts`), `R<n>` (`delta`), per readiness file, never reused;
 - `severity`: `major` for a surviving revert (or one in effect) and for a `delta` finding,
   `minor` otherwise;
 - `state`: `open`, or `fixed` once a re-check no longer reproduces it.
 
-**The `delta` finding.** One `D<n>` lists every `code` line of `tree-delta.sh`'s output:
+**The `delta` finding.** One `R<n>` lists every `code` line of `tree-delta.sh`'s output:
 `file` is the list of paths, `line: null`, `issue` says the code changed since the last review
 (or that none was found), `evidence` names the case file and round compared (or
 `# no snapshot`). `test` and `doc` lines are recorded in the file, never as a finding. No `code`
@@ -83,7 +83,7 @@ readiness:
   changed_since_review: {code: [<paths>], test: [<paths>], doc: [<paths>]}
   findings:
     - {id: P1, check: prover, severity: major, file: src/x.ts, line: 42, issue: <one line>, evidence: <mutant diff, command, tests run>, state: open}
-    - {id: D1, check: delta, severity: major, file: [src/y.ts], line: null, issue: <one line>, evidence: <case file, round or "# no snapshot">, state: open}
+    - {id: R1, check: delta, severity: major, file: [src/y.ts], line: null, issue: <one line>, evidence: <case file, round or "# no snapshot">, state: open}
 ```
 
 Then, in this order: `## Readiness note`, `## Delta` (the `tree-delta.sh` output, verbatim), and
@@ -144,7 +144,7 @@ A fixed `P` id is `fixed` only when that mutant is now `killed` (a `never-fails`
 `assertion` one: its test fails under its evidence mutant) or `gone`, else `open`. Fresh
 mutants go only on the hunks `tree-delta.sh --hunks` prints against `since`; `never-fails` is
 judged only for a test the fix added or changed whose input drives a mutant of this pass (else
-a note count). A `D` id is `fixed` when `delta` lists none of its code. A new finding gets the
+a note count). An `R` id is `fixed` when `delta` lists none of its code. A new finding gets the
 next id. Each re-check is `iteration + 1`, at most `readiness.max_iter` (`project.md`; default
 2): at the cap, report what is still `open`.
 

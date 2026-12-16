@@ -57,7 +57,15 @@ step and say so; they never guess a value.
   process its run started, build servers included, which another session may then be using.
   On a compiled stack a plain test command works (one that builds as needed): the prover times
   one run after touching the first file it mutates, so the rebuild a mutant needs is inside its
-  limit (three times that run, at least 60 s).
+  limit (three times that run, at least 60 s). A task runner with a content-hash cache answers
+  that timed run from its cache, as the touch changed no content: force the run (the runner's
+  no-cache flag) or call the plain test runner in `test_one`.
+  A dependency install inside the worktree runs the packages' install scripts, and a git-hooks
+  manager's script writes to the hooks folder of the main repo (a worktree shares its git dir), so
+  it would rewrite your hooks: prefix `setup` with `CI=1` or the manager's own off switch (the
+  prover reports any change there, and stops when `setup` made it). Ignored build outputs are not
+  part of the worktree's clean state, so a `test_one` that reads a built package (a workspace
+  package consumed from its build folder) must rebuild it first, or its mutants all survive.
 - `readiness`: limits for the readiness checks,
   `{"max_iter": 2, "max_mutants": 20, "per_hunk": 3, "max_assertions": 5}` (fix rounds; mutants
   per run, and call-site mutants count toward it, and so do assertion tries; mutants per changed

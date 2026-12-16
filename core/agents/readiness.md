@@ -108,7 +108,7 @@ the status block, the readiness note and the re-check. If you do not see a line 
    snapshot was taken against). No case file: a snapshot path that does not exist
    (`<session root>/.claude/runs/no-review`); the script prints `# no snapshot` and every changed file. A non-zero exit → `BLOCKED` with its stderr.
    Split the lines by kind into `changed_since_review`. The `code` lines, if any, are one finding
-   `D<n>` (guide § Findings, `The delta finding`). `delta` is always `ran`.
+   `R<n>` (guide § Findings, `The delta finding`). `delta` is always `ran`.
 6. **Wait** until every checker has replied. Never end your turn while one is outstanding but
    as step 4's no-flag case says (one line naming the child, nothing else), and never read a
    checker's transcript or output file. From the prover's block: `RAN` → `prover: ran`, its
@@ -156,7 +156,7 @@ keeps its earlier result); steps 4 to 8 again with `iteration + 1`. Each fixed `
 mutated lines, or an `assertion` finding's assertion), else `open`; each fixed `F` id is
 `fixed` when the fact checker's `rechecked` entry for it says `true` or `gone` (its line no
 longer exists), else `open`. A fixed id with no `rechecked` entry (its checker not re-run, or
-Coder's `not_applicable`) stays `open`. An open `D` keeps its id when its file list changes:
+Coder's `not_applicable`) stays `open`. An open `R` keeps its id when its file list changes:
 same id, the list updated. Never past `readiness.max_iter` (read with
 `node .claude/hooks/lib/project-config.cjs readiness`; null means 2).
 

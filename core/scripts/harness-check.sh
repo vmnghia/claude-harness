@@ -1630,7 +1630,7 @@ for tok in 'step: readiness' 'mode: flow' 'may_dispatch' '`dispatched`' 'FIX FRO
            'in the same write as the state block'"'"'s `round`' 'record the ids sent as `readiness.fixed`' 'its `changed_files` as `readiness.changed_files`' \
            'no dry-check round for dryness' 'the uncovered-delta probe of § The loop step 2 still applies' 'cannot exit `APPROVED` while a delta file is uncovered' \
            'Either way, an exit other than `APPROVED`' 'step 8 with the gate'"'"'s status and the open findings' \
-           '`round_kind: fix`' '`tree` rewrite' 'adds the `D` ids it covers to `readiness.fixed`' 'each gate fix'"'"'s `changed_files` to `readiness.changed_files`' \
+           '`round_kind: fix`' '`tree` rewrite' 'adds the `R` ids it covers to `readiness.fixed`' 'each gate fix'"'"'s `changed_files` to `readiness.changed_files`' \
            '`readiness.tester_since_fix: no`' \
            'readiness.max_iter' 'usual status' 'open findings' 'block_reason' 'guides/readiness.md' \
            'wait for its block' \
@@ -1733,7 +1733,7 @@ for c in "$FF" "$H/commands/fix-bug.md"; do
 done
 printf '%s' "$RSM" | grep -qF 'nor a case file' && ok "ai-workflow.md § Resume: nor a case file is a run" || fail "ai-workflow.md § Resume never says a case file is not a run"
 # final review (M3): the flow state a resume needs is written when it happens
-for tok in 'or by a gate fix in 2' 'under `--no-test` it stays `yes`' 'first write in this round adds the `D` ids it covers to `readiness.fixed`' 'when Coder replies'; do
+for tok in 'or by a gate fix in 2' 'under `--no-test` it stays `yes`' 'first write in this round adds the `R` ids it covers to `readiness.fixed`' 'when Coder replies'; do
   printf '%s' "$RDS" | grep -qF -- "$tok" && ok "ai-workflow.md § Procedure step 7 (M3): '$tok'" || fail "ai-workflow.md § Procedure step 7 (M3) lacks '$tok'"
 done
 printf '%s' "$RSM" | grep -qF 'Coder never replied' && ok "ai-workflow.md § Resume: fixed ids without changed_files mean Coder never replied (M3)" || fail "ai-workflow.md § Resume: no rule for fixed ids without changed_files (M3)"
@@ -3244,6 +3244,12 @@ pv try --worktree "$PVW" --patch "$PVX/mul.diff" --cmd "$PVALL" --timeout 30
 pv try --worktree "$PVW" --patch "$PVX/mul.diff" --cmd 'touch junk.txt; node test.js' --timeout 30
 { [ "$(pvj result)" = survived ] && [ "$(pvj clean)" = true ] && [ ! -e "$PVW/junk.txt" ] && [ "$(pvsum "$PVW")" = "$PVWS0" ]; } \
   && ok "a file the test command wrote is removed by the restore" || fail "junk: result '$(pvj result)', clean '$(pvj clean)', junk.txt $([ -e "$PVW/junk.txt" ] && echo left || echo gone)"
+# wave 4 (item 3, the sender's reproduction): a run that leaves an untracked file, then a refused patch. The try
+# settles first, so the refusal reports the state after the restore (clean: true), never a stale clean: false
+pv run --worktree "$PVW" --cmd 'touch runjunk.txt'
+pv try --worktree "$PVW" --patch "$PVX/claude.diff" --cmd 'node test.js' --timeout 30
+{ [ "$(pvj result)" = not_run ] && [ "$(pvj clean)" = true ] && [ ! -e "$PVW/runjunk.txt" ] && [ "$(pvsum "$PVW")" = "$PVWS0" ] && pvown; } \
+  && ok "a refused patch after a run that left an untracked file: not_run, clean: true (settled before the refusal is judged)" || fail "refusal after a dirty run: result '$(pvj result)', clean '$(pvj clean)' (want not_run/true), runjunk.txt $([ -e "$PVW/runjunk.txt" ] && echo left || echo gone)"
 # an untracked file made before the first try (by setup or the baseline) is restored by content, not just by name
 pv open --tree "$PVT"; PVWG=$(pvj worktree)
 pv run --worktree "$PVWG" --cmd 'printf "module.exports = 1;\n" > gen.js'
@@ -3254,6 +3260,18 @@ pv try --worktree "$PVWG" --patch "$PVX/mul.diff" --cmd 'printf "x\n" >> gen.js;
 grep -qxF 'module.exports = 1;' "$PVWG/gen.js" 2>/dev/null && [ "$(wc -l < "$PVWG/gen.js")" = 1 ] && PVG2="$PVG2/restored" || PVG2="$PVG2/changed"
 { [ "$PVG1" = survived/true/restored ] && [ "$PVG2" = survived/true/restored ]; } \
   && ok "an untracked file from before the first try is restored by content after a patch and after a test that appended to it" || fail "untracked baseline content: patched '$PVG1', appended '$PVG2' (want survived/true/restored)"
+# wave 4 (item 6): a worktree shares the main repo's git dir, so a setup's install script (a git-hooks manager) can
+# rewrite the owner's hooks or config. open fingerprints hooks/ and config; run and try report a change
+pv run --worktree "$PVWG" --cmd 'true'; PVGD0=$(pvj git_dir_changed)
+pv run --worktree "$PVWG" --cmd "printf 'x\n' > '$PVT/.git/hooks/hc-wave4'"
+{ [ "$PVGD0" = false ] && [ "$(pvj git_dir_changed)" = true ] && pvj git_dir_changes | grep -qF 'hooks/hc-wave4 added'; } \
+  && ok "run: a command that writes into the main repo's .git/hooks reports git_dir_changed: true with the hook named (false before)" || fail "git dir, hooks: before '$PVGD0', after '$(pvj git_dir_changed)', changes '$(pvj git_dir_changes)'"
+rm -f "$PVT/.git/hooks/hc-wave4"; pv run --worktree "$PVWG" --cmd 'true'
+[ "$(pvj git_dir_changed)" = false ] && ok "run: the hook removed again, git_dir_changed: false" || fail "git dir after the hook was removed: '$(pvj git_dir_changed)' '$(pvj git_dir_changes)'"
+pv try --worktree "$PVWG" --patch "$PVX/mul.diff" --cmd "git config --file '$PVT/.git/config' hc.wave4 1; node test.js" --timeout 30
+{ [ "$(pvj result)" = survived ] && [ "$(pvj git_dir_changed)" = true ] && pvj git_dir_changes | grep -qF 'config changed'; } \
+  && ok "try: a test command that writes the main repo's git config reports git_dir_changed: true, config changed" || fail "git dir, config: result '$(pvj result)', '$(pvj git_dir_changed)', '$(pvj git_dir_changes)'"
+git -C "$PVT" config --unset hc.wave4 2>/dev/null
 pv close --worktree "$PVWG"
 # the sweep after a run kills only processes tagged with this worktree's run (PROVER_RUN), also one that left the group
 if [ -d /proc/self ] && command -v setsid >/dev/null 2>&1; then
@@ -3550,7 +3568,7 @@ grep -qx 'readiness:' "$RDG" 2>/dev/null && ok "guides/readiness.md: the readine
 RDGT=$(tr '\n' ' ' 2>/dev/null < "$RDG" | sed 's/  */ /g')
 for tok in '.claude/runs/YYYY-MM-DD-readiness-<slug>.md' 'never `state:`' 'agent: readiness' 'status: READY | FINDINGS | BLOCKED' 'dispatched: <n>' \
            '{id, check, severity, file, line, issue, evidence, state}' 'ran | skipped' 'no Tests command' 'no prover recipe' 'measurement lock' 'baseline tests fail' \
-           '`P<n>`' '`D<n>`' '## Re-check' 'fixed: [' 'readiness.max_iter' '## Readiness note'; do
+           '`P<n>`' '`R<n>`' '## Re-check' 'fixed: [' 'readiness.max_iter' '## Readiness note'; do
   printf '%s' "$RDGT" | grep -qF -- "$tok" && ok "guides/readiness.md holds '$tok'" || fail "guides/readiness.md lacks '$tok'"
 done
 RDGR=$(sed -n '/^\*\*The reviewed tree\.\*\*/,/^## /p' "$RDG" 2>/dev/null | tr '\n' ' ' | sed 's/  */ /g')
@@ -3828,7 +3846,7 @@ rdpin "readiness.md step 6 (M5)" "$RDA6" 'result: null'
 rdpin "readiness.md step 1 (M5)" "$RDA1" 'default from that file'"'"'s block'
 rdpin "readiness.md § Re-check (M5)" "$RDAR" 'keeps its id'
 if [ "$H" = "$ROOT/core" ]; then
-  sed -n '/^## Acceptance/,$p' "$ROOT/docs/2026-12-10-readiness-design.md" | tr '\n' ' ' | sed 's/  */ /g' | grep -qF '15-minute lease' && ok "readiness design Acceptance 4 names the 15-minute lease (M8)" || fail "readiness design Acceptance 4 lacks the 15-minute lease qualifier (M8)"
+  sed -n '/^## Acceptance/,$p' "$ROOT/docs/2026-12-10-readiness-design.md" | tr '\n' ' ' | sed 's/  */ /g' | grep -qF '60-minute lease' && ok "readiness design Acceptance 4 names the 60-minute lease (M8, wave 4)" || fail "readiness design Acceptance 4 lacks the 60-minute lease qualifier (M8, wave 4)"
 fi
 printf '%s\n' "$(grep -F '| [readiness.md](./guides/readiness.md) |' "$H/CLAUDE.md")" | trim_cell 3 | grep -qF 'fact-checker (injected at dispatch), `/readiness`' \
   && ok "CLAUDE.md guides table: (injected at dispatch) follows the three agents, /readiness after it" || fail "CLAUDE.md guides table: the injected note reads as if /readiness were injected"
@@ -3938,7 +3956,7 @@ TP5=$(rdsec '^5\. \*\*Mutants' '^6\. ' "$TPA"); TP6=$(rdsec '^6\. \*\*Tests that
 TPF=$(rdsec '^## Findings' '^## Output' "$TPA"); TPO=$(sed -n '/^## Output/,$p' "$TPA" 2>/dev/null | tr '\n' ' ' | sed 's/  */ /g')
 TPB=$(rdsec '^## The brief' '^## Before anything runs' "$TPA")
 TPAB=$(wc -c < "$TPA" 2>/dev/null || echo 0); TPAB=${TPAB// /}
-[ "$TPAB" -le 17600 ] && ok "agents/test-prover.md is $TPAB bytes, within its 17,600 ceiling (wave 3 fix 1)" || fail "agents/test-prover.md is $TPAB bytes, over its 17,600 ceiling (wave 3 fix 1)"
+[ "$TPAB" -le 18200 ] && ok "agents/test-prover.md is $TPAB bytes, within its 18,200 ceiling (wave 4)" || fail "agents/test-prover.md is $TPAB bytes, over its 18,200 ceiling (wave 4)"
 sed -n 's/^description: //p' "$TPA" | grep -qF 'assertions' && ok "test-prover description names its assertion tries (wave 3)" || fail "test-prover description never names assertions (wave 3)"
 rdpin "test-prover.md step 5 (wave 3)" "$TP5" '`assertion`: the only kind that edits a test file' 'never a test file'
 rdpin "test-prover.md step 6 (wave 3)" "$TP6" '**Assertion tries**' 'after every code mutant' 'form (a) before (b)' 'toward `max_mutants`, not `per_hunk`' \
@@ -3962,7 +3980,7 @@ rdsec '^5\. \*\*Mutants' '^6\. ' "$TPA" | grep -qF 'a case it did not mean to dr
 TP5F2=$(rdsec '^5\. \*\*Mutants' '^6\. ' "$TPA")
 rdpin "test-prover.md step 5 (wave 3 fix 2)" "$TP5F2" 'the flags, parameters and conditions in scope give this line' 'the entries without those whose value is empty'
 printf '%s' "$TP5F2" | grep -qF 'the line distinguishes' && fail "test-prover step 5 still takes the cases from what the line itself distinguishes (wave 3 fix 2)" || ok "test-prover step 5: the cases come from the flags, parameters and conditions in scope (wave 3 fix 2)"
-rdpin "test-prover.md step 6 (wave 3 fix 2)" "$(rdsec '^6\. \*\*Tests that never fail' '^7\. ' "$TPA")" '(a filter that runs no test: `not_run`)'
+rdsec '^6\. \*\*Tests that never fail' '^7\. ' "$TPA" | grep -qF '(a filter that runs no test: `not_run`)' && fail "test-prover step 6 still states the no-test rule for assertion tries only (wave 4: it is step 5's, for every try)" || ok "test-prover step 6: the no-test rule is step 5's, said once (wave 4)"
 if [ "$H" = "$ROOT/core" ]; then
   rdpin "readiness design (wave 3 fix 2)" "$(tr '\n' ' ' < "$ROOT/docs/2026-12-10-readiness-design.md" | sed 's/  */ /g')" \
     'Amended 2026-12-15: a selection step' '`readiness.max_assertions` (default 5; 0 turns assertion mutants off)' 'claims the outcome the mutant changes'
@@ -4023,6 +4041,32 @@ for f in commands/adversarial-review.md commands/readiness.md commands/reviewer.
   { printf '%s' "$BCT" | grep -qF '§ Procedure step 1' && ! printf '%s' "$BCT" | grep -qE 'origin/(stable|master|main)|falling back to master'; } \
     && ok "$f: the default base points at reviewer.md § Procedure step 1 and states no chain of its own" || fail "$f: the default base does not point at reviewer.md § Procedure step 1, or restates a chain"
 done
+# item 2: the delta finding's id is R<n>; D<n> stays the lead's decisions (team-contract.md § Message shapes)
+W4G=$(tr '\n' ' ' < "$RDG" | sed 's/  */ /g'); W4RA=$(tr '\n' ' ' < "$AG/readiness.md" | sed 's/  */ /g')
+for t in '`D<n>`' 'id: D1' 'A `D` id'; do printf '%s' "$W4G" | grep -qF -- "$t" && fail "guides/readiness.md still names the delta finding '$t' (wave 4: R<n>)" || ok "guides/readiness.md: no delta id '$t' (wave 4)"; done
+rdpin "guides/readiness.md (wave 4, R<n>)" "$W4G" '`R<n>` (`delta`)' 'One `R<n>` lists every `code` line' 'id: R1, check: delta' 'An `R` id is `fixed`'
+for t in '`D<n>`' 'open `D` keeps'; do printf '%s' "$W4RA" | grep -qF -- "$t" && fail "agents/readiness.md still names the delta finding '$t' (wave 4)" || ok "agents/readiness.md: no delta id '$t' (wave 4)"; done
+rdpin "agents/readiness.md (wave 4, R<n>)" "$W4RA" 'one finding `R<n>`' 'An open `R` keeps its id'
+rdpin "ai-workflow.md § Resume (wave 4, R<n>)" "$RSM" 'A non-`R` id in `fixed`'
+printf '%s' "$RSM" | grep -qF 'non-`D` id' && fail "ai-workflow.md § Resume still says a non-D id" || ok "ai-workflow.md § Resume: no non-D id (wave 4)"
+grep -qF 'decisions `D<n>` by the lead' "$TC" && ok "team-contract.md: the lead's decisions keep D<n>" || fail "team-contract.md: the lead's decisions lost D<n>"
+if [ "$H" = "$ROOT/core" ]; then
+  rdpin "readiness design (wave 4)" "$(tr '\n' ' ' < "$ROOT/docs/2026-12-10-readiness-design.md" | sed 's/  */ /g')" 'Amended 2026-12-16' 'collided with the lead'"'"'s decisions `D<n>`' '`R<n>`'
+fi
+# items 3 and 7, the script: a 60-minute lease; run, try and close each beat
+grep -qF 'LEASE_MS = 60 * 60 * 1000' "$PV" && ok "prover.cjs: the lease is 60 minutes (wave 4)" || fail "prover.cjs: LEASE_MS is not 60 * 60 * 1000 (wave 4)"
+for fn in run tryMutant close; do
+  awk -v f="$fn" '$0 ~ "^(async )?function "f"\\(" {p=1} p && /^}/ {exit} p' "$PV" | grep -qF 'beat(wt)' && ok "prover.cjs $fn beats (wave 4)" || fail "prover.cjs $fn never beats (wave 4)"
+done
+# items 4-7 in the agent: a try that ran no test, a cached calibration, the git dir, the lock before each try
+TPW4=$(rdsec '^5\. \*\*Mutants' '^6\. ' "$TPA")
+rdpin "test-prover.md step 5 (wave 4)" "$TPW4" 'shows no test ran' 'no test files found' 'whatever its exit' 'or its tail shows no test ran' \
+  'replayed from a cache' 'check the measurement lock again' '`measurement lock`'
+rdpin "test-prover.md (wave 4, git dir)" "$(tr '\n' ' ' < "$TPA" | sed 's/  */ /g')" '`git_dir_changed: true`' 'in `notes`' 'owner'"'"'s git hooks or config'
+if [ "$H" = "$ROOT/core" ]; then
+  rdpin "project template, prover (wave 4)" "$(tr '\n' ' ' < "$ROOT/project-template/project.md" | sed 's/  */ /g')" 'content-hash cache' 'force the run' \
+    'install scripts' 'git-hooks manager' 'hooks folder of the main repo' '`CI=1`' 'Ignored build outputs' 'rebuild'
+fi
 
 echo "== 6. Spec/plan pair naming =="
 PAIR_OK=true

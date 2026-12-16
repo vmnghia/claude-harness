@@ -249,7 +249,7 @@ re-dispatched peer if it still applies. The gate resumes per [adversarial-review
 At `step: readiness`, a case file without `## Final` (a step 7 gate round under way) is finished
 first, per [adversarial-review.md](./adversarial-review.md) § Resume; then a fresh `readiness` is
 dispatched with the recorded `readiness_file`, `fixed` and `changed_files`, which it continues,
-and `rounds` counts on toward the cap. A non-`D` id in `fixed` with `changed_files` absent
+and `rounds` counts on toward the cap. A non-`R` id in `fixed` with `changed_files` absent
 (not `[]`, which is a Coder reply that changed nothing) means Coder never replied: those
 findings are sent to Coder again (step 7.1) before readiness is dispatched. The lead resumes
 Tester first when `tester_since_fix` is `no`.
@@ -336,7 +336,7 @@ rather than discovering it mid-gate.
       with a fix, § The loop applies as in step 6. Either way, an exit other than `APPROVED` (an
       `ESCALATED` or `STALEMATE` blocker or major, the agent ceiling) ends the step: step 8 with
       the gate's status and the open findings. The run document's first write in this round adds
-      the `D` ids it covers to `readiness.fixed` (before the hunt), and each gate fix's
+      the `R` ids it covers to `readiness.fixed` (before the hunt), and each gate fix's
       `changed_files` to `readiness.changed_files` when Coder replies.
    3. Resume `readiness` by id with `fixed: [<ids>]` (those of 1 and 2), the `changed_files` of
       1 and of every gate fix in 2 together, and the new `may_dispatch`; it re-checks.
