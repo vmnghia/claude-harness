@@ -3267,12 +3267,25 @@ pv run --worktree "$PVWG" --cmd 'true'; PVGD0=$(pvj git_dir_changed)
 pv run --worktree "$PVWG" --cmd "printf 'x\n' > '$PVT/.git/hooks/hc-wave4'"
 { [ "$PVGD0" = false ] && [ "$(pvj git_dir_changed)" = true ] && pvj git_dir_changes | grep -qF 'hooks/hc-wave4 added'; } \
   && ok "run: a command that writes into the main repo's .git/hooks reports git_dir_changed: true with the hook named (false before)" || fail "git dir, hooks: before '$PVGD0', after '$(pvj git_dir_changed)', changes '$(pvj git_dir_changes)'"
-rm -f "$PVT/.git/hooks/hc-wave4"; pv run --worktree "$PVWG" --cmd 'true'
-[ "$(pvj git_dir_changed)" = false ] && ok "run: the hook removed again, git_dir_changed: false" || fail "git dir after the hook was removed: '$(pvj git_dir_changed)' '$(pvj git_dir_changes)'"
+# fix round 1: each call reports what changed during that call (Minor 1), by content (I2): a later quiet call says
+# false; a rewrite with identical bytes (a git-hooks manager reinstalling, `git config` setting a value it has) is
+# not a change; a removal is
+pv run --worktree "$PVWG" --cmd 'true'; PVGD1=$(pvj git_dir_changed)/$(pvj git_dir_changes)
+[ "$PVGD1" = "false/<none>" ] && ok "run: the call after a hook was added reports git_dir_changed: false (each call against the one before, fix round 1)" || fail "git dir, the next quiet call: '$PVGD1' (want false/<none>: compared with the previous call)"
+pv run --worktree "$PVWG" --cmd "printf 'x\n' > '$PVT/.git/hooks/hc-wave4'; cp '$PVT/.git/config' cfg.tmp && sleep 0.05 && cat cfg.tmp > '$PVT/.git/config'; rm -f cfg.tmp"
+PVGD2=$(pvj git_dir_changed)/$(pvj git_dir_changes)
+[ "$PVGD2" = "false/<none>" ] && ok "run: a hook and the config rewritten with identical bytes report git_dir_changed: false (by content, fix round 1)" || fail "git dir, identical rewrite: '$PVGD2' (want false/<none>)"
+pv run --worktree "$PVWG" --cmd "rm -f '$PVT/.git/hooks/hc-wave4'"
+{ [ "$(pvj git_dir_changed)" = true ] && pvj git_dir_changes | grep -qF 'hooks/hc-wave4 removed'; } \
+  && ok "run: a command that removes a hook reports it removed" || fail "git dir, hook removed: '$(pvj git_dir_changed)' '$(pvj git_dir_changes)'"
 pv try --worktree "$PVWG" --patch "$PVX/mul.diff" --cmd "git config --file '$PVT/.git/config' hc.wave4 1; node test.js" --timeout 30
 { [ "$(pvj result)" = survived ] && [ "$(pvj git_dir_changed)" = true ] && pvj git_dir_changes | grep -qF 'config changed'; } \
   && ok "try: a test command that writes the main repo's git config reports git_dir_changed: true, config changed" || fail "git dir, config: result '$(pvj result)', '$(pvj git_dir_changed)', '$(pvj git_dir_changes)'"
 git -C "$PVT" config --unset hc.wave4 2>/dev/null
+pv run --worktree "$PVWG" --cmd "git config --file '$PVT/.git/config' user.name \"\$(git config --file '$PVT/.git/config' user.name)\""
+[ "$(pvj git_dir_changed)/$(pvj git_dir_changes)" = "true/[\"config changed\"]" ] && PVGD3=reported || PVGD3=quiet
+pv run --worktree "$PVWG" --cmd "git config --file '$PVT/.git/config' user.name \"\$(git config --file '$PVT/.git/config' user.name)\""
+[ "$(pvj git_dir_changed)" = false ] && ok "run: git config setting a value it already has is no change (the review's reproduction; the call before reported the unset made between calls: $PVGD3)" || fail "git dir, git config with the same value: '$(pvj git_dir_changed)' '$(pvj git_dir_changes)'"
 pv close --worktree "$PVWG"
 # the sweep after a run kills only processes tagged with this worktree's run (PROVER_RUN), also one that left the group
 if [ -d /proc/self ] && command -v setsid >/dev/null 2>&1; then
@@ -4063,7 +4076,8 @@ done
 TPW4=$(rdsec '^5\. \*\*Mutants' '^6\. ' "$TPA")
 rdpin "test-prover.md step 5 (wave 4)" "$TPW4" 'shows no test ran' 'no test files found' 'whatever its exit' 'or its tail shows no test ran' \
   'replayed from a cache' 'check the measurement lock again' '`measurement lock`'
-rdpin "test-prover.md (wave 4, git dir)" "$(tr '\n' ' ' < "$TPA" | sed 's/  */ /g')" '`git_dir_changed: true`' 'in `notes`' 'owner'"'"'s git hooks or config'
+rdpin "test-prover.md (wave 4, git dir)" "$(tr '\n' ' ' < "$TPA" | sed 's/  */ /g')" '`git_dir_changed: true`' 'in `notes`' \
+  '`block_reason: "setup changed the owner'"'"'s git dir: <git_dir_changes>"`' '`git dir changed: <git_dir_changes>`'
 if [ "$H" = "$ROOT/core" ]; then
   rdpin "project template, prover (wave 4)" "$(tr '\n' ' ' < "$ROOT/project-template/project.md" | sed 's/  */ /g')" 'content-hash cache' 'force the run' \
     'install scripts' 'git-hooks manager' 'hooks folder of the main repo' '`CI=1`' 'Ignored build outputs' 'rebuild'
@@ -4087,6 +4101,21 @@ grep -qF 'Every peer block may also carry' "$TC" && fail "team-contract.md still
 RDBR=$(sed -n '/^## The brief/,/^## The checks/p' "$RDG")
 { printf '%s\n' "$RDBR" | grep -qE '^fixed: \[' && printf '%s\n' "$RDBR" | grep -qE '^changed_files: \['; } \
   && ok "guides/readiness.md § The brief: fixed: and changed_files: are fields (wave 4 nit)" || fail "guides/readiness.md § The brief: fixed: and changed_files: only in a comment (wave 4 nit)"
+# -- wave 4 fix round 1. I1: a lock found mid-run keeps what the prover found so far, and readiness takes its findings
+TPW4F=$(tr '\n' ' ' < "$TPA" | sed 's/  */ /g'); RDW4F=$(tr '\n' ' ' < "$AG/readiness.md" | sed 's/  */ /g')
+rdpin "test-prover.md (fix round 1, I1)" "$TPW4F" 'with the `mutants`, `findings` and `coverage` gathered so far'
+printf '%s' "$TPW4F" | grep -qF 'what ran in `notes`' && fail "test-prover.md: a lock found mid-run still reduces the run to notes (fix round 1, I1)" || ok "test-prover.md: a lock found mid-run no longer reduces the run to notes (fix round 1, I1)"
+rdpin "readiness.md step 6 (fix round 1, I1)" "$(rdsec '^6\. \*\*Wait' '^7\. ' "$AG/readiness.md")" 'A `SKIPPED` that carries `findings` (a lock found mid-run)' \
+  '`prover: skipped (measurement lock)`' 'become yours as for `RAN`'
+rdpin "readiness.md step 8 (fix round 1, I1, M4)" "$(rdsec '^8\. \*\*Report' '^\*\*Re-check' "$AG/readiness.md")" 'cut short by the measurement lock' '`git dir changed:`'
+# Minor 3: the base equals HEAD (on the default branch itself): say so and name --base
+rdpin "reviewer.md step 1 (fix round 1, M3)" "$(rdsec '^1\. \*\*Resolve the diff base' '^2\. \*\*Read the spec' "$AG/reviewer.md")" 'equals `HEAD`' 'name `--base=<ref>`'
+rdpin "readiness.md step 2 (fix round 1, M3)" "$(rdsec '^2\. \*\*The change' '^3\. ' "$AG/readiness.md")" 'the base is `HEAD`' 'pass `--base=<ref>`'
+# Minor 2: the script's header says what the fingerprint cannot see
+rdpin "prover.cjs header (fix round 1, M2)" "$(sed -n '1,/^"use strict"/p' "$PV" | tr '\n' ' ' | sed 's/\/\/ //g; s/  */ /g')" \
+  'a core.hooksPath outside the git dir is not watched' 'another session'
+# Minor 5: Planner has no counter: 0, as the contract says for none
+grep -qx 'iteration: 0' "$AG/planner.md" && ok "planner.md: iteration: 0 (fix round 1, M5)" || fail "planner.md: iteration is not 0 (fix round 1, M5)"
 
 echo "== 6. Spec/plan pair naming =="
 PAIR_OK=true

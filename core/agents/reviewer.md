@@ -31,8 +31,10 @@ Spec path (+ optionally a plan path and `--base=<ref>`). Fallback: newest
    - Explicit `--base=<ref>` → use it.
    - Else the first of `origin/stable`, `origin/master`, `origin/main`, `master`, `main` that
      `git rev-parse --verify --quiet <ref>` finds: `BASE=$(git merge-base HEAD <ref>)`. None
-     found → stop with "no default base: pass `--base=<ref>`". This step is the one home of the
-     default; `/adversarial-review`, `/readiness` and `/reviewer` resolve it here.
+     found → stop with "no default base: pass `--base=<ref>`". When `BASE` equals `HEAD` (you
+     are on that branch), committed work is not in the diff: say so and name `--base=<ref>`.
+     This step is the one home of the default; `/adversarial-review`, `/readiness` and
+     `/reviewer` resolve it here.
    - Review `git diff $BASE` (merge-base semantics — never two-dot against
      a drifted ref) plus `git status` for uncommitted work. `git log
      $BASE..HEAD --oneline` for commit context; it may be empty — Coder

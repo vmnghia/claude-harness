@@ -80,15 +80,15 @@ A skip opens no worktree; quote what you read.
 Each `prover.cjs` call is a Bash call of its own, with the Bash `timeout` set above the
 command's own (`--timeout` + 60 s, in ms, at most 600000). `error: busy` is not a
 result: send that call again, alone. Never cap a test run with the Bash timeout: the script's
-own timeout kills the whole process group and restores the worktree.
+own kills the process group and restores the worktree.
 
 1. **Open.** `node .claude/scripts/prover.cjs open --tree <source_tree>` → `{worktree, id}`.
    An `error` → `BLOCKED` with it. `ignored: false` → say in `notes` that the worktree shows in
    the owner's `git status`. From here on, every way out passes through step 7.
 2. **Setup.** `node .claude/scripts/prover.cjs run --worktree <worktree> --cmd '<setup>' --timeout 540`.
    Exit ≠ 0 → close, `BLOCKED`, with the `tail`. Any `run` or `try` with `git_dir_changed: true`:
-   its `git_dir_changes` in `notes`; in setup, close and `BLOCKED` (the owner's git hooks or
-   config were touched).
+   `git dir changed: <git_dir_changes>` in `notes`; in setup, close and `BLOCKED`,
+   `block_reason: "setup changed the owner's git dir: <git_dir_changes>"`.
 3. **Baseline.** `node .claude/scripts/prover.cjs run --worktree <worktree> --cmd '<Tests command>' --timeout 540`.
    Exit ≠ 0 or `timed_out` → run it once more. It fails twice → close, `SKIPPED`, `skip_reason: baseline tests fail`, with
    `baseline: {exit, seconds, tail}` (the second run's `tail`), the failing tests of each run in `notes` ("run 1: …; run 2: …", or that a `tail`
@@ -155,7 +155,7 @@ own timeout kills the whole process group and restores the worktree.
 
    **Send each `try` alone**: one `prover.cjs` call in a message, its result back before the next.
    Before each, check the measurement lock again: there → close, `SKIPPED`, `measurement lock`,
-   what ran in `notes`.
+   with the `mutants`, `findings` and `coverage` gathered so far.
    - The narrowest command is `test_one` on the test files related to the mutated file (they
      import it or are named after it), with `<t>`. The Tests command only when no test file can
      be related, and then (also to confirm a survivor against the whole suite) with `<t>`
@@ -235,7 +235,7 @@ skip_reason: null      # no Tests command | no prover recipe | measurement lock 
 source_tree: <absolute path>
 base: <ref>
 baseline: {exit: 0, seconds: 12.3}      # null when skipped before it ran; with tail when it failed
-coverage: {hunks_mutated: <X>, hunks: <Y>, not_run: <N>, timed_out: <T>}   # null when skipped
+coverage: {hunks_mutated: <X>, hunks: <Y>, not_run: <N>, timed_out: <T>}   # null when skipped before a try
 mutants:
   - {id: M1, file: src/x.ts, line: 42, kind: revert | conditional | negate | constant | remove-call | call-site | assertion, what: <the change, its case or caller>, result: killed | survived | not_run, tests_run: [test/x.test.ts], command: <the --cmd>}
 findings: []           # {id, check: prover, severity: major | minor, file, line, issue, evidence, state: open}
@@ -247,5 +247,5 @@ block_reason: null
 ```
 
 - `RAN`: the baseline passed and the mutants ran.
-- `SKIPPED`: one of the four skip reasons; no mutant ran, or a lock found mid-run (`notes`).
+- `SKIPPED`: one of the four skip reasons; no mutant ran, or a lock found mid-run.
 - `BLOCKED`: the brief, `open`, the setup, a restore or `close` failed.

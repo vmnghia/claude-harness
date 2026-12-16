@@ -23,8 +23,11 @@
 // else in the owner's repo is written. Repo hooks are off for every git call
 // (core.hooksPath=/dev/null). The worktree shares the main repo's git dir, so a command run in it (a setup's
 // install script, a git-hooks manager) can rewrite the owner's hooks or config: open records a fingerprint of
-// the common git dir's hooks/ (name, size, mtime) and config, and run and try report "git_dir_changed": true,
-// with "git_dir_changes" naming each entry added, removed or changed, when it differs from that fingerprint.
+// the common git dir's hooks/ entries and config, by content (a rewrite with the same bytes is no change), and
+// each run and try reports "git_dir_changed": true, with "git_dir_changes" naming each entry added, removed or
+// changed, when it differs from the fingerprint the previous call left; then it records the new one. Not seen:
+// a core.hooksPath outside the git dir is not watched, and a write by another session during the call is
+// reported as if the call made it.
 //
 // Owner: the script runs once per subcommand from an agent's Bash tool, so its own pid and its shell's are
 // dead as soon as it returns. The owner is the nearest ancestor that is not a shell or a wrapper (bash,
@@ -141,19 +144,26 @@ function updateRecord(wt, fn) { // read fresh, change, write; null when there is
   return rec;
 }
 const beat = (wt) => updateRecord(wt, (r) => { r.heartbeat = Date.now(); });
-function gitDirPrint(wt) { // the shared git dir's config and hooks/ entries: {name: "<size>:<mtime>"}
+function gitDirPrint(wt) { // the shared git dir's config and hooks/ entries: {name: "<sha1 of the content>" | "l:<target>" | "d"}
   const r = git(wt, ["rev-parse", "--git-common-dir"]);
   if (!r.ok) return {};
-  const dir = path.resolve(wt, r.out.trim()), p = {}, st = (f) => { const s = lstat(f); return s ? s.size + ":" + Math.round(s.mtimeMs) : null; };
+  const dir = path.resolve(wt, r.out.trim()), p = {}, st = (f) => {
+    const s = lstat(f);
+    if (!s) return null;
+    if (s.isSymbolicLink()) return "l:" + fs.readlinkSync(f);
+    if (!s.isFile()) return "d";
+    try { return crypto.createHash("sha1").update(fs.readFileSync(f)).digest("hex"); } catch (e) { return "unreadable"; }
+  };
   p.config = st(path.join(dir, "config"));
   let names = []; try { names = fs.readdirSync(path.join(dir, "hooks")); } catch (e) { /* no hooks folder */ }
   for (const n of names) p["hooks/" + n] = st(path.join(dir, "hooks", n));
   return p;
 }
-function gitDirReport(wt) { // {git_dir_changed, git_dir_changes?} against the fingerprint open recorded
+function gitDirReport(wt) { // {git_dir_changed, git_dir_changes?} against the fingerprint the previous call left; records the new one
   const rec = readRecord(wt), was = (rec && rec.git_dir) || null;
   if (!was) return { git_dir_changed: null };
   const now = gitDirPrint(wt), ch = [];
+  updateRecord(wt, (r) => { r.git_dir = now; });
   for (const k of new Set([...Object.keys(was), ...Object.keys(now)]))
     if (was[k] !== now[k]) ch.push(k + (was[k] == null ? " added" : now[k] == null ? " removed" : " changed"));
   return ch.length ? { git_dir_changed: true, git_dir_changes: ch } : { git_dir_changed: false };

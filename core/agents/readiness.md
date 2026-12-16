@@ -52,6 +52,8 @@ the status block, the readiness note and the re-check. If you do not see a line 
 2. **The change.** `git -C <source_tree> diff --stat <base> -- . ':!.claude'` and
    `git -C <source_tree> ls-files --others --exclude-standard -- . ':!.claude'`. Both
    empty → `BLOCKED`, `block_reason: "no diff against <base>"`; nothing dispatched, no file.
+   When the base is `HEAD` (the default base on that branch itself), the `block_reason` adds:
+   "the base is `HEAD`, so committed work is not in the diff: pass `--base=<ref>`".
    Compute `tree` as `guides/adversarial-review.md` § Case file does, in the source tree.
 3. **The reviewed tree.** Find the last finished review of `<branch>` by guide § The checks, `The reviewed tree`: list `ls -t .claude/runs/*-adversarial-*.md` (newest first) and read
    each state block (the first fenced block, keyed `state:`) for `branch: <branch>` and `base:`,
@@ -113,7 +115,9 @@ the status block, the readiness note and the re-check. If you do not see a line 
    as step 4's no-flag case says (one line naming the child, nothing else), and never read a
    checker's transcript or output file. From the prover's block: `RAN` → `prover: ran`, its
    `findings` become yours, renumbered after the highest `P` id already in your file;
-   `SKIPPED` → `prover: skipped` with its `skip_reason`. A skip for `baseline tests fail` (the
+   `SKIPPED` → `prover: skipped` with its `skip_reason`. A `SKIPPED` that carries `findings` (a
+   lock found mid-run) is recorded as `prover: skipped (measurement lock)`, and its findings
+   become yours as for `RAN`. A skip for `baseline tests fail` (the
    suite fails in a clean copy of the tree) makes the status `BLOCKED` with
    `block_reason: "baseline tests fail: <the last line of its tail>"` (its `baseline.tail`); the
    other checks still run and are recorded. `BLOCKED` or no block → status `BLOCKED` with its
@@ -140,7 +144,8 @@ the status block, the readiness note and the re-check. If you do not see a line 
    "hunks mutated X of Y" with the `not_run` count whenever X < Y or N > 0 (the prover's
    `coverage`: X `hunks_mutated`, Y `hunks`, N `not_run`), the `timed_out` count whenever it is
    above 0 (a try that timed out below 540 s counts as killed; at 540 s it is `not_run`), the
-   prover's `flaky baseline:` note verbatim and its `not assessed:` (on a re-check
+   prover's `flaky baseline:` and `git dir changed:` notes verbatim, that it was cut short by the
+   measurement lock when it was (with hunks mutated X of Y), and its `not assessed:` (on a re-check
    `not re-assessed this pass:`) count. For `facts` the note gives the claims checked and their
    verdicts, the `unverified` ones and why, each related repo with its `fetch` result and the
    commit and date it was read at, and the notes.

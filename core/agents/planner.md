@@ -171,7 +171,7 @@ End your reply with exactly one status block:
 ---
 agent: planner
 status: SPEC_READY | NEEDS_CLARIFICATION
-iteration: 1
+iteration: 0
 spec: .claude/specs/<spec-filename>    # SPEC_READY only
 payload:
   spec_path: .claude/specs/<spec-filename>
