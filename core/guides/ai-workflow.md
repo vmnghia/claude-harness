@@ -132,7 +132,7 @@ state:
   test_iter: 0
   review_iter: 0
   gate_iter: 0
-  readiness: {agent: <id>, file: <readiness_file>, rounds: <n>, fixed: [<ids>], changed_files: [<paths>], tester_since_fix: yes | no}   # step 7
+  readiness: {agent: <id>, readiness_file: <path>, rounds: <n>, fixed: [<ids>], changed_files: [<paths>], tester_since_fix: yes | no}   # step 7
   bug_ticket: FRONT-XXXX          # bug mode only, as the three lines below
   fix_ticket: FRONT-YYYY
   investigations: [<folder>, …]   # newest first
@@ -500,7 +500,8 @@ these additions to messages and none to routing:
 
 ## Mechanical enforcement (hooks)
 
-The prose rules are backed by two hooks registered in `.claude/settings.json`:
+The prose rules are backed by hooks; every hook, its event and what it denies are in
+[harness-maintenance.md](./harness-maintenance.md) § Hooks. The two this flow leans on most:
 
 - `.claude/hooks/git-guard.sh` (PreToolUse on Bash) — denies pushes from/to
   shared branches, plain `--force`, commits on shared branches, and

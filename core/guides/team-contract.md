@@ -15,7 +15,7 @@ Every agent ends its reply with a YAML-style status block:
 ---
 agent: planner | coder | tester | reviewer | orchestrator | lead
 status: <enum-per-agent>
-iteration: <n>                    # test_iter or review_iter, per caller
+iteration: <n>                    # the caller's counter: test_iter, review_iter, gate_iter or the readiness round; 0 when none
 spec: .claude/specs/YYYY-MM-DD-<topic>-spec.md
 payload:
   <agent-specific fields>
@@ -27,12 +27,11 @@ payload:
 | Agent    | Status                               | Payload (core fields) |
 | -------- | ------------------------------------ | --------------------- |
 | Planner  | `SPEC_READY` / `NEEDS_CLARIFICATION` | `spec_path`, `plan_path`, `summary`, `is_bug_spec`, `open_questions[]` |
-| Coder    | `IMPLEMENTED` / `BLOCKED`            | `changed_files[]` (each: `path`, `note`), `notes`, `build_result`, `test_result: pass\|fail\|n/a`, `blockers[]` |
+| Coder    | `IMPLEMENTED` / `BLOCKED`            | `changed_files[]` (each: `path`, `note`), `notes`, `build_result`, `test_result: pass\|fail\|n/a`, `blockers[]`, `not_applicable[]` (findings-only mode: each `id`, `reason`) |
 | Tester   | `PASS` / `BUGS_FOUND`; `REPRODUCED` / `NOT_REPRODUCED` (bug mode's red check) | `scenarios_run[]` (each: name, `pass \| fail \| not_run`, a reason with `not_run`), `failures[]` (each: scenario, expected, actual, evidence path of any type, relevant console or log lines); red check: `repro_results[]` (each: scenario, `reproduced \| not_reproduced \| not_executable`, evidence path), `positive_control` |
 | Reviewer | `APPROVED` / `CHANGES_REQUESTED`; `SPEC_APPROVED` / `SPEC_CHANGES_REQUESTED` (bug mode's spec review) | `findings[]` (each: severity, file, line, issue, suggestion), `summary` |
 
-Every peer block may also carry `decisions_applied: [D…]` and `questions_asked: [Q…]`
-(§ Message shapes). A reply that ends in a blocking `QUESTION` block carries no status block.
+The two optional fields of a peer block, and the pause reply that carries none, are in § Message shapes.
 
 `severity` values: `blocker | major | minor | nit`. Reviewer emits
 `CHANGES_REQUESTED` iff ≥1 finding is `blocker` or `major`; otherwise
@@ -139,7 +138,7 @@ suspected decisions); the lead gets every answer and resumes the asker **once** 
 
 - **Blocking** (`blocking: yes`): the asker stops and ends its reply with the block. The lead
   gets the answer (from the peer named in `to:`, or by deciding), sends every `DECISION` to its
-  `applies_to` first, **then resume the asker** by `SendMessage` with the `ANSWER` or `DECISION`.
+  `applies_to` first, **then resumes the asker** by `SendMessage` with the `ANSWER` or `DECISION`.
 - **Non-blocking** (`blocking: no`): the asker sends the block to `main` by `SendMessage` and
   continues on its first option. The lead forwards it, and delivers the `ANSWER` to the asker by
   `SendMessage`. Delivery to a busy peer is not yet measured; until it is, the rule is that the
@@ -147,11 +146,11 @@ suspected decisions); the lead gets every answer and resumes the asker **once** 
   and the asker then reconciles what it did with the answer. The asker's reply to a delivered
   `ANSWER` is a fresh status block; the step does not advance until it arrives. When a council is
   convened on a busy peer's non-blocking question, that peer is not woken: its stated
-  first option as its `POSITION`.
+  first option is taken as its `POSITION`.
 - **Forwarding is verbatim.** The lead copies the block, adds nothing, and sends it to the `to:`
   peer **by agent id** from the roster. Tester asks Coder "was this a choice?"; Reviewer asks
   Coder for a rationale; Coder asks Tester how it would drive something or Reviewer whether an
   import is allowed; anyone asks Planner what the spec meant.
-- **Without a roster** (an agent dispatched by `/coder`, `/tester` or `/reviewer` alone) there is
-  nobody to ask: the agent works as it did before the team protocol.
+- **Without the team's roles in its brief** (an agent dispatched by `/coder`, `/tester` or
+  `/reviewer` alone) there is nobody to ask: the agent works as it did before the team protocol.
 

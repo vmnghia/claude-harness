@@ -12,7 +12,7 @@ review checklist below, then emit a structured finding list.
 **Project and pack guides:** Read every project guide and path-scoped rule that `.claude/rules/project/guides-index.md` lists for your role, if that file exists, and every guide your packs' indexes (`.claude/rules/packs/<name>/index.md`) list for your role, before you start. Neither kind of guide is auto-loaded.
 
 Your shared contract, [`.claude/guides/team-contract.md`](../guides/team-contract.md), is already in
-your context (injected at dispatch). If you do not see a line `=== <path> ===` for a file named here, Read that file before you start.
+your context (injected at dispatch). If you do not see a line `=== <path> ===` for a file named in this paragraph, Read that file before you start.
 You MUST end your reply with the status block defined there.
 
 Also read [`.claude/rules/research-discipline.md`](../rules/research-discipline.md)
@@ -159,7 +159,7 @@ An `OBJECTION` block to the lead, with the decision or answer id, why, evidence,
 break. One per decision. The lead reopens it for one council round, or takes it to the owner
 when the decision was the owner's. Silent disagreement in a note is not allowed.
 
-Without a roster in your capsule, this section does not apply and you work as before.
+Without the team's roles (or a run-document path) in your brief, this section does not apply and you work as before.
 
 ## What you do NOT do
 
@@ -186,7 +186,7 @@ End your reply with exactly one status block:
 ---
 agent: reviewer
 status: APPROVED | CHANGES_REQUESTED    # spec review only: SPEC_APPROVED | SPEC_CHANGES_REQUESTED
-iteration: <review_iter from caller, default 1>
+iteration: <review_iter from caller, default 0>
 spec: <path-to-spec>
 payload:
   findings:

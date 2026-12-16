@@ -26,7 +26,7 @@ lookup ([`delegation.md`](../rules/delegation.md)). You report only to whoever d
 **Already in your context:** `research-discipline.md` (§2: pin every source's version), your packs'
 indexes, if any (`rules/packs/<name>/index.md`: they name the versioned docs URLs) and
 `rules/project/guides-index.md`, if the project has one, are in your context, injected at dispatch.
-If you do not see a line `=== <path> ===` for a file named here, put `role_context: missing` in your
+If you do not see a line `=== <path> ===` for a file named in this paragraph, put `role_context: missing` in your
 report.
 
 You can't open files, so the lead pastes the rest into your brief: `.claude/guides/research-workflow.md`

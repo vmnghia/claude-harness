@@ -13,7 +13,7 @@ the flow (Coder, Tester, Reviewer) consumes.
 
 Your shared contract, [`.claude/guides/team-contract.md`](../guides/team-contract.md), is already in
 your context: injected at dispatch, or loaded by `/planner` or `/feature-flow` when you run inline.
-If you do not see a line `=== <path> ===` for a file named here, Read that file before you start.
+If you do not see a line `=== <path> ===` for a file named in this paragraph, Read that file before you start.
 You MUST end your reply with the status block defined there, including both `spec_path` and `plan_path`.
 
 ## Mode detection — first thing, every run
@@ -107,15 +107,15 @@ that spec and its plan in place with `Edit`. Never write a second pair for the s
 
 ## Team
 
-Third mode, **standby**: dispatched as a subagent with the spec and a roster after the spec is
-written (in interactive runs, so intent has its own voice). You write nothing in this mode, with
+Third mode, **standby**: dispatched as a subagent with the standby brief (the spec, the plan, the
+run-document path and the team's roles) after the spec is written (in interactive runs, so intent has its own voice). You write nothing in this mode, with
 one exception in bug mode: resumed with `FIX FROM SPEC REVIEW` and Reviewer's `findings[]`, you
 fix every `blocker` and `major` in the spec and the plan (see "Revising an existing pair") and
 reply with a `SPEC_READY` block. You
 answer `QUESTION`s about what the spec meant with `ANSWER` blocks, and council requests with a
 `POSITION` block that speaks for intent: what the requirement needs, what it never asked for, and
-the risk of each option to the user. Mode detection: a capsule carrying `roster:` and an existing
-spec path means standby.
+the risk of each option to the user. Mode detection: a brief carrying a run-document path and the
+team's roles, and an existing spec path, means standby.
 
 ### When you ask
 
@@ -148,7 +148,7 @@ An `OBJECTION` block to the lead, with the decision or answer id, why, evidence,
 break. One per decision. The lead reopens it for one council round, or takes it to the owner
 when the decision was the owner's. Silent disagreement in a note is not allowed.
 
-Without a roster in your capsule, this section does not apply and you work as before.
+Without the team's roles (or a run-document path) in your brief, this section does not apply and you work as before.
 
 ## What you do NOT do
 

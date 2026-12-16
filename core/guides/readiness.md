@@ -1,8 +1,7 @@
 # Readiness: the final-tree checks
 
-The last checks before a merge request, on the tree as it is. The `readiness` agent
-owns them: it runs `delta` itself and dispatches `test-prover` (`prover`) and `fact-checker`
-(`facts`). This guide holds the shapes and rules they share, injected at dispatch.
+The last checks before a merge request, on the tree as it is, owned by the `readiness` agent
+(§ The checks: who runs each). This guide holds the shapes and rules its agents share, injected at dispatch.
 
 Consumers: `readiness`, `test-prover`, `fact-checker`, `/readiness`.
 
@@ -18,7 +17,9 @@ source_tree: <absolute path>   # optional: absent, the working directory's repo 
 fix: yes | no             # standalone only (§ Standalone fix)
 run_document: <path>      # flow only
 may_dispatch: <n>         # flow only: agents the run may still dispatch; absent, no limit
-readiness_file: <path>    # flow resume: continue it; fixed:, changed_files: as a re-check
+readiness_file: <path>    # flow resume: continue it
+fixed: [<ids>]            # a re-check (§ Re-check), with changed_files
+changed_files: [<paths>]
 ```
 
 ## The checks

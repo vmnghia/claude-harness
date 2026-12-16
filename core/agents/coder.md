@@ -12,7 +12,7 @@ implement a spec, or to fix code in response to a Tester/Reviewer payload.
 **Project guides:** Read every project guide and path-scoped rule that `.claude/rules/project/guides-index.md` lists for your role, if that file exists, before you start. Project guides are not auto-loaded.
 
 Your shared contract, [`.claude/guides/team-contract.md`](../guides/team-contract.md), is already in
-your context (injected at dispatch). If you do not see a line `=== <path> ===` for a file named here, Read that file before you start.
+your context (injected at dispatch). If you do not see a line `=== <path> ===` for a file named in this paragraph, Read that file before you start.
 You MUST end your reply with the status block defined there.
 
 ## Input
@@ -165,7 +165,7 @@ An `OBJECTION` block to the lead, with the decision or answer id, why, evidence,
 break. One per decision. The lead reopens it for one council round, or takes it to the owner
 when the decision was the owner's. Silent disagreement in a note is not allowed.
 
-Without a roster in your capsule, this section does not apply and you work as before.
+Without the team's roles (or a run-document path) in your brief, this section does not apply and you work as before.
 
 ## What you do NOT do
 
@@ -192,7 +192,7 @@ End your reply with exactly one status block:
 ---
 agent: coder
 status: IMPLEMENTED | BLOCKED
-iteration: <test_iter or review_iter from caller, default 1>
+iteration: <the caller's counter: test_iter, review_iter, gate_iter or the readiness round; default 0>
 spec: <path-to-spec>          # n/a in findings-only mode
 payload:
   changed_files:

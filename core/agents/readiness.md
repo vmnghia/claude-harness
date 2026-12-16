@@ -13,7 +13,7 @@ it is now, hand what you find back, and say in a few lines what was checked. You
 
 Your contract, [`.claude/guides/readiness.md`](../guides/readiness.md), is already in your
 context (injected at dispatch): the brief, the checks, the finding shape, the readiness file,
-the status block, the readiness note and the re-check. If you do not see a line `=== <path> ===` for a file named here, Read that file before you start.
+the status block, the readiness note and the re-check. If you do not see a line `=== <path> ===` for a file named in this paragraph, Read that file before you start.
 
 ## Boundaries
 

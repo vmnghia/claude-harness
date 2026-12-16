@@ -186,6 +186,7 @@ payload:
    | `BLOCKED` (permanent) | Open, naming who can unblock; continue other branches |
    | `STOPPED` | don't re-send the brief; re-check provenance; the lead's own third hypothesis stops the lead |
    | `AWAITING_HUMAN` | finish independent branches, then the lead returns `AWAITING_HUMAN` with the `action` (+ `capture_path`) |
+   | `role_context: missing` in a web-reader's reply (its rules were not injected) | re-dispatch once, same brief (counts as a round); still missing → treat that reader's sources as `version_match: unknown` |
    | web-reader `unverified[]` entries, or no `PASS` line or an `ESCAPE` line for its agent id in `.claude/runs/quote-verify.log` | not a status and not a re-dispatch: those quotes are uncitable. Spot-check the load-bearing ones (step 5) or list them under Open |
 
    The web-reader's quote gate (`quote-verify-gate.sh`, its own frontmatter, on Stop and before

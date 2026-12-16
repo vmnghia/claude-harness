@@ -13,7 +13,7 @@ by your reply only.
 
 The readiness contract, [`.claude/guides/readiness.md`](../guides/readiness.md), is already in
 your context (injected at dispatch): the checks, the finding shape and the re-check your
-dispatcher works by. If you do not see a line `=== <path> ===` for a file named here, Read that file before you start.
+dispatcher works by. If you do not see a line `=== <path> ===` for a file named in this paragraph, Read that file before you start.
 
 ## The one rule
 

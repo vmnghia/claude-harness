@@ -1578,7 +1578,7 @@ for tok in QUESTION ANSWER OBJECTION POSITION DECISION decisions_applied gate_it
   [ "$tok" = "--" ] && continue
   grep -qF -- "$tok" "$WF" && ok "ai-workflow.md mentions $tok" || fail "ai-workflow.md never mentions $tok"
 done
-for tok in questions_asked "then resume the asker" "when the asker next goes idle"; do
+for tok in questions_asked "then resumes the asker" "when the asker next goes idle"; do
   grep -qF -- "$tok" "$TC" && ok "team-contract.md mentions $tok" || fail "team-contract.md never mentions $tok"
 done
 
@@ -1587,7 +1587,8 @@ for a in coder tester reviewer planner; do
   for hd in "### When you ask" "### When you are asked" "### When a decision arrives" "### When you object"; do
     grep -qxF "$hd" "$H/agents/$a.md" && ok "$a has '$hd'" || fail "$a lacks '$hd'"
   done
-  grep -qF 'Without a roster in your capsule, this section does not apply' "$H/agents/$a.md" && ok "$a: no-roster rule" || fail "$a lacks the no-roster rule"
+  grep -qF 'Without the team'"'"'s roles (or a run-document path) in your brief, this section does not apply' "$H/agents/$a.md" && ok "$a: no-team rule (the roles in the brief, wave 4)" || fail "$a lacks the no-team rule (the roles in the brief, wave 4)"
+  grep -qF 'Without a roster' "$H/agents/$a.md" && fail "$a still keys its team section on a roster the lead never sends (wave 4)" || ok "$a: no roster-keyed rule (wave 4)"
 done
 for f in $(owned_agents); do
   a=$(basename "$f" .md)
@@ -1648,8 +1649,8 @@ RDSUP=$(printf '%s' "$RDS" | grep -bo 'Superseded final' | head -1 | cut -d: -f1
 for tok in 'plus the code files Coder just changed' 'its count before this step' '`REVIEWED`' 'gate_iter++'; do
   printf '%s' "$RDS" | grep -qF -- "$tok" && fail "ai-workflow.md § Procedure step 7 still says '$tok'" || ok "ai-workflow.md § Procedure step 7 no longer says '$tok'"
 done
-printf '%s\n' "$(sed -n '/^state:/,/^```/p' "$WF")" | grep -qF '  readiness: {agent: <id>, file: <readiness_file>, rounds: <n>, fixed: [<ids>], changed_files: [<paths>], tester_since_fix: yes | no}' \
-  && ok "state block records the readiness agent, file, fix rounds, ids sent, changed files and the Tester re-run (M5, D, O)" || fail "state block lacks '  readiness: {agent: <id>, file: <readiness_file>, rounds: <n>, fixed: [<ids>], changed_files: [<paths>], tester_since_fix: yes | no}'"
+printf '%s\n' "$(sed -n '/^state:/,/^```/p' "$WF")" | grep -qF '  readiness: {agent: <id>, readiness_file: <path>, rounds: <n>, fixed: [<ids>], changed_files: [<paths>], tester_since_fix: yes | no}' \
+  && ok "state block records the readiness agent, file, fix rounds, ids sent, changed files and the Tester re-run (M5, D, O)" || fail "state block lacks '  readiness: {agent: <id>, readiness_file: <path>, rounds: <n>, fixed: [<ids>], changed_files: [<paths>], tester_since_fix: yes | no}'"
 RSM=$(sed -n '/^### Resume/,/^## Procedure/p' "$WF" | tr '\n' ' ' | sed 's/  */ /g')
 for tok in 'At `step: readiness`' 'without `## Final`' 'adversarial-review.md) § Resume' 'the recorded `readiness_file`, `fixed` and `changed_files`' '`rounds` counts on' 'Tester first when `tester_since_fix` is `no`'; do
   printf '%s' "$RSM" | grep -qF -- "$tok" && ok "ai-workflow.md § Resume at step: readiness: '$tok'" || fail "ai-workflow.md § Resume at step: readiness lacks '$tok'"
@@ -1680,7 +1681,7 @@ grep -qF 'switchboard' "$H/CLAUDE.md" && ok "CLAUDE.md says the lead is the swit
 # final-review fix pass (2026-10-23)
 grep -qF 'recorded before the hunt was dispatched' "$AR" && grep -qF 'recorded before the hunt was dispatched' "$WF" && ok "only a decision recorded before the hunt withdraws a finding (both guides)" || fail "a lead can mint a decision inside the gate and withdraw a finding"
 grep -qF 'fresh status block; the step does not advance' "$TC" && ok "team-contract.md: a delivered ANSWER yields a fresh status block before the step advances" || fail "team-contract.md: non-blocking reconcile has no completion"
-grep -qF 'first option as its `POSITION`' "$TC" && ok "team-contract.md: a busy asker's first option stands as its POSITION" || fail "team-contract.md: council on a busy peer's question unspecified"
+grep -qF 'first option is taken as its `POSITION`' "$TC" && ok "team-contract.md: a busy asker's first option stands as its POSITION" || fail "team-contract.md: council on a busy peer's question unspecified"
 grep -qF 'case file'"'"'s `review_iter` is `gate_iter`' "$WF" && ok "ai-workflow.md maps gate_iter to the case file's review_iter" || fail "ai-workflow.md never maps gate_iter to the case file"
 grep -qF 'in a team run, a blocking `QUESTION`' "$CODER" && ok "coder.md: a contradictory spec is a blocking QUESTION in a team run" || fail "coder.md still says BLOCKED for a contradictory spec in every run"
 for a in reviewer tester; do grep -qF 'blocking: yes' "$H/agents/$a.md" && ok "$a: its per-finding question is blocking" || fail "$a: per-finding question blocking-ness unspecified"; done
@@ -3022,8 +3023,8 @@ grep -qF 'guides arrive in your brief' "$AG/web-reader.md" && ok "web-reader.md 
 grep -qF 'role_context: missing' "$AG/web-reader.md" && ok "web-reader.md names role_context: missing for a failed injection" || fail "web-reader.md does not name role_context: missing"
 # every mapped agent file says what to do when the hook did not run: Read a file it names whose
 # `=== <path> ===` line is absent, or, for a role without Read, report role_context: missing
-RC_FB='If you do not see a line `=== <path> ===` for a file named here, Read that file before you start.'
-RC_FB_NR='If you do not see a line `=== <path> ===` for a file named here, put `role_context: missing` in your report.'
+RC_FB='If you do not see a line `=== <path> ===` for a file named in this paragraph, Read that file before you start.'
+RC_FB_NR='If you do not see a line `=== <path> ===` for a file named in this paragraph, put `role_context: missing` in your report.'
 for a in $(node -e 'for(const k in JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")))console.log(k)' "$RCM"); do
   if fm "$AG/$a.md" | grep -E '^tools:' | grep -qw Read || ! fm "$AG/$a.md" | grep -qE '^tools:'; then RC_WANTFB=$RC_FB; else RC_WANTFB=$RC_FB_NR; fi
   tr '\n' ' ' < "$AG/$a.md" 2>/dev/null | grep -qF -- "$RC_WANTFB" && ok "$a.md has the fallback clause for a hook that did not run" || fail "$a.md lacks the fallback clause '$RC_WANTFB'"
@@ -3620,7 +3621,7 @@ for tok in '`recheck:`' 'own mutant' 'only when that mutant is now `killed`' '`s
 done
 printf '%s' "$RDGT" | grep -qF 'It is the only file the agent writes' && fail "guides/readiness.md still says the readiness file is all the agent writes (it keeps snapshots)" || ok "guides/readiness.md names the agent's snapshots beside its file"
 printf '%s' "$RDGT" | grep -qF '<stem>/c<iteration>/' && ok "guides/readiness.md names the snapshot folder <stem>/c<iteration>/" || fail "guides/readiness.md never names the snapshot folder <stem>/c<iteration>/"
-printf '%s' "$RDGT" | grep -qF 'fixed:, changed_files:' && ok "guides/readiness.md § The brief: a flow resume carries fixed: and changed_files:" || fail "guides/readiness.md § The brief lacks 'fixed:, changed_files:' for a flow resume"
+{ printf '%s' "$RDGT" | grep -qF 'fixed: [<ids>]' && printf '%s' "$RDGT" | grep -qF 'changed_files: [<paths>]'; } && ok "guides/readiness.md § The brief: a flow resume carries fixed: and changed_files:" || fail "guides/readiness.md § The brief lacks 'fixed: [<ids>]' and 'changed_files: [<paths>]' for a flow resume"
 printf '%s' "$RDGT" | grep -qF 'readiness_file: <path>' && ok "guides/readiness.md § The brief: readiness_file (a flow resume continues the file)" || fail "guides/readiness.md § The brief lacks 'readiness_file: <path>'"
 TPA="$AG/test-prover.md"
 TPB=$(sed -n '/^## The brief/,/^## Before anything runs/p' "$TPA" 2>/dev/null | tr '\n' ' ' | sed 's/  */ /g')
@@ -4067,6 +4068,25 @@ if [ "$H" = "$ROOT/core" ]; then
   rdpin "project template, prover (wave 4)" "$(tr '\n' ' ' < "$ROOT/project-template/project.md" | sed 's/  */ /g')" 'content-hash cache' 'force the run' \
     'install scripts' 'git-hooks manager' 'hooks folder of the main repo' '`CI=1`' 'Ignored build outputs' 'rebuild'
 fi
+# item 8: the research lead acts on role_context: missing
+rdpin "research-workflow.md routing (wave 4)" "$(tr '\n' ' ' < "$H/guides/research-workflow.md" | sed 's/  */ /g')" '`role_context: missing`' 're-dispatch once' '`version_match: unknown`'
+# items 9-12 and the nits
+grep -qF 'Without a roster' "$TC" && fail "team-contract.md still says 'Without a roster' (wave 4)" || ok "team-contract.md: the no-team case is keyed on the roles in the brief (wave 4)"
+grep -qF 'a capsule carrying `roster:`' "$AG/planner.md" && fail "planner.md: standby detection still needs a roster the lead never sends (wave 4)" || ok "planner.md: standby detection needs no roster (wave 4)"
+grep -qF 'readiness_file`' "$WF" && ! grep -qF 'file: <readiness_file>' "$WF" && ok "ai-workflow.md: the readiness file is readiness_file in the state block and in § Resume (wave 4)" || fail "ai-workflow.md: the state block and § Resume name the readiness file differently (wave 4)"
+W4ME=$(sed -n '/^## Mechanical enforcement/,/^## Tool boundaries/p' "$WF" | tr '\n' ' ' | sed 's/  */ /g')
+{ printf '%s' "$W4ME" | grep -qF 'harness-maintenance.md' && printf '%s' "$W4ME" | grep -qF '§ Hooks' && ! printf '%s' "$W4ME" | grep -qF 'two hooks'; } \
+  && ok "ai-workflow.md § Mechanical enforcement points at harness-maintenance.md § Hooks (wave 4)" || fail "ai-workflow.md § Mechanical enforcement still lists two hooks or no pointer (wave 4)"
+grep -F '| Coder ' "$TC" | grep -qF '`not_applicable[]`' && ok "team-contract.md: Coder's payload row has not_applicable[] (wave 4)" || fail "team-contract.md: Coder's payload row lacks not_applicable[] (wave 4)"
+grep -E '^iteration: ' "$TC" | grep -qF 'gate_iter' && ok "team-contract.md: the iteration comment covers gate_iter and the readiness round (wave 4)" || fail "team-contract.md: the iteration comment names test_iter or review_iter only (wave 4)"
+for a in coder tester reviewer; do
+  grep -E '^iteration: ' "$AG/$a.md" | grep -qF 'default 0' && ok "$a.md: iteration defaults to 0, as ai-workflow.md starts the counters (wave 4)" || fail "$a.md: iteration does not default to 0 (wave 4)"
+done
+grep -qF 'then resumes the asker' "$TC" && ok "team-contract.md: 'then resumes the asker' (wave 4 nit)" || fail "team-contract.md: 'then resume the asker' (wave 4 nit)"
+grep -qF 'Every peer block may also carry' "$TC" && fail "team-contract.md still says the optional fields twice (wave 4 nit)" || ok "team-contract.md: the optional fields are said once (wave 4 nit)"
+RDBR=$(sed -n '/^## The brief/,/^## The checks/p' "$RDG")
+{ printf '%s\n' "$RDBR" | grep -qE '^fixed: \[' && printf '%s\n' "$RDBR" | grep -qE '^changed_files: \['; } \
+  && ok "guides/readiness.md § The brief: fixed: and changed_files: are fields (wave 4 nit)" || fail "guides/readiness.md § The brief: fixed: and changed_files: only in a comment (wave 4 nit)"
 
 echo "== 6. Spec/plan pair naming =="
 PAIR_OK=true

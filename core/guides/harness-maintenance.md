@@ -117,8 +117,9 @@ hunter spends, so it did not pay for the lost findings.
 - **Fallback lines**: chunk 1 ends with `Read <path> before you start.` for each file that fits no
   chunk and each existing `@<path>` import target of an injected file; a role without Read gets one
   `Role context missing: …` line instead. For a dispatch the hook never reached, each mapped agent
-  file says to Read any file it names whose `=== <path> ===` line is absent (web-reader: report
-  `role_context: missing`).
+  file says to Read any file named in that paragraph whose `=== <path> ===` line is absent
+  (web-reader: report `role_context: missing`, which the research lead's routing table in
+  `guides/research-workflow.md` acts on).
 - **Log**: `.claude/logs/role-context.log` (an unreadable map, a skipped entry, any other error).
   `node .claude/hooks/lib/role-context.cjs --plan <agent>` shows where each file lands; install,
   `--update` and `--doctor` warn about a file too large to inject.
