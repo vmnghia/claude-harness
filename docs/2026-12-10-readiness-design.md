@@ -237,7 +237,10 @@ Four merge requests the owner named, each compared with its review case file (20
 - **The recipe must make tests load the worktree's source.** A symlinked `node_modules` is right
   for a single-package project and wrong for a workspace, where sibling packages would load
   from the main tree and every mutant would seem to survive. The template says so beside the
-  key. First targets: one Node web app and two .NET workers (the repos of the named merge
+  key. (Amended 2026-12-17: a symlinked one also broke a build plugin that resolves its own
+  dependencies by real path, and a run wrote its cache into the main tree; the template's example
+  is now a hard-linked copy with the runner's caches removed, a real install where hard links
+  cannot be made.) First targets: one Node web app and two .NET workers (the repos of the named merge
   requests).
 - **Enforcement.** The fact checker is gated by the existing hook. The prover is not: worktrees,
   test runners and build tools fit no allowlist. Its worktree rule is held by its file, by

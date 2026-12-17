@@ -38,20 +38,21 @@ step and say so; they never guess a value.
   the guide's `standard`.
 - `prover`: how the test prover (`agents/test-prover.md`) prepares its throwaway worktree,
   `{"setup", "test_one"}`. `setup` runs once inside `.claude/worktrees/prover-<id>/`, three
-  folders below the project root (e.g. `ln -s ../../../node_modules node_modules`); `test_one`
+  folders below the project root (e.g. `cp -al ../../../node_modules node_modules && rm -rf
+  node_modules/.vite node_modules/.cache`); `test_one`
   runs one test file, `{file}` in it replaced by the file's path (e.g. `npx vitest run {file}`;
   absent = the Tests command). `null` = no recipe: the prover is skipped. The prover creates
   `.claude/worktrees/.gitignore` (holding `*`) when it is absent, so its worktrees stay out of `git status`.
   An existing one is left alone; if it does not ignore them, the prover's reply says `ignored: false`:
   add `*` to it.
 
-  **The recipe must make tests load the worktree's source**, or every mutant seems to survive. A
-  symlinked `node_modules` is right for a single-package project and wrong for a workspace
-  (monorepo): there the sibling packages would load from the main tree, so `setup` installs the
+  **The recipe must make tests load the worktree's source**, or every mutant seems to survive. For
+  a single package the example's hard-linked copy is the cheap `setup`: its files are the main
+  tree's, so remove the caches your runner keeps there. On another filesystem, or one without hard
+  links, a real install (`CI=1`, below). Not a symlinked dependency folder: a tool that resolves
+  its own dependencies by real path loads the main tree's, and a run writes its cache there. In a
+  workspace (monorepo) sibling packages would load from the main tree, so `setup` installs the
   dependencies inside the worktree instead (e.g. `npm ci`, `pnpm install --frozen-lockfile`).
-  Even for a single package a symlinked dependency folder may not work inside a worktree (a
-  bundler that will not load through it, sibling projects reached by two paths): a real install
-  or a copy is the safe `setup`.
   A .NET recipe turns off MSBuild node reuse and the shared compiler server
   (`MSBUILDDISABLENODEREUSE=1`, `UseSharedCompilation=false`): the prover's sweep ends every
   process its run started, build servers included, which another session may then be using.

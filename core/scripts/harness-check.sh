@@ -3948,6 +3948,11 @@ if [ "$H" = "$ROOT/core" ]; then
   PTT=$(tr '\n' ' ' < "$ROOT/project-template/project.md" | sed 's/  */ /g')
   rdpin "project template (A3, A5, A6, M6)" "$PTT" 'call-site mutants count toward it' 'a plain test command works' 'MSBuild node reuse' 'a symlinked dependency folder'
   printf '%s' "$PTT" | grep -qF 'build first, then test with no build' && fail "project template still asks a compiled stack to build first (M6)" || ok "project template: no build-first advice (M6)"
+  # 2026-12-17 (a second rolled-out project): a symlinked dependency folder broke a build plugin that resolves its
+  # own dependencies by real path, and the runner wrote its cache into the main tree; a hard-linked copy worked
+  rdpin "project template, prover setup (2026-12-17)" "$PTT" 'cp -al ../../../node_modules node_modules && rm -rf node_modules/.vite node_modules/.cache' \
+    'the caches your runner keeps there' 'On another filesystem, or one without hard links, a real install' 'by real path'
+  printf '%s' "$PTT" | grep -qF 'ln -s ../../../node_modules' && fail "project template still shows the symlinked dependency folder as the setup example" || ok "project template: the setup example is no longer a symlink"
   RDDT=$(tr '\n' ' ' < "$ROOT/docs/2026-12-10-readiness-design.md" | sed 's/  */ /g')
   rdpin "readiness design (wave 2, prover)" "$RDDT" '`conditional`' '`call-site`' 'run a second time' 'after acceptance, 2026-12-14'
 fi
