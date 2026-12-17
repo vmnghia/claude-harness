@@ -36,15 +36,16 @@ running. A checker that returns `BLOCKED`, or no status block, makes the readine
 
 **The reviewed tree.** The last review of the branch is the newest case file
 (`.claude/runs/*-adversarial-*.md`, by mtime) whose state block names this
-`branch:` and the same `base:` and that holds `## Final`: its run ended. `REVIEWED` under
-`--no-fix` counts, and the `delta` finding's `evidence` then says the review ended `REVIEWED`
-with findings unfixed. An unfinished case file is not used: the agent falls back to the newest
-finished one for the branch, else none, and the `evidence` says an unfinished review was
-skipped (its path and round). Its snapshot is `.claude/runs/<case-file stem>/r<round>/`,
-`round` from the same state block (`guides/adversarial-review.md` § The loop step 5).
-`scripts/tree-delta.sh <base> <snapshot>`, run in the source tree, prints one `<kind>\t<path>`
-line per file changed since that round (`code`, `test` or `doc`). No case file, or its snapshot
-gone: it prints `# no snapshot` first and lists every changed file, all unreviewed.
+`branch:` and the same `base:` and that holds `## Final`: its run ended. No `branch:` (older):
+agent step 3. `REVIEWED` under `--no-fix` counts, and the `delta` finding's `evidence` says the
+review ended `REVIEWED` with findings unfixed. An unfinished case file is not used: the agent
+falls back to the newest finished one for the branch, else none, and the `evidence` says an
+unfinished review was skipped (its path and round). Its snapshot is
+`.claude/runs/<case-file stem>/r<round>/`, `round` from its state block
+(`adversarial-review.md` § The loop step 5). `scripts/tree-delta.sh <base> <snapshot>`, run in
+the source tree, prints a `<kind>\t<path>` line per file changed since that round (`code`,
+`test` or `doc`). No case file, or its snapshot gone: it prints `# no snapshot` and every
+changed file, all unreviewed.
 
 ## Findings
 

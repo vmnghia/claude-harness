@@ -66,6 +66,14 @@ the status block, the readiness note and the re-check. If you do not see a line 
    and each one you skipped (an unfinished one: its path and round; another base: its path and
    its `base:`) for the `delta` finding's `evidence`; the snapshot is
    `.claude/runs/<case-file stem>/r<round>/`.
+   **A case file with no `branch:`** predates that field: it counts as a review of `<branch>` when
+   its `base:` resolves to the resolved base, and the `evidence` says the branch was assumed (the
+   case file predates `branch:`). It is finished when its last `## ` heading starts `## Final`
+   (a resumed run then kept an earlier `## Final` above later rounds). Its snapshot is its newest
+   round folder: the `r<N>/` under `.claude/runs/<case-file stem>/` with the highest number `N`
+   (`r10` after `r9`); with none, pass `r<round>/`, which does not exist, and step 5 prints
+   `# no snapshot`. When `N` is below its `round:`, compare with it anyway (it over-reports) and
+   the `evidence` names round `N`. A case file with `branch:` keeps the rules above.
 4. **Dispatch.** Count the checkers this run needs: two, the test prover and the fact checker
    (a re-check: those guide § Re-check re-runs). With `may_dispatch` below that count, dispatch
    none: `BLOCKED`, `block_reason: "agent ceiling"`.

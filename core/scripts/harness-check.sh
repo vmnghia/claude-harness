@@ -3828,6 +3828,12 @@ sed -n 's/^description: //p' "$FCA" | grep -qF 'Returns RAN / SKIPPED / BLOCKED.
 # C1: a finished case file whose base is not the resolved base would hide the code between the two bases
 rdpin "readiness.md step 3 (C1, another base)" "$RDA3" 'whose `base:` is not the resolved base' 'compared as shas, never as ref names' 'is skipped like an unfinished one' \
   'its path and its `base:`' 'the newest finished one with the same base' 'every changed code file counts as unreviewed'
+# 2026-12-17 (a second rolled-out project): case files written before `branch:` existed were never found, so every
+# code file was reported unreviewed; a resumed one held an earlier `## Final` above later rounds
+rdpin "readiness.md step 3 (2026-12-17, no branch:)" "$RDA3" 'A case file with no `branch:`' 'its `base:` resolves to the resolved base' \
+  'the branch was assumed (the case file predates `branch:`)' 'its last `## ` heading starts `## Final`' 'its newest round folder' \
+  'the highest number `N`' 'it over-reports' 'the `evidence` names round `N`' 'A case file with `branch:` keeps the rules above'
+printf '%s' "$RDGR" | grep -qF 'No `branch:` (older): agent step 3.' && ok "guides/readiness.md § The reviewed tree points at the agent's step 3 for a case file with no branch:" || fail "guides/readiness.md § The reviewed tree has no pointer for a case file with no branch:"
 rdpin "readiness.md step 5 (C1)" "$RDA5" 'tree-delta.sh <resolved base> <snapshot>'
 printf '%s' "$RDGR" | grep -qF 'and the same `base:`' && ok "guides/readiness.md § The reviewed tree: the case file has the same base (C1)" || fail "guides/readiness.md § The reviewed tree does not require the same base (C1)"
 # the reproduction: base B0, then c1 (src/a.ts) and c2 (src/b.ts), the review's snapshot taken against c1. Its own

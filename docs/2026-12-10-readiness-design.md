@@ -100,7 +100,10 @@ Four merge requests the owner named, each compared with its review case file (20
   compares that round's saved patch with today's `git diff <base>`, file by file. A file whose
   patch differs changed since the review. No case file for the branch: every changed code file
   counts as unreviewed. (Amended in review, 2026-12-11: only a case file with the same base
-  counts; one with a later base would hide the code between the two bases.)
+  counts; one with a later base would hide the code between the two bases.) (Amended 2026-12-17: a
+  case file written before `branch:` existed counts for the current branch when its base is the
+  same commit, the branch named as assumed; it is finished when its last `## ` heading is a final
+  one, and its newest round folder is the snapshot even when older than its last round.)
 - It fetches each related repo once (§ 3), dispatches the test prover and the fact checker in one
   message, and does the **delta check** itself: the files changed since the reviewed tree, split
   into code, tests and docs. Non-test code changed since the review is a finding of check `delta`. (Amended 2026-12-16: the
