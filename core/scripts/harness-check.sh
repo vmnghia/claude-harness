@@ -2517,7 +2517,14 @@ if pack_on nextjs; then
   # R13 (2026-12-02): the source (the old repro-driver step 4) says a server-side setting *can override* the cookie, not that it wins
   NXT=$(tr -s '\n ' '  ' < "$NX")   # one line, single spaces: a phrase may wrap
   { printf '%s' "$NXT" | grep -qF 'can override the one a cookie forces' && ! printf '%s' "$NXT" | grep -qF 'wins over the cookie'; } && ok "nextjs rule: the server's setting can override the cookie's (as sourced), not 'wins over' it" || fail "nextjs rule overstates SSR version precedence ('wins over the cookie') or lacks 'can override the one a cookie forces'"
-  sed -n '/^---$/,/^---$/p' "$NXI" | grep -qxF 'load: always' && grep -qF 'https://nextjs.org/docs/15/pages/' "$NXI" && ok "nextjs pack index (load: always) carries the versioned docs URL" || fail "nextjs pack index lacks the versioned docs URL"
+  # 2026-12-17: the index named one project's major and router (docs/15/pages/), and an App Router project
+  # was sent to the Pages Router docs. It takes both from project.md § Stack, names neither, and does not grow.
+  NXIT=$(tr -s '\n ' '  ' < "$NXI"); NXIB=$(wc -c < "$NXI"); NXIB=${NXIB// /}
+  { sed -n '/^---$/,/^---$/p' "$NXI" | grep -qxF 'load: always' && printf '%s' "$NXIT" | grep -qF 'https://nextjs.org/docs/<major>/app/' \
+    && printf '%s' "$NXIT" | grep -qF '/<major>/pages/' && printf '%s' "$NXIT" | grep -qF '`project.md` § Stack'; } \
+    && ok "nextjs pack index (load: always): the versioned docs URL for the major and router of project.md § Stack" || fail "nextjs pack index lacks the docs URL taken from project.md § Stack (<major>, app or pages)"
+  printf '%s' "$NXIT" | grep -qE 'nextjs\.org/docs/[0-9]|[0-9]+\.x\b' && fail "nextjs pack index still names a Next.js major of its own" || ok "nextjs pack index names no Next.js major of its own"
+  [ "$NXIB" -le 939 ] && ok "nextjs pack index is $NXIB bytes, not above its 939 before 2026-12-17" || fail "nextjs pack index grew to $NXIB bytes (939 before 2026-12-17)"
   grep -qF '](./nextjs.md)' "$NXI" && ok "nextjs pack index lists its rule" || fail "nextjs pack index does not list its rule"
 else
   pskip "nextjs rule and index" nextjs
