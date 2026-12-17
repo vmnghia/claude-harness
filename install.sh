@@ -115,18 +115,25 @@ write_manifest() { # write_manifest <file listing "<hash>  <path>" lines>
 }
 
 ensure_ignore() { # ensure_ignore <repo>: .claude/runs/ holds run logs and review case files, .claude/logs/ hook logs; never commit them
-  local gi="$1/.gitignore" d src
+  local gi="$1/.gitignore" d src lp="" lsrc=""
   for d in .claude/runs/ .claude/logs/; do
     grep -qxF "$d" "$gi" 2>/dev/null && continue
-    # Already ignored by a committed .gitignore (e.g. `.claude/`)? Then nothing to add. Only a repo
-    # .gitignore counts: a global excludes file or .git/info/exclude does not reach teammates (2026-11-06).
+    # Already ignored, from any source? Then nothing to add. Until 2026-12-17 only a repo .gitignore
+    # counted (2026-11-06: a global excludes file or .git/info/exclude does not reach teammates), so
+    # every --update wrote the project's tracked .gitignore in a clone that ignores .claude/ for
+    # itself. That reach is now a notice, one per run: such a source is the clone's own.
     src=$(git -C "$1" check-ignore -v "$d" 2>/dev/null | cut -d: -f1 || true)
-    if [ -n "$src" ] && [ "${src#/}" = "$src" ] && [ "$src" != .git/info/exclude ]; then
-      echo "  .gitignore: $d already ignored ($src), nothing added"; continue
+    if [ -n "$src" ]; then
+      case "$src" in
+        /*|.git/info/exclude) lp="$lp${lp:+ and }$d"; case " $lsrc " in *" $src "*) ;; *) lsrc="$lsrc${lsrc:+ }$src" ;; esac ;;
+        *) echo "  .gitignore: $d already ignored ($src), nothing added" ;;
+      esac
+      continue
     fi
     if [ -s "$gi" ] && [ "$(tail -c1 "$gi" | od -An -c | tr -d ' ')" != '\n' ]; then echo >> "$gi"; fi
     echo "$d" >> "$gi"; echo "  .gitignore: added $d"
   done
+  [ -z "$lp" ] || echo "  .gitignore: $lp ignored for this clone only ($lsrc), nothing added: teammates' clones are not covered"
 }
 
 esm_notice() { # esm_notice: in a "type": "module" host, .js under .claude/ loads as ESM (hooks/lib/esm-js.cjs)

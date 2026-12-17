@@ -372,14 +372,28 @@ if [ "$H" = "$ROOT/core" ] && [ -f "$ROOT/install.sh" ]; then
   [ ! -e "$IT8/.claude/rules/git.md.harness-new" ] && ok "install --update: the same core version is offered once, not on every run" || fail "install --update offered the same .harness-new again"
   grep -qxF 'local edit' "$IT8/.claude/rules/git.md" && ok "install --update: the local edit is kept" || fail "install --update overwrote the local edit"
   rm -rf "$IT8"
-  IT9=$(mktemp -d); git -C "$IT9" init -q; printf '.claude/\n' > "$IT9/.gitignore"; bash "$ROOT/install.sh" "$IT9" >/dev/null 2>&1
-  grep -qxF '.claude/runs/' "$IT9/.gitignore" && fail "install appended .claude/runs/ to a .gitignore that ignores .claude/" || ok "install: .gitignore already ignoring .claude/ is left alone"
+  # 2026-12-17: an ignore from ANY source means nothing is added. Until then .git/info/exclude and a
+  # global excludes file did not count (2026-11-06: they do not reach teammates), so every --update
+  # wrote the project's tracked .gitignore in a clone that ignores .claude/ for itself; now that reach
+  # is one notice per run. (b) a committed .gitignore, (a) the clone-only sources, (c) no ignore at all.
+  IT9=$(mktemp -d); git -C "$IT9" init -q; printf '.claude/\n' > "$IT9/.gitignore"; O9=$(bash "$ROOT/install.sh" "$IT9" 2>&1)
+  { ! grep -qxF '.claude/runs/' "$IT9/.gitignore" && ! printf '%s' "$O9" | grep -qF 'for this clone only'; } && ok "install: .gitignore already ignoring .claude/ is left alone, no clone-only notice" || fail "install appended to a .gitignore that ignores .claude/, or printed the clone-only notice"
   rm -rf "$IT9"
-  IT11=$(mktemp -d); git -C "$IT11" init -q; printf '.claude/\n' >> "$IT11/.git/info/exclude"; bash "$ROOT/install.sh" "$IT11" >/dev/null 2>&1
-  grep -qxF '.claude/runs/' "$IT11/.gitignore" 2>/dev/null && ok "install: an ignore in .git/info/exclude (not shared) still gets .claude/runs/ in .gitignore" || fail "install trusted .git/info/exclude, which teammates do not share"
-  rm -rf "$IT11"
-  IT10=$(mktemp -d); git -C "$IT10" init -q; bash "$ROOT/install.sh" "$IT10" >/dev/null 2>&1; bash "$ROOT/install.sh" --update "$IT10" >/dev/null 2>&1
-  [ "$(grep -cxF '.claude/runs/' "$IT10/.gitignore")" = 1 ] && ok "install + --update: .claude/runs/ appended exactly once" || fail "install + --update: .claude/runs/ appended $(grep -cxF '.claude/runs/' "$IT10/.gitignore") times"
+  itgi() { if [ -f "$1/.gitignore" ]; then sha256sum < "$1/.gitignore"; else echo absent; fi; } # itgi <repo>: the .gitignore's hash, or "absent"
+  itnote() { [ "$(printf '%s\n' "$1" | grep -cF "for this clone only ($2)")" = 1 ]; } # itnote <output> <source>: the notice, once
+  IT11=$(mktemp -d); git -C "$IT11" init -q; printf '.claude/\n' >> "$IT11/.git/info/exclude"
+  O11=$(bash "$ROOT/install.sh" "$IT11" 2>&1); U11=$(bash "$ROOT/install.sh" --update "$IT11" 2>&1)
+  { [ "$(itgi "$IT11")" = absent ] && itnote "$O11" .git/info/exclude && itnote "$U11" .git/info/exclude; } \
+    && ok "install + --update: .claude/ in .git/info/exclude → no .gitignore written, the clone-only notice once per run" || fail "install with .git/info/exclude: .gitignore $(itgi "$IT11" | cut -c1-12), notices $(printf '%s\n' "$O11" | grep -c 'for this clone only')/$(printf '%s\n' "$U11" | grep -c 'for this clone only')"
+  IT12=$(mktemp -d); git -C "$IT12" init -q; printf 'node_modules' > "$IT12/.gitignore"; printf '.claude/\n' > "$IT12/.git/global-ignore"
+  git -C "$IT12" config core.excludesFile "$IT12/.git/global-ignore"; G12=$(itgi "$IT12")   # an excludes file named by an absolute path, as a global one is
+  O12=$(bash "$ROOT/install.sh" "$IT12" 2>&1); U12=$(bash "$ROOT/install.sh" --update "$IT12" 2>&1)
+  { [ "$(itgi "$IT12")" = "$G12" ] && itnote "$O12" "$IT12/.git/global-ignore" && itnote "$U12" "$IT12/.git/global-ignore"; } \
+    && ok "install + --update: .claude/ in an excludes file outside the tree → .gitignore byte-identical, the notice once per run" || fail "install with an excludes file: .gitignore $([ "$(itgi "$IT12")" = "$G12" ] && echo unchanged || echo CHANGED), notices $(printf '%s\n' "$O12" | grep -c 'for this clone only')/$(printf '%s\n' "$U12" | grep -c 'for this clone only')"
+  rm -rf "$IT11" "$IT12"
+  IT10=$(mktemp -d); git -C "$IT10" init -q; O10=$(bash "$ROOT/install.sh" "$IT10" 2>&1); G10=$(itgi "$IT10"); bash "$ROOT/install.sh" --update "$IT10" >/dev/null 2>&1
+  { [ "$(cat "$IT10/.gitignore")" = "$(printf '.claude/runs/\n.claude/logs/')" ] && [ "$(itgi "$IT10")" = "$G10" ] && ! printf '%s' "$O10" | grep -qF 'for this clone only'; } \
+    && ok "install + --update with no ignore: .claude/runs/ and .claude/logs/ appended once, --update adds nothing more" || fail "install + --update with no ignore: .gitignore is '$(paste -sd' ' "$IT10/.gitignore")'"
   # 2026-12-03: every --update rewrote settings.json with 2-space indentation even when it added nothing,
   # so a project that formats it with tabs got a 100-line whitespace diff on each update
   node -e 'const fs=require("fs"),p=process.argv[1];fs.writeFileSync(p,JSON.stringify(JSON.parse(fs.readFileSync(p,"utf8")),null,"\t")+"\n")' "$IT10/.claude/settings.json"
