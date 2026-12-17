@@ -391,9 +391,11 @@ if [ "$H" = "$ROOT/core" ] && [ -f "$ROOT/install.sh" ]; then
   { [ "$(itgi "$IT12")" = "$G12" ] && itnote "$O12" "$IT12/.git/global-ignore" && itnote "$U12" "$IT12/.git/global-ignore"; } \
     && ok "install + --update: .claude/ in an excludes file outside the tree → .gitignore byte-identical, the notice once per run" || fail "install with an excludes file: .gitignore $([ "$(itgi "$IT12")" = "$G12" ] && echo unchanged || echo CHANGED), notices $(printf '%s\n' "$O12" | grep -c 'for this clone only')/$(printf '%s\n' "$U12" | grep -c 'for this clone only')"
   rm -rf "$IT11" "$IT12"
-  IT10=$(mktemp -d); git -C "$IT10" init -q; O10=$(bash "$ROOT/install.sh" "$IT10" 2>&1); G10=$(itgi "$IT10"); bash "$ROOT/install.sh" --update "$IT10" >/dev/null 2>&1
-  { [ "$(cat "$IT10/.gitignore")" = "$(printf '.claude/runs/\n.claude/logs/')" ] && [ "$(itgi "$IT10")" = "$G10" ] && ! printf '%s' "$O10" | grep -qF 'for this clone only'; } \
-    && ok "install + --update with no ignore: .claude/runs/ and .claude/logs/ appended once, --update adds nothing more" || fail "install + --update with no ignore: .gitignore is '$(paste -sd' ' "$IT10/.gitignore")'"
+  # (c) and the other fixtures that expect an append or an un-ignored path set core.excludesFile /dev/null in the repo:
+  # a local setting overrides a global excludes file and the XDG default, so the machine's own ignores cannot hide one
+  IT10=$(mktemp -d); git -C "$IT10" init -q; git -C "$IT10" config core.excludesFile /dev/null; O10=$(bash "$ROOT/install.sh" "$IT10" 2>&1); G10=$(itgi "$IT10"); bash "$ROOT/install.sh" --update "$IT10" >/dev/null 2>&1
+  { [ "$(cat "$IT10/.gitignore" 2>/dev/null)" = "$(printf '.claude/runs/\n.claude/logs/')" ] && [ "$(itgi "$IT10")" = "$G10" ] && ! printf '%s' "$O10" | grep -qF 'for this clone only'; } \
+    && ok "install + --update with no ignore: .claude/runs/ and .claude/logs/ appended once, --update adds nothing more" || fail "install + --update with no ignore: .gitignore is '$(paste -sd' ' "$IT10/.gitignore" 2>/dev/null)'"
   # 2026-12-03: every --update rewrote settings.json with 2-space indentation even when it added nothing,
   # so a project that formats it with tabs got a 100-line whitespace diff on each update
   node -e 'const fs=require("fs"),p=process.argv[1];fs.writeFileSync(p,JSON.stringify(JSON.parse(fs.readFileSync(p,"utf8")),null,"\t")+"\n")' "$IT10/.claude/settings.json"
@@ -1512,7 +1514,7 @@ sed -n 's/^description: //p' "$HUNTER" | head -1 | grep -qF '/adversarial-review
 
 # installer: .claude/runs/ must be ignored (the case file and the feature-flow run log live there)
 if [ "$H" = "$ROOT/core" ]; then
-  IT=$(mktemp -d); git -C "$IT" init -q; printf 'node_modules\n' > "$IT/.gitignore"
+  IT=$(mktemp -d); git -C "$IT" init -q; git -C "$IT" config core.excludesFile /dev/null; printf 'node_modules\n' > "$IT/.gitignore"   # the machine's own ignores out (§ 2g)
   bash "$ROOT/install.sh" "$IT" >/dev/null 2>&1
   grep -qxF '.claude/runs/' "$IT/.gitignore" && ok "install.sh adds .claude/runs/ to .gitignore" || fail "install.sh does not add .claude/runs/ to .gitignore"
   sed -i '/^\.claude\/runs\/$/d' "$IT/.gitignore"; bash "$ROOT/install.sh" --update "$IT" >/dev/null 2>&1
@@ -2938,7 +2940,7 @@ printf '# No newline' > "$RCX/CLAUDE.md"
 rm -rf "$RCX"
 if [ "$H" = "$ROOT/core" ] && [ -f "$ROOT/install.sh" ]; then
   # Review Focus 4: an install whose settings.json already has someone's SubagentStart hook
-  RCI=$(mktemp -d); git -C "$RCI" init -q; bash "$ROOT/install.sh" "$RCI" >/dev/null 2>&1
+  RCI=$(mktemp -d); git -C "$RCI" init -q; git -C "$RCI" config core.excludesFile /dev/null; bash "$ROOT/install.sh" "$RCI" >/dev/null 2>&1   # the machine's own ignores out (§ 2g)
   grep -qxF '.claude/logs/' "$RCI/.gitignore" 2>/dev/null && ok "install adds .claude/logs/ to .gitignore" || fail "install does not add .claude/logs/ to .gitignore"
   node -e 'const fs=require("fs"),p=process.argv[1],s=JSON.parse(fs.readFileSync(p,"utf8"));s.hooks.SubagentStart=[{hooks:[{type:"command",command:"./foreign-subagent.sh"}]}];fs.writeFileSync(p,JSON.stringify(s,null,2)+"\n")' "$RCI/.claude/settings.json"
   bash "$ROOT/install.sh" --update "$RCI" >/dev/null 2>&1
@@ -3419,7 +3421,8 @@ for w in "$PVW" "$PVW4"; do pv close --worktree "$w"; done
   && ok "close: {removed: true}, the folder is gone and git worktree list no longer names it" || fail "close: '$PVOUT'; left: $(git -C "$PVT" worktree list | grep -F '/prover-' | paste -sd';')"
 pvown && ok "the owner's tree is unchanged after the whole run" || fail "the owner's tree changed during the run"
 pvtree() { mkdir -p "$1" && git -C "$1" init -q && git -C "$1" -c user.email=hc@local -c user.name=hc commit -q --allow-empty -m base; }
-PVT2="$PVX/tree2"; pvtree "$PVT2"; mkdir -p "$PVT2/.claude/worktrees"; printf '# mine\n' > "$PVT2/.claude/worktrees/.gitignore"
+PVT2="$PVX/tree2"; pvtree "$PVT2"; git -C "$PVT2" config core.excludesFile /dev/null   # a global ignore of .claude/ would cover the worktree (§ 2g)
+mkdir -p "$PVT2/.claude/worktrees"; printf '# mine\n' > "$PVT2/.claude/worktrees/.gitignore"
 pv open --tree "$PVT2"; PVW2=$(pvj worktree); PVIG2=$(pvj ignored)
 { [ "$PVIG2" = false ] && [ "$(cat "$PVT2/.claude/worktrees/.gitignore")" = '# mine' ]; } \
   && ok "open reports ignored: false when an existing .claude/worktrees/.gitignore does not cover the worktree, and leaves that file alone" || fail "existing .gitignore: ignored '$PVIG2' (want false), file now '$(cat "$PVT2/.claude/worktrees/.gitignore" | paste -sd' ')'"
@@ -3833,6 +3836,10 @@ rdpin "readiness.md step 3 (C1, another base)" "$RDA3" 'whose `base:` is not the
 rdpin "readiness.md step 3 (2026-12-17, no branch:)" "$RDA3" 'A case file with no `branch:`' 'its `base:` resolves to the resolved base' \
   'the branch was assumed (the case file predates `branch:`)' 'its last `## ` heading starts `## Final`' 'its newest round folder' \
   'the highest number `N`' 'it over-reports' 'the `evidence` names round `N`' 'A case file with `branch:` keeps the rules above'
+# fix round 1: only when no finished case file of this branch and base exists (two branches cut from one base, both
+# reviewed before the update, would otherwise both qualify); the evidence names the file; branch: null is a detached review
+rdpin "readiness.md step 3 (2026-12-17, fix round 1)" "$RDA3" 'with no `branch:` key' 'only when no finished case file names `branch: <branch>` with the same base' \
+  'the `evidence` names that case file' '`branch: null` is not one' 'a review of a detached head' 'never matches a named branch'
 printf '%s' "$RDGR" | grep -qF 'No `branch:` (older): agent step 3.' && ok "guides/readiness.md § The reviewed tree points at the agent's step 3 for a case file with no branch:" || fail "guides/readiness.md § The reviewed tree has no pointer for a case file with no branch:"
 rdpin "readiness.md step 5 (C1)" "$RDA5" 'tree-delta.sh <resolved base> <snapshot>'
 printf '%s' "$RDGR" | grep -qF 'and the same `base:`' && ok "guides/readiness.md § The reviewed tree: the case file has the same base (C1)" || fail "guides/readiness.md § The reviewed tree does not require the same base (C1)"
