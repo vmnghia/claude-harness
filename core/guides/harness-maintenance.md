@@ -61,7 +61,11 @@ one stack, and a project installs only the packs it selects.
   returns `BLOCKED`, each with `no testing guide for <surface>`; planner lists it under Open
   Questions. A project that writes its own testing guide adds a `Surface` column to
   `rules/project/guides-index.md` and fills it for that row; a row with no surface is an ordinary
-  guide, so an index without the column stays valid.
+  guide. A testing guide's row may also have a `Red run` column, which says how `/fix-bug` sees a bug
+  red there: `drive` (or an empty cell), Tester drives the unfixed app; `test`, a failing test shows
+  it, which Coder writes first ([ai-workflow.md](./ai-workflow.md) § The red test). Such a guide says
+  how to run one test and how to read its result. Both columns are optional: an index without either
+  column stays valid.
 - **harness-check** runs a pack's checks when the pack is installed, and otherwise prints
   `SKIP <check> (pack <name> not installed)`. An installed pack rule whose `paths:` match no file
   in the repo prints `SKIP … (pack <name> may not apply here: narrow "packs" …)`, not a failure.

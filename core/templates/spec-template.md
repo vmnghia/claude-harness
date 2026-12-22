@@ -58,6 +58,9 @@ For each scenario:
 - bug specs only: `repro: yes` on each scenario that reproduces the bug, and in place of the
   single expected outcome, `expected (unfixed)` (the symptom) and `expected (fixed)`. Tester
   drives these before the fix and again after it, on the same steps.
+- on a surface whose index row says `Red run: test`, each `repro: yes` scenario also names the tests to
+  be written (file and test name), and its `expected (unfixed)` is the failure message they should
+  show. Its URL is `n/a`; its steps are the testing guide's commands for running those tests.
 
 ## Open Questions
 Anything unresolved that blocks the flow. Autonomous planning mode records

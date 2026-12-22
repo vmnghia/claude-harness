@@ -90,6 +90,10 @@ they are your payload. Every claim carries a label: measured, read, inferred or 
    - Then return `AWAITING_HUMAN` with `action: "paste results into <folder>/results.txt"`
      and `capture_path`.
 7. **Repro**, once the evidence has narrowed the mechanism:
+   - If the index row of the bug's surface says `Red run: test` (the indexes are named below), dispatch
+     no `repro-driver`: a failing test shows the bug there, and `/fix-bug` has it written. Set
+     `repro: not_run` and add to `open` the seam (the function, endpoint or class a test can call) and
+     the observation a failing test should pin, "resolved by the red run, not by the owner".
    - If `.claude/agents/repro-driver.md` still contains a line starting `> **STUB (`, don't
      dispatch; set `repro: not_run` and add "repro-driver not available yet" to `open`.
    - If `.claude/runs/MEASUREMENT-IN-PROGRESS.md` exists and none of its `owner_session:` lines equals the brief's `dispatcher_session`, don't

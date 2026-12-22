@@ -5,8 +5,9 @@ paths:
 # Verification
 
 How to verify a change works before claiming it's done. Build and type-check are not
-verification: they are necessary, not sufficient. Exercise the running app on its surface (the
-scenario's `surface:`; the testing guide for that surface says how to drive it). The dev server
+verification: they are necessary, not sufficient. Exercise the change on its surface: the running
+app, or the test suite where that is the project's surface (the scenario's `surface:`; the testing
+guide for that surface says how to drive it). The dev server
 URL, test command and fixtures are in [`project.md`](../project.md).
 
 A pack adds the verification rule for its surface (the tool, its pitfalls, its measurements),

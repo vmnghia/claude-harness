@@ -69,9 +69,13 @@ Missing bug ticket without `--spec` or `--resume` → stop with the final block,
 - **Team up:** as `/feature-flow`, in **one message**, with Coder on standby too. Load
   `SendMessage` once with ToolSearch `select:SendMessage`.
 - **Spec review and red:** two `SendMessage` resumes in one message, Reviewer and Tester, with
-  the briefs the guide names. Do not resume Coder until both are back and the spec is final.
+  the briefs the guide names. Do not resume Coder until both are back and the spec is final. When
+  a repro scenario's surface has `Red run: test`, they go one after the other instead, with Coder's
+  one early resume between them, to write the failing test: guide § The red test. You run its
+  snapshot, its check and the sums in this session.
 - **Branch gate:** `git rev-parse --abbrev-ref HEAD` in the source tree, after the red run and
-  before Coder's first resume; on a shared branch ask the owner to branch or proceed. Never
+  before Coder's first resume; in a § The red test run, before the red test is written, which is
+  that resume. On a shared branch ask the owner to branch or proceed. Never
   create the branch yourself. Always, even with `--auto`.
 - **Every later step** (coding, testing, reviewing, the switchboard, decisions with a
   **cost line** before every council round, owner pauses, the gate with its hunters at
@@ -116,7 +120,8 @@ summary: <one line>
 - Never write `findings.md` after research's Framing has created it: the owner's decisions go
   into the run document and the spec.
 - Never start a fresh research lead for an existing run.
-- Never resume Coder before the spec review and the red run are both back, and never let a fix
-  go ahead on a failed red run without the owner's recorded decision.
-- Never skip the branch gate; in bug mode it moves to after the red run, and `--auto` skips
-  owner pauses only.
+- Never resume Coder before the spec review and the red run are both back, with one exception: to
+  write the red test (guide § The red test), after the spec review and before the red run. Never
+  let a fix go ahead on a failed red run without the owner's recorded decision.
+- Never skip the branch gate; in bug mode it moves to after the red run (in a § The red test run,
+  to before the red test is written), and `--auto` skips owner pauses only.

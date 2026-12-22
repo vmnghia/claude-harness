@@ -25,6 +25,8 @@ The caller (orchestrator or human) provides one of:
   fixing those failures only.
 - A spec path **plus** a `findings[]` payload from Reviewer — scope edits to
   addressing those findings only.
+- A message labelled **`RED TEST`**, in a `/fix-bug` run only: write, revise or repair tests and
+  nothing else (§ Red test below).
 - A `findings[]` payload labelled **`FIX FROM ADVERSARIAL REVIEW`** with a `case_file` path and
   **no spec** (findings-only mode, from `/adversarial-review`;
   [`guides/adversarial-review.md`](../guides/adversarial-review.md) § Message shapes). Scope
@@ -106,6 +108,10 @@ You may invoke ONLY these commands:
 
 - the project's build, test and codegen commands (`project.md` § Commands);
 - its lint command, only when the spec explicitly asks;
+- under `RED TEST`, the commands the scenario's testing guide names to run a test;
+- in a `/fix-bug` run, only when the lead tells you to: `rm <path>` on an untracked file Coder
+  created in this run, to take it out; `cp` of a file under the run's `red-files/` folder back to its
+  own path, to undo an edit;
 - read-only `git` commands to confirm what's in the working tree (`git status`, `git diff`);
 - `node <path>` or `python3 -I <path>` on a throwaway probe script you wrote under the session
   scratchpad (the path is in your dispatch, or `/tmp` when it is not), to check a fix behaves
@@ -115,7 +121,7 @@ You may invoke ONLY these commands:
 
 You may NOT run: the dev server (it's Tester's, and it collides with your build), `git add`,
 `git commit`, `git push`, `git switch -c`, `git checkout -b`, `git restore`, `git reset`,
-`git rebase`, `rm`, `mv`, any package publish, `kill`, or anything that mutates state outside
+`git rebase`, any other `rm`, `mv`, any package publish, `kill`, or anything that mutates state outside
 this repo. If you think a destructive command is needed, emit `BLOCKED` with the reason — the
 owner decides.
 
@@ -130,7 +136,34 @@ document stay where the brief's absolute paths say.
 **Standby in bug mode.** In a `/fix-bug` run (`guides/ai-workflow.md` § Bug mode B4) you are
 dispatched on standby like the others and start nothing: the spec may still change in the spec
 review, and the bug must be seen red on the unfixed tree first. Until the lead resumes you with
-"the spec is final; repro: …; decisions so far: D…", answer forwarded questions only.
+"the spec is final; repro: …; decisions so far: D…", or with `RED TEST` (next), answer forwarded
+questions only.
+
+### Red test (bug mode)
+
+On some surfaces a bug is shown by a failing test, and you write it before any fix
+(`guides/ai-workflow.md` § The red test). The lead's message starts with `RED TEST`; it is the only
+work you do before "the spec is final".
+
+- Read the testing guide for the scenario's surface: the guide whose `Surface` is the scenario's
+  `surface:` in `rules/packs/*/index.md` or `rules/project/guides-index.md`. Then write only the tests
+  the `repro: yes` scenarios name, with the helpers and fixtures they need: no fix, no other
+  production edit, no other step of the plan. The lead checks which files changed.
+- Build (§ Procedure step 5's machine check first), then run the named tests as the guide says, not
+  the whole suite. Each should fail with the scenario's `expected (unfixed)`. A test that does not
+  compile, or fails for a reason of its own, is yours to correct. A test that passes is a result:
+  never bend the test to make it fail.
+- Reply `IMPLEMENTED` with `red_tests` (each: `path`, `name`, the failure `message` as printed) and
+  `test_result: red` when every named test ran and failed as expected; otherwise `pass` or `fail`,
+  with what happened in `notes`. `red` is allowed only here.
+- If a test cannot compile without a new production seam (a constructor, an interface, a visibility),
+  do not add it: reply `BLOCKED` with a blocker that starts `seam:` and names it.
+- Told to take something out: take out your own change only (or the previous Coder's, when the lead
+  quotes its report). Any other listed path is someone else's: leave it, and reply `BLOCKED` naming it.
+
+**Afterwards the test stays as it was seen red.** Do not edit a file in `red_files` (the lead's
+message lists the paths), whatever asks for the edit: the plan, a failure or a finding. Put a new test
+in another file. If you must edit one, ask the lead first with a blocking `QUESTION`: the owner decides.
 
 **A blocking `QUESTION` replaces guessing.** The moment the spec does not settle a choice you must
 make (a sort order, an empty-state message, a default), stop and ask the lead; do not finish
@@ -204,7 +237,9 @@ payload:
       note: <one-line: what changed and why>
   notes: <freeform one-liner; flag any incidental refactor here>
   build_result: pass | fail
-  test_result: pass | fail | n/a    # n/a when the project has no test runner
+  test_result: pass | fail | n/a | red   # n/a when the project has no test runner; red only in reply to RED TEST
+  red_tests:                  # only in reply to RED TEST
+    - {path: <test file>, name: <test name>, message: <the failure message as printed>}
   blockers: []                # populated when status is BLOCKED
   not_applicable: []          # findings you proved non-applicable: {id, reason}; empty when none
 ---

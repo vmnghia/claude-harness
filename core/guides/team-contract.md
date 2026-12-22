@@ -27,8 +27,8 @@ payload:
 | Agent    | Status                               | Payload (core fields) |
 | -------- | ------------------------------------ | --------------------- |
 | Planner  | `SPEC_READY` / `NEEDS_CLARIFICATION` | `spec_path`, `plan_path`, `summary`, `is_bug_spec`, `open_questions[]` |
-| Coder    | `IMPLEMENTED` / `BLOCKED`            | `changed_files[]` (each: `path`, `note`), `notes`, `build_result`, `test_result: pass\|fail\|n/a`, `blockers[]`, `not_applicable[]` (findings-only mode: each `id`, `reason`) |
-| Tester   | `PASS` / `BUGS_FOUND`; `REPRODUCED` / `NOT_REPRODUCED` (bug mode's red check) | `scenarios_run[]` (each: name, `pass \| fail \| not_run`, a reason with `not_run`), `failures[]` (each: scenario, expected, actual, evidence path of any type, relevant console or log lines); red check: `repro_results[]` (each: scenario, `reproduced \| not_reproduced \| not_executable`, evidence path), `positive_control` |
+| Coder    | `IMPLEMENTED` / `BLOCKED`            | `changed_files[]` (each: `path`, `note`), `notes`, `build_result`, `test_result: pass\|fail\|n/a\|red`, `red_tests[]` (each: `path`, `name`, `message`; it and `red` only in reply to `RED TEST`), `blockers[]`, `not_applicable[]` (findings-only mode: each `id`, `reason`) |
+| Tester   | `PASS` / `BUGS_FOUND`; `REPRODUCED` / `NOT_REPRODUCED` (bug mode's red check) | `scenarios_run[]` (each: name, `pass \| fail \| not_run`, a reason with `not_run`), `failures[]` (each: scenario, expected, actual, evidence path of any type, relevant console or log lines); red check: `repro_results[]` (each: scenario, `reproduced \| not_reproduced \| not_executable`, `fault: test \| scenario` and a reason with `not_executable`, evidence path), `positive_control` |
 | Reviewer | `APPROVED` / `CHANGES_REQUESTED`; `SPEC_APPROVED` / `SPEC_CHANGES_REQUESTED` (bug mode's spec review) | `findings[]` (each: severity, file, line, issue, suggestion), `summary` |
 
 The two optional fields of a peer block, and the pause reply that carries none, are in § Message shapes.
@@ -49,10 +49,13 @@ The flow keys on whether the project has a test runner: `project.md` § Commands
 If it has one:
 
 - **Coder** runs the project's test command before reporting; the Tests command's exit code is the
-  verdict, and failures mean the work is not done (`test_result` in payload).
+  verdict, and failures mean the work is not done (`test_result` in payload). Only under
+  `RED TEST` (bug mode) is a failing test the work asked for.
 - **Reviewer** maps the spec's `Unit Test Notes` to actual cases; uncovered
   changed logic is a finding (severity by impact).
-- **Tester** only drives the running app, through each scenario's surface, either way.
+- **Tester** exercises each scenario on its surface, as the testing guide says: the running app,
+  or the test suite where that is the project's surface. Coder's own test run never replaces
+  Tester's.
 
 A `.claude/…` path in a `project.md` command is the session root's: call it by absolute path when
 your source tree has none.

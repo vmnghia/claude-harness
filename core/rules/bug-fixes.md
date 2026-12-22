@@ -26,7 +26,7 @@ When the bug ticket has an attached video/screenshot you can't view, ask the rep
 
 ## What this means in practice
 
-- Do not pre-create branches, scaffolding, or "preparation" edits before repro is confirmed — that signals you're about to fix something unverified.
+- Do not pre-create branches, scaffolding, or "preparation" edits before repro is confirmed. One exception: the failing test that is the repro, on a `Red run: test` surface.
 - A bug that only appears in prod needs a prod-equivalent local setup (the project's production build served locally, throttling, the real client state) — not "I'll deploy and check."
 - If repro genuinely can't be achieved locally, escalate (ask reporter for a reproducible env, request a screen-share, or get access to the failing env) rather than fixing blindly.
 

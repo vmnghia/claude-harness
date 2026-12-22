@@ -23,7 +23,7 @@ a matching file is touched. Project rules go in `rules/project/`. Why, packs, an
 - [multi-session.md](./rules/multi-session.md) — (1) two or more Claude sessions on one machine: shared resources, the measurement lock, owning your processes
 - [bug-fixes.md](./rules/bug-fixes.md) — (1) reproduce locally before fixing
 - [plugin-skills.md](./rules/plugin-skills.md) — (1) when to use which plugin skill
-- [verification.md](./rules/verification.md) — (3, code files) **type-check ≠ verified: exercise the running app on its surface** before claiming done. Read it before verifying anything, even when no source file is open.
+- [verification.md](./rules/verification.md) — (3, code files) **type-check ≠ verified: exercise the change on its surface** before claiming done. Read it before verifying anything, even when no source file is open.
 - Pack rules — under `rules/packs/<name>/`, each listed in its pack's index (class 1).
 - [code-conventions.md](./rules/code-conventions.md) — (3, code files) generic helpers in generic files, a doc comment on exported helpers
 

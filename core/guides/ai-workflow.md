@@ -139,6 +139,9 @@ state:
   repro: pending | REPRODUCED | waived (D<n>)
   widened: no | yes               # the one delta research run after a failed red check
   red_refix: no | yes             # the one spec fix after a not_executable repro scenario
+  red_snapshot: {dir: .claude/runs/<run slug>-red, base: <sha of HEAD in the source tree>}   # § The red test only, as the two lines below
+  red_test_fix: no | yes          # the one repair of a red test that could not be run
+  red_files: [{path: <path>, sha256: <sum>}]   # what was seen red; absent until then
   spec: <path>                    # both modes; written with SPEC_READY, or at creation with --spec
   plan: <path>
   source_tree: <absolute path>    # both modes; absent means the session's working directory (§ Branch policy)
@@ -239,12 +242,15 @@ typed. In bug mode, `step: diagnosis` follows § Bug mode B1 (re-scan when the r
 is settled, else its `AWAITING_HUMAN` rule); `decisions` and `planning` restart from their
 beginning with no team, and at `planning` with a `spec:` already recorded (a widening was under
 way) Planner revises the recorded pair, never writes a second one; `spec-review` and `red` restart from B4 with a fresh team; and the
-branch gate is re-run only from `coding` on. Every roster id is dead with the old session.
+branch gate is re-run only from `coding` on, and at `red` in a run § The red test covers. There, at
+`red`, the spec review is not repeated: after B4 and the branch gate, run B6a's check if
+`red_snapshot` is set (a stop or a `code` line is handled as B6a says); with `red_snapshot` set and a
+`test` line in the delta, go to B6b, otherwise start B6a. Every roster id is dead with the old session.
 Re-dispatch Planner (subagent), Coder, Tester and Reviewer fresh, each with the spec, the plan,
 the full `decisions` list and the standby brief; write the new roster; restart the current
 `step` from its beginning (a half-done coding step runs again on the tree as it is, with Coder
 told what the previous Coder reported). `test_iter`, `review_iter` and `gate_iter` are kept.
-`knobs` and `source_tree` are kept, never re-resolved; the gate's case file copies it. A `QUESTION` or `OBJECTION` that was open is re-raised by the
+`knobs`, `source_tree` and the `red_*` fields are kept, never re-resolved; the gate's case file copies it. A `QUESTION` or `OBJECTION` that was open is re-raised by the
 re-dispatched peer if it still applies. The gate resumes per [adversarial-review.md](./adversarial-review.md) § Resume.
 At `step: readiness`, a case file without `## Final` (a step 7 gate round under way) is finished
 first, per [adversarial-review.md](./adversarial-review.md) § Resume; then a fresh `readiness` is
@@ -418,8 +424,9 @@ kind on the same ticket is not the diagnosis: list it for the owner in B2.
 `## Decisions` and `## Repro`. List what only the owner can settle and has not: Open rows whose
 resolver is the owner, an Options table with no Decisions row choosing, and a Repro that is not
 `REPRODUCED` (the choices: waive the repro and proceed on the evidence, try Red anyway with the
-steps the investigation attempted, or stop). On "waive", write `repro: waived (D<n>)` with the
-decision; on "stop", final `NOT_REPRODUCED`. Ask once, with `AskUserQuestion`, the research's
+steps the investigation attempted, or stop). A Repro left `not_run` because its surface has
+`Red run: test` is not a question for the owner: it stays `repro: pending` for § The red test.
+On "waive", write `repro: waived (D<n>)` with the decision; on "stop", final `NOT_REPRODUCED`. Ask once, with `AskUserQuestion`, the research's
 recommendation first in each. Each answer is a `DECISION` block `by: owner` in the state block;
 `findings.md` is not touched. Nothing to decide: no pause. Under `--auto` with something to
 decide: final `NEEDS_OWNER` listing the questions; a council never assumes an owner's decision
@@ -448,7 +455,8 @@ words, Repro Steps from its `## Repro`, and at least one Test Scenario marked `r
 brief** and starts nothing. A standby Planner is dispatched in every bug run, `--spec` included,
 so the spec's intent has a voice and a spec fix has an author. And B4 sets no `step: coding`:
 the step becomes `spec-review` when B5 and B6 go out, `red` when only Red is still open, and
-`coding` only at B7. In bug mode Coder is never resumed while `repro: pending`.
+`coding` only at B7. In bug mode Coder is never resumed while `repro: pending`, with one
+exception: `RED TEST` (§ The red test, B6a).
 
 With `--spec` the run starts here: the run document is created with `step: spec-review`, `spec:`
 and `plan:` as given, and is named from the spec's filename stem when no ticket was typed.
@@ -457,7 +465,8 @@ this run's state block already says `repro: waived` (`--no-test`); a `waived (D<
 into the spec by an earlier run does not count. Otherwise final `NEEDS_CLARIFICATION` naming
 what is missing.
 
-**B5. Spec review** and **B6. Red** go out in one message.
+**B5. Spec review** and **B6. Red** go out in one message. The one switch: when a `repro: yes`
+scenario's surface has `Red run: test`, follow § The red test from here to B7 instead.
 
 **B5. Spec review.** `step: spec-review`. Resume Reviewer: "SPEC REVIEW: read the spec and the
 plan against the code as it stands and against the investigations: <folders>" (none with
@@ -490,7 +499,8 @@ the `repro: yes` scenarios on the tree as it is, against `expected (unfixed)`; r
 
 **Branch gate.** As § Branch policy, always. In bug mode the branch gate runs after Red, not at
 the start: [bug-fixes.md](../rules/bug-fixes.md) says not to prepare a branch before the repro
-is confirmed, and nothing before this point edits source.
+is confirmed, and nothing before this point edits source. (§ The red test edits source earlier, and
+has its own place for the gate.)
 
 **B7. Fix.** § Procedure steps 3 to 8 (coding, testing, reviewing, gate, readiness, finish), with
 these additions to messages and none to routing:
@@ -502,6 +512,94 @@ these additions to messages and none to routing:
 - The recap (step 8's, the readiness note verbatim in it) adds the investigation folders, the
   bug and fix tickets, the root cause in one line, the repro state, and the red and green
   evidence paths.
+- With `red_files` in the state block, or an unproven test in the tree: § The red test, "The test
+  stays what was seen red" and "Going on without red".
+
+### The red test
+
+On a surface with `Red run: test` a bug is shown by a failing test, which usually has to be written
+first: Coder writes it, Tester runs it red. This section covers a run while `repro: pending` whose
+spec has at least one `repro: yes` scenario on such a surface. The value is in the surface's row of
+the testing-guide index (`rules/packs/*/index.md`, `rules/project/guides-index.md`): no column or an
+empty cell means `drive`. The lead looks before B5 goes out and again after every spec fix. No other
+run enters this section; one whose repro is already waived (`--no-test` included) does not either.
+
+The order is B5, the branch gate, B6a, B6b, then B7. B5's text above holds unchanged; B6a and B6b
+replace B6.
+
+1. **B5, the spec review, goes out alone**, and its fixes are made before the next step: the test is
+   written from the final spec. The step stays `spec-review` until B6a.
+2. **Branch gate**, as § Branch policy, always: the next step edits source. It is not asked again
+   before a later B6a or B7 of the same session.
+3. **B6a. Write the test.** `step: red`.
+   - **The snapshot**, `review-tree.sh` below, before Coder's first `RED TEST`. Exit 2: final
+     `BLOCKED` with its message. Then write `red_snapshot`. Taken once per run: when the state block
+     has one, keep it, so that the check still covers everything written since.
+
+     ```bash
+     BASE=$(git -C <source tree> rev-parse HEAD)   # once; afterwards red_snapshot's base
+     D=<session root>/.claude/runs/<run slug>-red
+     bash <session root>/.claude/scripts/review-tree.sh --tree <source tree> snapshot "$BASE" "$D"
+     (cd <source tree> && bash <session root>/.claude/scripts/tree-delta.sh "$BASE" "$D")   # the check
+     ```
+   - **Resume Coder**: "RED TEST: write only the tests the repro scenarios name; no fix". When the
+     tree already holds the test (after a spec fix or a widening), add what changed in the spec:
+     Coder revises the test already in the tree. Coder replies `IMPLEMENTED` with
+     `red_tests: [{path, name, message}]` and `test_result: red`. Any other `test_result` goes on
+     to the check and B6b all the same: Tester's run decides, not Coder's.
+   - **The check**, `tree-delta.sh` above, after every `IMPLEMENTED` reply to a `RED TEST` message.
+     It prints one kind and path per file changed since the snapshot:
+     - Exit 2, or `# no snapshot` as the first line: final `BLOCKED` with the message. It is
+       never read as "only tests changed".
+     - A `code` line: Coder is sent back once per run, "RED TEST: take your own change to <paths>
+       out; tests only", then the check again. A `code` line after that: final `BLOCKED` naming
+       the paths, and `test_paths` in `project.md` as the key to set when they are test files.
+     - A `doc` line is allowed. No `test` line means that no test was written: go on, Tester
+       reports it `not_executable`.
+     - Only then B6b.
+   - **Coder replies `BLOCKED` with a blocker that starts `seam:`**: the test cannot compile without
+     a production seam that does not exist. The owner chooses: waive the repro, or change the spec
+     (the lead edits it, `red_refix` is not touched, then B6a again). Under `--auto`: final
+     `NEEDS_OWNER`. Any other `BLOCKED`: final `BLOCKED`.
+4. **B6b. Red check.** Resume Tester: "RED CHECK: run the tests the `repro: yes` scenarios name, as
+   their surface's testing guide says, and drive the `repro: yes` scenarios on other surfaces, on the
+   tree as it is, against `expected (unfixed)`; run slug <slug>", with Coder's `red_tests` when it
+   has replied. `reproduced` needs the test to have run and failed with the scenario's
+   `expected (unfixed)`. A compile error, a skipped test or a missing test is `not_executable`,
+   never red. Read `repro_results[]` before the status:
+
+   | Tester's result | Next |
+   |---|---|
+   | `REPRODUCED` | step 5 |
+   | `not_executable`, `fault: test` (does not compile, skipped, missing, misnamed) | set `red_test_fix: yes`; resume Coder, "RED TEST: repair <test>: <Tester's reason>; no fix"; B6a's check; B6b again. With `red_test_fix: yes` already set it counts as `not_reproduced` |
+   | `not_executable`, `fault: scenario` (or no `fault`) | set `red_refix: yes`; fix the spec, as B5's findings are fixed; then B6a and B6b again. With `red_refix: yes` already set it counts as `not_reproduced` |
+   | `not_reproduced` | the owner chooses, as in B6: widen, proceed or stop (after a widening: proceed or stop). Under `--auto`: final `NOT_REPRODUCED` |
+
+   With several rows in one reply, a `not_executable` that may still be fixed goes first, the
+   scenario's before the test's; one B6a then does both, and both flags are set. A widening goes as
+   B6 says: B2, B3, B5 on the changed parts, then B6a and B6b again.
+5. **Seen red.** Write `repro: REPRODUCED` and the evidence paths into the state block. For every
+   path the last check listed (tests, helpers, fixtures), write its sha256 into `red_files`
+   (`absent` for a deleted file) and copy the file to
+   `.claude/runs/<run-slug>-evidence/red-files/<path>`, so that a later edit can be undone. Then B7.
+
+A run that ends after B6a and before B7 names in its recap the test files it leaves in the tree.
+
+**Going on without red** (the owner proceeds after `not_reproduced`, or waives the repro for a
+missing seam) is a `DECISION` `by: owner` and `repro: waived (D<n>)`, and no `red_files` is written.
+The same question asks whether to keep the unproven test. Kept, it is an ordinary test that Coder
+may change, and the recap says it was never seen red. Not kept, Coder's first resume in B7 says to
+take it out.
+
+**The test stays what was seen red.** Coder's first resume in B7, and the brief of a Coder
+re-dispatched later, list the `red_files` paths: Coder does not edit them. If it must, it asks
+first (a blocking `QUESTION`), and that question goes to the owner, never to a council; `--auto` ends
+`NEEDS_OWNER`. The lead compares the sums before each Tester resume and before the final block. A
+difference goes to the owner, who accepts the changed test or has the edit undone (Coder copies the
+file back from `red-files/`), recorded as a `DECISION`. Under `--auto` a difference ends the run:
+final `NEEDS_OWNER`. After an edit the owner allowed or accepted, write the new sum and the new copy at
+once: a decision covers one edit. An edit accepted at the final block is first run by Tester, as
+§ Procedure step 4. No agent re-proves it red: that would need the exact unfixed tree rebuilt.
 
 ## Mechanical enforcement (hooks)
 
@@ -524,8 +622,8 @@ Enforced by subagent frontmatter; inline planner uses main-session tools.
 | ------------------ | :--: | :---------: | :-------------------------: | :-------------: | :-------: | :-------------: | :---------: |
 | Planner (inline)   | ✅   | specs only  | —                           | —               | ✅        | ✅              | —           |
 | Planner (subagent) | ✅   | specs only  | —                           | —               | ✅        | —               | `main` only |
-| Coder              | ✅   | ✅          | project build/test/codegen + read-only git + `ss -ltnp` (no dev server) + scratchpad probe scripts | — | —  | —               | `main` only |
-| Tester             | ✅   | —           | project dev server + `ss -ltnp`; stops only the server it started | ✅              | —         | —               | `main` only |
+| Coder              | ✅   | ✅          | project build/test/codegen + under `RED TEST` the testing guide's test commands + read-only git + `ss -ltnp` (no dev server) + scratchpad probe scripts | — | —  | —               | `main` only |
+| Tester             | ✅   | —           | project dev server + `ss -ltnp`; stops only the server it started; the commands its testing guide names | ✅              | —         | —               | `main` only |
 | Reviewer           | ✅   | —           | read-only git only          | —               | —         | —               | `main` only |
 
 `SendMessage` carries only the team blocks ([team-contract.md](./team-contract.md) § Message shapes), always to `main`; the lead
@@ -535,8 +633,8 @@ forwards. Hunters and the judge never have it.
 
 Tester verifies per [verification.md](../rules/verification.md) and the verification rule
 for the scenario's surface (its pack index lists it), driving each scenario as the testing guide
-for its surface says: scenario URL from the spec (nothing hardcoded). Respect the dev-server
-restart wait (`project.md` § Dev server). Type-check passing ≠ verified.
+for its surface says: scenario URL from the spec (nothing hardcoded). Where the surface has a dev
+server, respect its restart wait (`project.md` § Dev server). Type-check passing ≠ verified.
 
 ## Bug-fix rule (inherited)
 
