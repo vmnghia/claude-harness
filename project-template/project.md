@@ -80,11 +80,13 @@ step and say so; they never guess a value.
   The worktree is then deeper than three folders: in `setup`, write `$PROVER_TREE` in place of `../../..`.
   It is the real tree's path, set for every command the prover runs, with or without `siblings`.
   Refused, with nothing written: a path that is missing, is not the top of a git repo, is inside or
-  contains the project or another sibling, or shares only `/` with the project. Absent, `null` or
-  `[]` = no copies. Two limits. The copies are not git repos and sit under your project, so a tool
-  that searches upward (shared build props, SDK pins, package feeds, versions read from git) finds
-  the project root's files, not those beside the real sibling: put the ones the build needs in
-  place in `setup`. And a test that writes into a sibling's copy is not undone between mutants.
+  contains the project or another sibling, shares only `/` with the project, or goes through a symbolic
+  link (the copy goes where the real folder is, and a build that follows the link would not find it).
+  Absent, `null` or `[]` = no copies. Three limits. The copies sit under your project, so a tool that searches upward
+  (shared build props, SDK pins, package feeds) finds the project root's files, not those beside the
+  real sibling: put the ones the build needs in place in `setup`. The copies are not git repos, and
+  git in a copy finds no repo, not the project's either: a build that reads a version from git there
+  needs it given another way. And a test that writes into a sibling's copy is not undone between mutants.
 - `readiness`: limits for the readiness checks,
   `{"max_iter": 2, "max_mutants": 20, "per_hunk": 3, "max_assertions": 5}` (fix rounds; mutants
   per run, and call-site mutants count toward it, and so do assertion tries; mutants per changed

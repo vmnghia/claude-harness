@@ -417,7 +417,7 @@ sfgi() { git -C "$1" -c user.email=hc@local -c user.name=harness-check -c core.e
 sfrepo() { mkdir -p "$1"; sfgi "$1" init -q; sfgi "$1" config core.excludesFile /dev/null; sfgi "$1" add -A; sfgi "$1" commit -qm base --allow-empty; }
 sfsib() { printf '# facts\n\n```json harness\n{"prover": {"siblings": %s}}\n```\n' "$1" > "$SFP/.claude/project.md"; }   # sfsib <json value>
 mkdir -p "$SFP/.claude" "$SFP/inner" "$SFA/sub" "$SFA/obj" "$SFA/swap" "$SFA/nested" "$SFB" "$SFT/g1/plain" "$SFT/out/dir"
-printf '.claude/\ninner/\n' > "$SFP/.gitignore"; echo good > "$SFP/lib"; echo idle > "$SFP/other"; printf '[ "$(sh ../lib-a/y.sh)" = "edited new b" ] && grep -q good lib\n' > "$SFP/t.sh"
+printf '.claude/\ninner/\n' > "$SFP/.gitignore"; echo good > "$SFP/lib"; echo idle > "$SFP/other"; echo base > "$SFP/f"; printf '[ "$(sh ../lib-a/y.sh)" = "edited new b" ] && grep -q good lib\n' > "$SFP/t.sh"
 printf 'obj/\nnested/\n' > "$SFA/.gitignore"; echo a > "$SFA/y"; echo k > "$SFA/sub/k"; echo s > "$SFA/swap/f"; echo d > "$SFA/deleted"
 printf 'cd "$(dirname "$0")" && echo "$(cat y) $(cat new) $(cat ../../g2/lib-b/x)"\n' > "$SFA/y.sh"; echo b > "$SFB/x"
 echo keep > "$SFT/out/file"; echo keep > "$SFT/out/dir/f"; ln -s "$SFT/out/file" "$SFA/outfile"; ln -s "$SFT/out/dir" "$SFA/outdir"
@@ -429,7 +429,7 @@ sfstate() { # every file's sha256 and git status, of the project (its .git aside
   (cd "$SFT" && find g1/lib-a g2/lib-b out -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum; find g1/lib-a g2/lib-b out | LC_ALL=C sort)
   for SFC in "$SFP" "$SFA" "$SFB"; do GIT_OPTIONAL_LOCKS=0 sfgi "$SFC" status --porcelain; done
 }
-mkdir -p "$SFP/.claude/project"; echo n > "$SFP/.claude/project/names"; ln -s ../worktrees "$SFP/.claude/project/wts"
+echo owner-edit > "$SFP/f"; mkdir -p "$SFP/.claude/project"; echo n > "$SFP/.claude/project/names"; ln -s ../worktrees "$SFP/.claude/project/wts"
 SFSUM=$(sfstate); SFSIBS='["../lib-a", "../../g2/lib-b"]'
 sfrefused() { # sfrefused <description> <words of the error> [<open arguments>]: exit 2, and not even .claude/worktrees made
   sfpv open --tree "${3:-$SFP}" --root "$SFP"
@@ -442,7 +442,11 @@ sfsib '["../lib-a/sub"]'; sfrefused "a folder inside a sibling repo" "not the to
 sfsib '["inner"]'; sfrefused "a sibling inside the tree" "inside"
 sfsib '["."]'; sfrefused "the project itself as a sibling" "inside"
 sfgi "$SFT/g1" init -q; sfsib '[".."]'; sfrefused "a sibling that contains the tree" "contains"; rm -rf "$SFT/g1/.git"
-ln -s lib-a "$SFT/g1/alias"; sfsib '["../lib-a", "../alias"]'; sfrefused "two entries with one real path" "../alias"; rm "$SFT/g1/alias"
+sfsib '["../lib-a", "../lib-a/."]'; sfrefused "two entries with one real path" "the same folder"
+# the build looks for a copy where the path says, and the copy goes where the real folder is: a link on the way parts the two
+ln -s lib-a "$SFT/g1/alias"; ln -s ../g2 "$SFT/g1/g2"; sfsib '["../alias"]'; sfrefused "a sibling that is a link, naming the real path" "$SFA"
+sfsib '["../g2/lib-b"]'; sfrefused "a sibling below a linked folder" "$SFB"
+sfsib '["../g2/../lib-a"]'; sfrefused "a sibling whose path goes through a link and back" "symbolic link"; rm "$SFT/g1/alias" "$SFT/g1/g2"
 sfsib '["../lib-a/nested", "../lib-a"]'; sfrefused "a sibling inside another" "../lib-a/nested"
 sfsib '"../lib-a"'; sfrefused "siblings that are no list" "list"
 sfsib '["../lib-a", 3]'; sfrefused "a sibling that is no string" "list"
@@ -452,6 +456,7 @@ if [ -n "$SFFAR" ] && [ "$(printf %s "$SFFAR" | cut -d/ -f2)" != "$(printf %s "$
   sfrepo "$SFFAR"; sfsib "[\"$(realpath --relative-to="$SFP" "$SFFAR")\"]"; sfrefused "a sibling that shares only / with the project" "only /"
 else echo "  SKIP  a sibling that shares only / (no second top folder to write in)"; fi
 [ -n "$SFFAR" ] && rm -rf "$SFFAR"
+sfgi "$SFP" worktree add -q --detach "$SFT/co:lon"; sfsib "$SFSIBS"; sfrefused "a tree whose path GIT_CEILING_DIRECTORIES cannot hold" "colon" "$SFT/co:lon"; sfgi "$SFP" worktree remove --force "$SFT/co:lon"
 sfgi "$SFP" worktree add -q --detach "$SFT/far/wt"; sfsib '["inner"]'; sfrefused "a sibling inside the root when --tree is elsewhere" "inside" "$SFT/far/wt"
 sfsib '["../../far/wt"]'; sfrefused "the tree itself as a sibling" "inside" "$SFT/far/wt"
 
@@ -469,6 +474,16 @@ for SFC in "$SFP" "$SFT/far/wt"; do
   sfpv run --worktree "$SFW" --cmd 'sh t.sh && printf %s "$PROVER_TREE"'; sfis "siblings, --tree $SFN: the tests pass, PROVER_TREE is the tree" "$(sfj exit tail)" "0 $SFC"
   sfpv try --worktree "$SFW" --patch "$SFT/lib.diff" --cmd 'sh t.sh' --timeout 60; sfis "siblings, --tree $SFN: a mutant is killed" "$(sfj result clean)" 'killed true'
   sfpv try --worktree "$SFW" --patch "$SFT/other.diff" --cmd 'sh t.sh' --timeout 60; sfis "siblings, --tree $SFN: a mutant survives" "$(sfj result clean)" 'survived true'
+  # git in a copy, or in the container's own folder, must not find the tree above and act on it
+  for SFD in ../lib-a ../../g2/lib-b ../..; do
+    echo owner-edit > "$SFC/f"; sfpv run --worktree "$SFW" --cmd "cd $SFD && git reset -q --hard"
+    sfis "siblings, --tree $SFN: git reset --hard in $SFD finds no repo, the owner's edit stays" "$(sfj exit) $(cat "$SFC/f")" '128 owner-edit'
+  done
+  echo owner-edit > "$SFC/f"; sfpv try --worktree "$SFW" --patch "$SFT/other.diff" --cmd 'git status >/dev/null && ! (cd ../lib-a && git reset -q --hard)' --timeout 60
+  sfis "siblings, --tree $SFN: the same under try, where git works in the worktree" "$(sfj result clean) $(cat "$SFC/f")" 'survived true owner-edit'; echo owner-edit > "$SFC/f"
+  sfpv run --worktree "$SFW" --cmd 'git status --porcelain >/dev/null && cd .claude && git rev-parse --show-toplevel'; sfis "siblings, --tree $SFN: git works in the worktree and its folders" "$(sfj exit tail)" "0 $SFW"
+  export GIT_CEILING_DIRECTORIES=/zz; sfpv run --worktree "$SFW" --cmd 'printf %s "$GIT_CEILING_DIRECTORIES"'; unset GIT_CEILING_DIRECTORIES
+  case "$(sfj tail)" in "$SFC/.claude/worktrees"*:/zz) ok "siblings, --tree $SFN: the caller's GIT_CEILING_DIRECTORIES is kept" ;; *) fail "siblings, --tree $SFN: GIT_CEILING_DIRECTORIES is '$(sfj tail)'" ;; esac
   if [ "$SFC" = "$SFP" ]; then
     sfgi "$SFP" worktree add -q --detach "$SFK/g1/hand"; SFN2=
     for SFD in "$SFK" "$SFK/g1" "$SFK/g1/lib-a" "$SFW/.claude" "$SFK/g1/hand"; do sfpv close --worktree "$SFD"; SFN2="$SFN2$SFRC"; done
@@ -482,13 +497,16 @@ done
 sfgi "$SFP" worktree remove --force "$SFT/far/wt" 2>/dev/null
 sfis "the project and both siblings are byte for byte as before, and so is what the copied links point at" "$(sfstate | cksum)" "$(printf '%s\n' "$SFSUM" | cksum)"
 
+ln -s "$SFT/g1" "$SFT/via"; sfpv open --tree "$SFT/via/project" --root "$SFT/via/project"; SFW=$(sfj worktree)
+sfpv run --worktree "$SFW" --cmd 'sh t.sh'; sfis "siblings: a root and tree reached through a link work" "$(sfj exit)" 0; sfpv close --worktree "$SFW"; rm "$SFT/via"
+
 # crashes. A git that kills the prover at a named call; its owner lives, until sfdead rewrites the marker
 mkdir -p "$SFT/bin"; printf '#!/bin/sh\ncase " $* " in *" $SFKILL "*) [ -z "$SFLATE" ] || "%s" "$@"; kill -KILL $PPID; exit 1 ;; esac\nexec "%s" "$@"\n' "$(command -v git)" "$(command -v git)" > "$SFT/bin/git"; chmod +x "$SFT/bin/git"
 sfcrash() { (export PATH="$SFT/bin:$PATH" SFKILL="$1" SFLATE="${2:-}"; node "$SFPV" "${@:3}" >/dev/null 2>&1 </dev/null) 2>/dev/null; }   # sfcrash <git call> <1: after it ran> <subcommand…>
 sfcont() { ls "$SFWT" | grep '^prover-' | head -1; }
 SFDEADPID=$(sh -c 'echo $$')
 sfdead() { sed -i "s/\"pid\":[0-9]*/\"pid\":$SFDEADPID/" "$SFWT/.$1.json" 2>/dev/null; }   # sfdead <prover-id>: its marker's owner is gone
-sfnext() { sfpv open --tree "$SFP" --root "$SFP"; SFREM=$(sfj stale_removed | grep -c .); SFW=$(sfj worktree); sfpv close --worktree "$SFW"; }   # the next open, closed again
+sfnext() { sfpv open --tree "$SFP" --root "$SFP"; SFKEPT=$(printf '%s' "$SFO" | node -e 'const j=JSON.parse(require("fs").readFileSync(0,"utf8"));console.log(j.stale_kept?j.stale_kept.map((k)=>k.worktree+": "+k.reason).join("; "):"none")' 2>/dev/null); SFW=$(sfj worktree); sfpv close --worktree "$SFW"; }   # the next open, closed again
 for SFC in 'write-tree' 'worktree add'; do
   sfcrash "$SFC" "" open --tree "$SFP" --root "$SFP"; SFK=$(sfcont)
   { [ -n "$SFK" ] && [ -f "$SFWT/$SFK/g1/lib-a/y" ] && [ -f "$SFWT/.$SFK.json" ]; } && ok "open killed at git $SFC: the copies and the marker are there" || fail "open killed at git $SFC: container '$SFK', left '$(sfleft "$SFP")'"
@@ -496,6 +514,7 @@ for SFC in 'write-tree' 'worktree add'; do
   if [ "$SFC" = write-tree ]; then
     sfgi "$SFP" worktree lock "$SFWT/$SFK/g1/project"; sfdead "$SFK"; sfnext
     [ -f "$SFWT/$SFK/g1/project/lib" ] && [ -f "$SFWT/$SFK/g1/lib-a/y" ] && ok "a dead open's container that holds a locked worktree stays" || fail "the sweep removed a container that holds a locked worktree"
+    case "$SFKEPT" in "$SFWT/$SFK: "*locked*) ok "open reports the locked dead container in stale_kept" ;; *) fail "open does not report the locked dead container: '$SFKEPT'" ;; esac
     sfgi "$SFP" worktree unlock "$SFWT/$SFK/g1/project" 2>/dev/null
   fi
   sfdead "$SFK"; sfnext; sfis "open killed at git $SFC: the next open removes the container once its owner is gone" "$(sfleft "$SFP")" ''
@@ -504,18 +523,31 @@ sfpv open --tree "$SFP" --root "$SFP"; SFW=$(sfj worktree); sfcrash 'worktree re
 [ -n "$SFK" ] && [ ! -e "$SFW" ] && [ -d "$SFWT/$SFK/g1/lib-a" ] && ok "close killed after git removed the worktree: the container is still there" || fail "close killed midway: '$(sfleft "$SFP")'"
 sfnext; sfis "close killed midway: the next open removes what it left" "$(sfleft "$SFP")" ''
 # only a marker: the container empty (killed before its stamp), or a folder someone else made under that name
-for SFC in empty foreign unmarked; do
+for SFC in empty half foreign unmarked; do
   sfcrash 'worktree add' "" open --tree "$SFP" --root "$SFP"; SFK=$(sfcont); sfdead "$SFK"; [ -n "$SFK" ] || SFK=prover-none
-  rm -rf "${SFWT:?}/$SFK"; mkdir -p "$SFWT/$SFK"; [ $SFC = empty ] || echo mine > "$SFWT/$SFK/n.txt"; [ $SFC != unmarked ] || rm -f "$SFWT/.$SFK.json"
+  rm -rf "${SFWT:?}/$SFK"; mkdir -p "$SFWT/$SFK"; case $SFC in empty) ;; half) echo 12 > "$SFWT/$SFK/.prover-stamp.tmp" ;; *) echo mine > "$SFWT/$SFK/n.txt" ;; esac; [ $SFC != unmarked ] || rm -f "$SFWT/.$SFK.json"
   sfnext; case $SFC in
-    empty) [ "$SFK" != prover-none ] && [ ! -e "$SFWT/$SFK" ] && ok "a dead open's empty container goes" || fail "a dead open's empty container stays" ;;
+    empty|half) [ "$SFK" != prover-none ] && [ ! -e "$SFWT/$SFK" ] && ok "a dead open's container with no finished stamp goes ($SFC)" || fail "a dead open's container with no finished stamp stays ($SFC)" ;;
     *) [ "$SFK" != prover-none ] && [ -f "$SFWT/$SFK/n.txt" ] && ok "a folder this script did not make stays ($SFC)" || fail "the sweep removed a folder this script did not make ($SFC)" ;; esac
   rm -rf "${SFWT:?}/$SFK" "$SFWT/.$SFK.json"
 done
 # a container whose session is gone after open finished: judged by the record alone
-node -e 'require("child_process").spawnSync("node",process.argv.slice(1))' "$SFPV" open --tree "$SFP" --root "$SFP"; SFK=$(sfcont)
+sfgone() { node -e 'require("child_process").spawnSync("node",process.argv.slice(1))' "$SFPV" open --tree "$SFP" --root "$SFP"; SFK=$(sfcont); }   # an open whose session ends at once
+sfgone
 [ -n "$SFK" ] && [ ! -e "$SFWT/.$SFK.json" ] && [ -f "$SFWT/$SFK/g1/project/lib" ] || fail "an open in a session that ended: '$(sfleft "$SFP")'"
 sfnext; [ -n "$SFK" ] && [ -z "$(sfleft "$SFP")" ] && ok "a recorded container goes once its session is gone" || fail "a dead session's container stays: '$(sfleft "$SFP")'"
+# what the sweep cannot delete is reported, does not stop open, and a container is tried again
+if [ "$(id -u)" != 0 ]; then
+  sfgone; chmod 555 "$SFWT/$SFK/g1/lib-a/sub"; sfnext
+  case "$SFKEPT" in "$SFWT/$SFK: "*EACCES*) ok "open reports a dead container it cannot delete in stale_kept" ;; *) fail "open does not report a dead container it cannot delete: '$SFKEPT'" ;; esac
+  chmod 755 "$SFWT/$SFK/g1/lib-a/sub" 2>/dev/null; sfnext; sfis "the next open deletes it, and then has no stale_kept" "$(sfleft "$SFP") $SFKEPT" ' none'
+  sfsib null; sfgone; mkdir "$SFWT/$SFK/ro"; echo x > "$SFWT/$SFK/ro/x"; chmod 555 "$SFWT/$SFK/ro"; sfnext
+  case "$SFRC $SFKEPT" in "0 $SFWT/$SFK: "*EACCES*) ok "open reports a dead worktree it cannot delete in stale_kept" ;; *) fail "open does not report a dead worktree it cannot delete: rc $SFRC, '$SFKEPT'" ;; esac
+  chmod 755 "$SFWT/$SFK/ro" 2>/dev/null; rm -rf "${SFWT:?}/$SFK"; sfgi "$SFP" worktree prune
+fi
+sfsib null; sfgone; sfgi "$SFP" worktree lock "$SFWT/$SFK"; sfnext
+case "$([ -f "$SFWT/$SFK/lib" ] && echo kept) $SFKEPT" in "kept $SFWT/$SFK: "*locked*) ok "open keeps and reports a dead, locked worktree" ;; *) fail "a dead, locked worktree: '$SFKEPT'" ;; esac
+sfgi "$SFP" worktree unlock "$SFWT/$SFK"; sfgi "$SFP" worktree remove --force "$SFWT/$SFK"; sfsib "$SFSIBS"
 # a sibling that cannot be copied: open reports the error and leaves nothing
 if [ "$(id -u)" != 0 ]; then
   chmod 000 "$SFB/x"; sfpv open --tree "$SFP" --root "$SFP"; chmod 644 "$SFB/x"
@@ -526,12 +558,13 @@ for SFC in null '[]'; do
   sfsib "$SFC"; sfpv open --tree "$SFP" --root "$SFP"; SFW=$(sfj worktree)
   sfis "siblings $SFC: the container is the worktree, and open's reply has no new key" "$SFW $(printf '%s' "$SFO" | node -e 'console.log(Object.keys(JSON.parse(require("fs").readFileSync(0,"utf8"))).join(" "))' 2>/dev/null)" "$SFWT/prover-$(sfj id) worktree id ignored stale_removed"
   sfpv run --worktree "$SFW" --cmd 'printf %s "$PROVER_TREE"'; sfis "siblings $SFC: PROVER_TREE is the tree" "$(sfj tail)" "$SFP"
+  sfpv run --worktree "$SFW" --cmd 'printf %s "${GIT_CEILING_DIRECTORIES-unset}"'; sfis "siblings $SFC: GIT_CEILING_DIRECTORIES is not set" "$(sfj tail)" unset
   sfpv close --worktree "$SFW"; sfis "siblings $SFC: close" "$(sfj removed) $(sfleft "$SFP")" 'true '
 done
 chmod -R u+w "$SFT"; rm -rf "$SFT"
 if [ "$H" = "$ROOT/core" ]; then
   SFO=$(tr '\n' ' ' < "$ROOT/project-template/project.md" | sed 's/  */ /g')
-  for SFC in '"siblings": ["../lib-a", "../../group/lib-b"]' "siblings' own siblings" '`$PROVER_TREE` in place of `../../..`' 'searches upward' 'is not undone between mutants'; do
+  for SFC in '"siblings": ["../lib-a", "../../group/lib-b"]' "siblings' own siblings" '`$PROVER_TREE` in place of `../../..`' 'searches upward' 'git in a copy finds no repo' 'through a symbolic link' 'is not undone between mutants'; do
     case "$SFO" in *"$SFC"*) ok "project template documents '$SFC'" ;; *) fail "project template lacks '$SFC'" ;; esac
   done
 else

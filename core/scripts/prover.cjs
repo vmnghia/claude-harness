@@ -2,7 +2,7 @@
 // prover.cjs <subcommand> …   The test prover's worktree actions (agents/test-prover.md). Every write the
 // prover makes goes through here, into a throwaway worktree, never into the tree it was opened on.
 //
-//   open  --tree <dir> [--root <dir>]                           → {"worktree", "id", "ignored", "stale_removed"[, "siblings"]}
+//   open  --tree <dir> [--root <dir>]                           → {"worktree", "id", "ignored", "stale_removed"[, "stale_kept", "siblings"]}
 //   run   --worktree <dir> --cmd <command> [--timeout <s>] [--touch <file>]
 //                                                               → {"exit", "seconds", "timed_out", "tail", "left_running", "git_dir_changed"}
 //   try   --worktree <dir> --patch <file> --cmd <command> --timeout <s>
@@ -39,14 +39,21 @@
 // sibling keep the positions the root and the siblings have to one another, counted from their deepest common
 // folder. A copy is the sibling's working tree as it is now (git ls-files: tracked and untracked, not ignored;
 // a submodule or nested repo is skipped), and nothing is written in the real one. open reports
-// "siblings": [{path, files, bytes}]. Refused (exit 2) before anything is written, by real path: a missing path, one
+// "siblings": [{path, files, bytes}]. A copy has no .git and lies under the owner's tree, so git run in one would
+// search upward and act on that tree: with siblings, run and try set GIT_CEILING_DIRECTORIES to the container and
+// the folder that holds it (ahead of the caller's own value), and git in a copy finds no repo. Refused (exit 2) before anything is written, by real path: a missing path, one
 // that is not the top of a git repo, one inside or containing the tree, the root or another sibling, a common
-// folder that is /, and a project.md block that does not parse. Without the key the container is the worktree.
+// folder that is /, a path through a symbolic link (the build looks for the copy at the written path, and it would
+// be at the real one), a tree path with a colon (the ceiling list cannot hold it), and a project.md block that does not parse. Without the key the container is the worktree.
 // A container goes as a whole, after git removed its worktree, never through a link in it, and never while it
 // holds a locked worktree. Its marker is written before the folder, carries a random "stamp", and the folder's
 // first file, .prover-stamp, repeats it: that pair, or the record of the worktree inside, is what makes a
 // container ours. close and the sweep write the marker again before they remove one, and delete the stamp last,
-// so a crash at any point leaves a container the next open can remove (an empty one needs no stamp).
+// so after a crash the next open can remove the container (one killed before its stamp was in place holds nothing,
+// or .prover-stamp.tmp alone, and needs no stamp). One exception: when `git worktree add` itself is killed, git's
+// own "initializing" lock stays on the new worktree, and a locked one is never removed: git worktree unlock it.
+// What the sweep found dead and could not remove, a locked one included, is in "stale_kept": [{worktree, reason}],
+// there only when it names something.
 //
 // Owner: the script runs once per subcommand from an agent's Bash tool, so its own pid and its shell's are
 // dead as soon as it returns. The owner is the nearest ancestor that is not a shell or a wrapper (bash,
@@ -260,14 +267,19 @@ function stampOf(container) {
   const f = path.join(container, STAMP), st = lstat(f);
   try { return st && st.isFile() ? fs.readFileSync(f, "utf8") : null; } catch (e) { return null; }
 }
-const isEmpty = (d) => { try { return fs.readdirSync(d).length === 0; } catch (e) { return false; } };
+function writeStamp(container, stamp) { // by rename: a stamp is whole or absent
+  const f = path.join(container, STAMP), tmp = f + ".tmp";
+  fs.rmSync(tmp, { recursive: true, force: true });
+  fs.writeFileSync(tmp, stamp, { flag: "wx" }); fs.renameSync(tmp, f);
+}
+const isBare = (d) => { try { return fs.readdirSync(d).every((n) => n === STAMP + ".tmp"); } catch (e) { return false; } }; // empty, or killed inside writeStamp
 function judgeContainer(container, base, inside) { // as judge, for a folder that is no worktree itself; whole: it goes by removeContainer; inside: the registered worktrees in it
   const own = inside.map((e) => recordedIn(e.path, container)).find(Boolean);
   if (own) { const why = staleRecord(own); return why && { why, dir: true, whole: true }; }
   const m = readJson(markerPath(base, idOf(container)));
   if (!m || !m.stamp) return judge(container, base, false);
-  const why = staleMarker(m); // ours when the stamps agree; empty: killed before the stamp, or after the stamp went
-  const ours = m.container === container && (stampOf(container) === m.stamp || isEmpty(container));
+  const why = staleMarker(m); // ours when the stamps agree; bare: killed before the stamp, or after the stamp went
+  const ours = m.container === container && (stampOf(container) === m.stamp || isBare(container));
   return why && { why, dir: ours, whole: ours };
 }
 function removeContainer(tree, base, container) { // null when it is gone, else why it is still there. The caller has settled that it is ours
@@ -280,7 +292,7 @@ function removeContainer(tree, base, container) { // null when it is gone, else 
   try {
     // the record goes with the worktree, before the copies do: from here on the marker says whose container this is
     const m = { id, owner: { pid: process.pid, start: (procInfo(process.pid) || {}).start || "" }, created: Date.now(), gitdir: null, container, stamp: stampOf(container) };
-    if (!m.stamp && !isEmpty(container)) fs.writeFileSync(path.join(container, STAMP), (m.stamp = crypto.randomBytes(16).toString("hex")), { flag: "wx" });
+    if (!m.stamp && !isBare(container)) writeStamp(container, (m.stamp = crypto.randomBytes(16).toString("hex")));
     if (!m.stamp) m.stamp = "none";
     fs.writeFileSync(marker, JSON.stringify(m) + "\n");
     const own = inside.find((e) => recordedIn(e.path, container)) || inside.find((e) => lstat(e.path));
@@ -299,31 +311,35 @@ function removeContainer(tree, base, container) { // null when it is gone, else 
   } catch (e) { return e.message + " (the next open tries again)"; }
   return null;
 }
-function removeStale(tree, base) {
-  const removed = [], entries = worktreeEntries(tree).slice(1), registered = entries.map((e) => e.path);
+function removeStale(tree, base) { // {stale_removed[, stale_kept]}, as open prints them
+  const removed = [], kept = [], keep = (worktree, reason) => { kept.push({ worktree, reason }); }, entries = worktreeEntries(tree).slice(1), registered = entries.map((e) => e.path);
   const drop = (wt, verdict, isRegistered) => {
     const id = idOf(wt);
     if (verdict.dir) {
       sweep(id); // a test the dead run left running
       if (isRegistered) {
         const r = git(tree, ["worktree", "remove", "--force", wt]); // never --force twice: a lock taken meanwhile stays
-        if (!r.ok && worktreeList(tree).includes(wt)) return; // git kept it (locked that instant): so do we, as close does
+        if (!r.ok && worktreeList(tree).includes(wt)) return keep(wt, r.err || "git worktree remove failed"); // git kept it (locked that instant): so do we, as close does
       }
-      removeDir(base, wt);
+      try { removeDir(base, wt); } catch (e) { return keep(wt, e.message + " (git no longer lists it: remove it by hand)"); }
       removed.push({ worktree: wt, reason: verdict.why });
     }
     try { fs.unlinkSync(markerPath(base, id)); } catch (e) { /* none */ }
   };
   for (const e of entries) {
-    if (path.dirname(e.path) !== base || !ID_RE.test(path.basename(e.path)) || e.locked || !lstat(e.path)) continue;
+    if (path.dirname(e.path) !== base || !ID_RE.test(path.basename(e.path)) || !lstat(e.path)) continue;
     const v = judge(e.path, base, true);
-    if (v) drop(e.path, v, true);
+    if (e.locked) { if (v && v.dir) keep(e.path, "the worktree is locked: left alone (git worktree unlock it first)"); }
+    else if (v) drop(e.path, v, true);
   }
   for (const name of fs.readdirSync(base)) {
     const wt = path.join(base, name), st = lstat(wt);
     if (ID_RE.test(name) && st && st.isDirectory() && !st.isSymbolicLink() && !registered.includes(wt)) { // a crash before git registered it
       const v = judgeContainer(wt, base, entries.filter((e) => holds(wt, e.path)));
-      if (v && v.whole) { if (!removeContainer(tree, base, wt)) removed.push({ worktree: wt, reason: v.why }); }
+      if (v && v.whole) {
+        const left = removeContainer(tree, base, wt);
+        if (left) keep(wt, left); else removed.push({ worktree: wt, reason: v.why });
+      }
       else if (v) drop(wt, v, false);
     }
     const m = name.match(/^\.prover-([0-9a-f]{8})\.json$/); // a marker whose folder never appeared
@@ -332,7 +348,7 @@ function removeStale(tree, base) {
     }
   }
   git(tree, ["worktree", "prune"]);
-  return removed;
+  return { stale_removed: removed, ...(kept.length ? { stale_kept: kept } : {}) };
 }
 
 // --- open ----------------------------------------------------------------------------------------------
@@ -369,12 +385,19 @@ function siblingLayout(root, tree) { // {rel, siblings: [{path, src, rel}]}: pla
   if (!list.length) return null;
   const isTop = (d) => { const r = git(d, ["rev-parse", "--show-toplevel"]); return r.ok && real(r.out.trim()) === d; };
   const from = real(root), siblings = [];
+  if (tree.includes(path.delimiter)) usage("refused: prover.siblings: the path of the tree holds a colon, so GIT_CEILING_DIRECTORIES cannot keep git in a copy off it: " + tree);
   // the worktree is a whole repo: placed where a subfolder of it was, every relative path would miss
   if (!from || !isTop(from)) usage("refused: prover.siblings needs --root to be the top of a git work tree, and " + root + " is not");
   let common = from;
   for (const p of list) {
     const no = (why) => usage("refused: prover.siblings: " + p + " " + why), src = real(path.resolve(from, p));
     if (!src) no("does not exist");
+    let at = path.isAbsolute(p) ? "/" : from; // each step of the path as written: `link/../x` is not x to the system
+    for (const seg of p.split("/").filter((n) => n && n !== ".")) {
+      at = seg === ".." ? path.dirname(at) : path.join(at, seg);
+      const st = lstat(at);
+      if (st && st.isSymbolicLink()) no("goes through a symbolic link, " + at + ": the build would not find the copy there. Its real path is " + src);
+    }
     for (const [d, name] of [[tree, "the tree " + tree], [from, "the project root " + from], ...siblings.map((s) => [s.src, "the sibling " + s.path])]) {
       if (holds(d, src)) no("is inside " + name + ", or the same folder");
       if (holds(src, d)) no("contains " + name);
@@ -430,21 +453,21 @@ function open(a) {
   fs.mkdirSync(base, { recursive: true });
   if (real(base) !== base) usage("refused: " + base + " resolves to " + real(base) + ", outside the tree");
   ensureIgnored(base);
-  const removed = removeStale(tree, base);
+  const swept = removeStale(tree, base);
   const id = crypto.randomBytes(4).toString("hex"), container = path.join(base, "prover-" + id), marker = markerPath(base, id), owner = findOwner();
   const wt = layout ? path.join(container, layout.rel) : container;
   const mark = { id, owner, created: Date.now(), gitdir: null, container, ...(layout ? { stamp: crypto.randomBytes(16).toString("hex") } : {}) };
   const unmark = () => { try { fs.unlinkSync(marker); } catch (e) { /* gone */ } };
   const failed = (e) => { // a container holds what open made and nothing else: it goes as a whole
     const left = removeContainer(tree, base, container);
-    out({ error: "open failed, worktree " + (left ? "left at " + container + " (" + left + "): " : "removed: ") + e.message, stale_removed: removed });
+    out({ error: "open failed, worktree " + (left ? "left at " + container + " (" + left + "): " : "removed: ") + e.message, ...swept });
   };
   fs.writeFileSync(marker, JSON.stringify(mark) + "\n", { flag: "wx" }); // nothing created yet
   let siblings = null;
   if (layout) {
     try { fs.mkdirSync(container); } catch (e) { unmark(); throw e; } // never one that was already there
     try {
-      fs.writeFileSync(path.join(container, STAMP), mark.stamp);
+      writeStamp(container, mark.stamp);
       siblings = layout.siblings.map((s) => {
         const to = path.join(container, s.rel);
         fs.mkdirSync(to, { recursive: true });
@@ -456,7 +479,7 @@ function open(a) {
   const add = git(tree, ["worktree", "add", "--detach", "--quiet", wt, head.out.trim()]);
   if (!add.ok) {
     if (layout) failed(new Error("git worktree add: " + add.err));
-    unmark(); out({ error: "git worktree add: " + add.err, stale_removed: removed });
+    unmark(); out({ error: "git worktree add: " + add.err, ...swept });
   }
   const gitdir = gitdirOf(wt);
   try {
@@ -476,9 +499,9 @@ function open(a) {
     if (layout) failed(e);
     git(tree, ["worktree", "remove", "--force", wt]); removeDir(base, wt); git(tree, ["worktree", "prune"]);
     unmark();
-    out({ error: "open failed, worktree removed: " + e.message, stale_removed: removed });
+    out({ error: "open failed, worktree removed: " + e.message, ...swept });
   }
-  out({ worktree: wt, id, ignored: git(tree, ["check-ignore", "-q", path.relative(tree, container)]).ok, stale_removed: removed, ...(siblings ? { siblings } : {}) });
+  out({ worktree: wt, id, ignored: git(tree, ["check-ignore", "-q", path.relative(tree, container)]).ok, ...swept, ...(siblings ? { siblings } : {}) });
 }
 
 // --- running a command ---------------------------------------------------------------------------------
@@ -520,12 +543,15 @@ function tailOf(buf) {
 }
 function exec({ wt, tree, container }, cmd, timeoutS) {
   const id = idOf(container), tag = id + "-" + crypto.randomBytes(4).toString("hex");
+  const env = { ...process.env, PROVER_RUN: tag, PROVER_TREE: tree };
+  // both folders: git never tests a ceiling against the folder it starts in, so the container alone would not hold there
+  if (container !== wt) env.GIT_CEILING_DIRECTORIES = [path.dirname(container), container, process.env.GIT_CEILING_DIRECTORIES].filter((d) => d !== undefined).join(path.delimiter);
   sweep(id); // what a dead run left running must not race this one
   return new Promise((resolve) => {
     const t0 = process.hrtime.bigint();
     let buf = Buffer.alloc(0), timedOut = false;
     const keep = (d) => { buf = Buffer.concat([buf, d]); if (buf.length > KEEP_BYTES) buf = buf.subarray(buf.length - KEEP_BYTES); };
-    const child = cp.spawn("bash", ["-c", cmd], { cwd: wt, detached: true, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, PROVER_RUN: tag, PROVER_TREE: tree } });
+    const child = cp.spawn("bash", ["-c", cmd], { cwd: wt, detached: true, stdio: ["ignore", "pipe", "pipe"], env });
     running = child.pid;
     child.stdout.on("data", keep); child.stderr.on("data", keep);
     const timer = setTimeout(() => {
