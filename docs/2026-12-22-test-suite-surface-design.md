@@ -146,20 +146,24 @@ rule.
 - `broken`: output that means part of the run never happened (a build error, an aborted host).
 
 All are required. The last three exist because one test project can print its known failures while
-another fails to compile: without them that would pass.
+another fails to compile: without them that would pass. They are judged whatever the exit code, as a
+pipe, `;` or `|| true` hides the exit code of what broke.
 
 | The command | Verdict |
 |---|---|
-| exits 0, no failed name, and no summary count above 0 | pass, 0 |
-| exits ≠ 0, `broken` does not match, the total is at least `min_total`, the summary count equals the number of `failed` lines, every name recorded | pass, 0 |
+| exits 0, no failed name, `broken` does not match, the total is at least `min_total`, the summary count is 0 or there is no summary line | pass, 0 |
+| any exit code, at least one failed name, every name recorded, `broken` does not match, the total is at least `min_total`, the summary count equals the number of `failed` lines | pass, 0 |
 | any failed name not recorded, whatever the exit code | fail, 1, the new names listed |
-| exits ≠ 0 and `broken` matches, the total is too low, there is no summary, or the counts differ | fail, 2, with the output's tail |
+| any exit code, and `broken` matches, the total is under `min_total`, or the summary count differs from the number of `failed` lines | fail, 2, with the output's tail |
+| any exit code, and no `total` line or a total of 0: no test ran, with `--partial` too | fail, 2 |
+| exits ≠ 0 or has a failed name, and there is no summary line | fail, 2 |
 | exits ≠ 0 with no failed name at all: nothing recorded explains it | fail, 2 |
-| exits 0, but the summary count differs from the number of `failed` lines | fail, 2 |
+| the output cannot be read whole: still arriving 10 s after the command ended, or a line over 64 MB | fail, 2 |
 | killed by a signal | fail, 2 |
 | the key or the file is missing, or a regex is invalid | fail, 2, saying which |
 
-**A recorded test that no longer fails** does not change the verdict. The script prints
+**A recorded test that no longer fails** does not change the verdict. For a pass, or a new failure in
+a whole, unbroken run, the script prints
 `RECORDED BUT NOT FAILING: <n>` and the names; Coder copies that into `notes` and the lead into the
 recap. With `--partial` (a filtered run) neither this nor `min_total` is judged. No agent edits the file: the owner adds
 and removes names.
@@ -176,8 +180,12 @@ the command in the current folder. Two trees may lack `.claude/`:
   `scripts/` and `hooks/lib/` from its `.claude/` when the worktree lacks them. A mutant still
   cannot touch `.claude/`.
 
-**Not covered:** two tests with the same printed name in different projects, a run that loses fewer tests than the margin under `min_total` with no `broken` line,
-skipped tests, a needed service that is down, a stale build. A project that wants
+**One runner per command.** `--cmd` wraps only the runner the regexes describe; anything else is
+chained outside it, `node … --cmd 'A' && B`.
+
+**Not covered:** two tests with the same printed name in different projects, a second suite inside
+`--cmd` (skipped, or failing unseen behind the recorded failures), a run that loses fewer tests than
+the margin under `min_total` with no `broken` line, skipped tests, a needed service that is down, a stale build. A project that wants
 those checks keeps a script of its own around this one.
 
 ## Part 3. Generated files stay out of the review

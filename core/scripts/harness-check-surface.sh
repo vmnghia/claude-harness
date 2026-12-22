@@ -307,7 +307,23 @@ sftv "--partial still needs the counts to agree → 2" 2 miscount 1 '^verdict: .
 sftvc "the command killed by SIGKILL → 2" 2 "cat '$SFT/out/known'; kill -9 \$\$" '^verdict: .*SIGKILL'
 sftvc "a runner killed under the shell (exit 137) → 2" 2 "cat '$SFT/out/known'; bash -c 'kill -9 \$\$'; exit \$?" '^verdict: .*SIGKILL'
 sftvc "names on stderr count" 1 "cat '$SFT/out/onenew' >&2; exit 1" '^ +Api\.Cart\.Fresh$'
-sftvc "stdin is closed" 0 'cat; exit 0'
+sftvc "stdin is closed" 0 "cat; cat '$SFT/out/none'"
+# exit 0 is judged too: a pipe or a `;` hides the exit code of what broke
+sftvc "exit 0: a compile error behind a pipe → 2" 2 'echo "x.cs: error CS1002: bad" | tee l' '^verdict: .*error CS1002'
+sftvc "exit 0: a broken line in a run that is whole by its counts → 2" 2 "echo 'x.cs: error CS1002: bad'; cat '$SFT/out/none'" '^verdict: .*error CS1002' '!no test ran' '!RECORDED BUT'
+sfrun small 0 40; sftvc "exit 0: a project that does not compile, then a green one → 2" 2 "(echo 'x.cs: error CS1002: bad'; exit 1); cat '$SFT/out/small'" '^verdict: .*error CS1002.*40.*90'
+sftv "exit 0: the total alone under min_total → 2" 2 small 0 '^verdict: FAIL \(40 .*min_total 90\)$' '!RECORDED BUT'
+sftvc "exit 0: an aborted run behind a pipe → 2" 2 '(echo "Test Run Aborted."; exit 1) | cat' '^verdict: .*Test Run Aborted'
+sftvc "exit 0 and no output → 2" 2 true '^verdict: FAIL \(no test ran'
+sfrun nil 0 0; SFVF=--partial; sftvc "--partial: exit 0 and no output → 2" 2 true '^verdict: FAIL \(no test ran'
+sftv "--partial: a total of 0 → 2" 2 nil 0 '^verdict: FAIL \(no test ran'
+sftvc "--partial: exit 0 with a broken line → 2" 2 "echo 'x.cs: error CS1002: bad'; cat '$SFT/out/small'" '^verdict: .*error CS1002'
+sftv "--partial: exit 0, a small total → 0" 0 small 0 '^new failures: 0$'; SFVF=
+sftv "a new failure in a whole run still lists the recorded names that passed" 1 onenew 1 '^RECORDED BUT NOT FAILING: 2$'
+sftvc "a line too long to hold → 2, with a verdict" 2 "cat '$SFT/out/known'; head -c 70000000 /dev/zero | tr '\\0' x; exit 1" '^verdict: .*line'
+printf 'global.setInterval = () => { throw new Error("boom"); };\n' > "$SFT/boom.cjs"
+SFO=$(cd "$SFT/cwd" && node -r "$SFT/boom.cjs" "$SFTV" --cmd "sleep 1 & cat '$SFT/out/known'; exit 1" 2>/dev/null); sfis "test-verdict: an uncaught error is exit 2 with a verdict line" "$? $(printf '%s\n' "$SFO" | tail -1)" '2 verdict: FAIL (boom)'
+export TEST_VERDICT_DRAIN_MS=1500; sftvc "output still arriving when the wait ends → 2" 2 "(for i in \$(seq 60); do echo x; sleep 0.1; done) & cat '$SFT/out/known'; exit 1" '^verdict: .*still arriving'; unset TEST_VERDICT_DRAIN_MS
 SFVF='--log run.log'; sftvc "a new name before 8 MB of output is found; only a 20-line tail is printed" 1 "cat '$SFT/out/onenew'; seq 1 1100000; exit 1" '^ +Api\.Cart\.Fresh$' '^1099981$' '!^1099980$'; SFVF=
 sfis "test-verdict: --log, relative to the current folder, holds the whole output" "$({ cat "$SFT/out/onenew"; seq 1 1100000; } | cksum)" "$(cksum < "$SFT/cwd/run.log" 2>/dev/null)"
 SFS=$SECONDS; sftvc "a process the command left behind does not hold the verdict" 0 "sleep 30 & cat '$SFT/out/known'; exit 1" '^known failures: 2$'
@@ -337,6 +353,7 @@ printf 'n=1; echo "  Failed Api.Cart.Adds [1 ms]"\ngrep -q good lib || { n=2; ec
 sfg add -A; sfg commit -qm base
 echo 'shared' > "$SFT/outside"; ln -s ../../outside "$SFT/.claude/project/link"; ln -s nowhere "$SFT/.claude/project/dangling"; ln -s .. "$SFT/.claude/project/loop"
 cp "$H/scripts/prover.cjs" "$SFT/.claude/scripts/"; mkdir -p "$SFT/.claude/runs"; echo x > "$SFT/.claude/runs/r"
+mkdir -p "$SFT/.claude/worktrees/old"; echo x > "$SFT/.claude/worktrees/old/f"; ln -s ../worktrees "$SFT/.claude/project/wts"; ln -s ../worktrees/old/f "$SFT/.claude/project/wtf"
 sfsum() { (cd "$SFR" && find . \( -path ./.git -o -path ./.claude/worktrees \) -prune -o -type f -print0 | LC_ALL=C sort -z | xargs -0 cksum; git status --porcelain --ignored | grep -v '^!! \.claude/'; ls -A .claude | grep -vx worktrees); }
 mkdir -p "$SFR/.claude"; SFSUM=$(sfsum)
 sfpv() { SFO=$(node "$SFPV" "$@" 2>/dev/null </dev/null); SFRC=$?; }
@@ -350,11 +367,18 @@ for SFC in given default; do
   sfpv run --worktree "$SFW" --cmd "$SFCMD"; sfis "prover run, --root $SFC: test-verdict passes on the known failures" "$(sfj exit)" 0
   sfpv try --worktree "$SFW" --patch "$SFT/lib.diff" --cmd "$SFCMD" --timeout 60; sfis "prover try, --root $SFC: a new failure is killed, clean" "$(sfj result exit clean)" 'killed 1 true'
   sfpv try --worktree "$SFW" --patch "$SFT/other.diff" --cmd "$SFCMD" --timeout 60; sfis "prover try, --root $SFC: known failures only is survived, clean" "$(sfj result exit clean)" 'survived 0 true'
-  [ $SFC = given ] && { [ -f "$SFW/.claude/project/link" ] && [ ! -L "$SFW/.claude/project/link" ] && [ ! -e "$SFW/.claude/project/loop" ] && [ -z "$(find "$SFW/.claude" -type l)" ]; } \
-    && ok "prover open: a link in the root's files is copied as its content, never as a link out of the worktree"
-  [ $SFC = given ] && [ -n "$(find "$SFW/.claude" -type l 2>/dev/null)$([ -f "$SFW/.claude/project/link" ] || echo x)" ] && fail "prover open: the root's links were not copied as their content"
+  [ $SFC = given ] && { [ -f "$SFW/.claude/project/link" ] && [ ! -L "$SFW/.claude/project/link" ] && [ ! -e "$SFW/.claude/project/loop" ] && [ ! -e "$SFW/.claude/project/wts" ] && [ ! -e "$SFW/.claude/project/wtf" ] && [ -z "$(find "$SFW/.claude" -type l)" ]; } \
+    && ok "prover open: a link in the root's files is copied as its content, one into .claude/worktrees or to a folder that holds it is not"
+  [ $SFC = given ] && [ -n "$(find "$SFW/.claude" \( -type l -o -name wts -o -name wtf -o -name loop \) 2>/dev/null)$([ -f "$SFW/.claude/project/link" ] || echo x)" ] && fail "prover open: the root's links: in the worktree's project/: $(ls "$SFW/.claude/project" 2>/dev/null | paste -sd' ')"
   sfpv close --worktree "$SFW"; sfis "prover close, --root $SFC" "$(sfj removed)" true
 done
+# the tree is its own root, as in a plain session: links to the folder the worktree is in, to one above it, and to /
+SFPV="$H/scripts/prover.cjs"; SFS="$SFT/own/tree"; mkdir -p "$SFS/.claude/project" "$SFT/own/shared"; git -C "$SFS" init -q; echo '.claude/' > "$SFS/.gitignore"
+git -C "$SFS" add -A; git -C "$SFS" -c user.email=hc@local -c user.name=harness-check commit -qm base; echo x > "$SFS/.claude/project.md"; echo n > "$SFS/.claude/project/names"
+ln -s "$SFS" "$SFT/own/shared/back"; ln -s "$SFT/own/shared" "$SFS/.claude/project/shared"; ln -s ../worktrees "$SFS/.claude/project/wts"; ln -s / "$SFS/.claude/project/slash"
+SFO=$(timeout -s KILL 10 node "$SFPV" open --tree "$SFS" --root "$SFS" 2>/dev/null </dev/null); SFW=$(sfj worktree)
+sfis "prover open: links to .claude/worktrees, to / and to a folder above the worktree are left out" "$( (cd "$SFW/.claude/project" 2>/dev/null && find . -mindepth 1 | LC_ALL=C sort | paste -sd' ') )" './names ./shared'
+sfpv close --worktree "$SFW"
 sfis "the owner's tree is unchanged by open, run, try and close" "$(sfsum)" "$SFSUM"
 SFPV="$H/scripts/prover.cjs"; mkdir -p "$SFT/bare/.claude/scripts"
 sfpv open --tree "$SFR" --root "$SFT/bare"; SFW=$(sfj worktree); { [ -d "$SFW" ] && [ ! -e "$SFW/.claude" ]; } && ok "prover open: a root without project.md copies nothing" || fail "prover open: a root without project.md: '$SFO', .claude holds '$(ls -A "$SFW/.claude" 2>/dev/null)'"
@@ -374,7 +398,7 @@ if [ "$H" = "$ROOT/core" ]; then
     | node -e 'const j=JSON.parse(require("fs").readFileSync(0,"utf8"));process.exit(j.known_failures===null?0:1)' 2>/dev/null \
     && ok "project template: known_failures, null" || fail "project template lacks \"known_failures\": null"
   SFO=$(tr '\n' ' ' < "$ROOT/project-template/project.md" | sed 's/  */ /g')
-  for SFC in '- `known_failures`:' 'test-verdict.cjs --cmd' '--partial' 'a little under' 'fewer tests than the margin under `min_total`' 'skipped tests' 'a needed service that is down' 'a stale build' 'same printed name'; do
+  for SFC in '- `known_failures`:' 'test-verdict.cjs --cmd' '--partial' 'a little under' 'fewer tests than the margin under `min_total`' 'skipped tests' 'a needed service that is down' 'a stale build' 'same printed name' 'chain any other command outside' "--cmd 'A' && B" 'a second suite inside `--cmd`' 'no test ran'; do
     case "$SFO" in *"$SFC"*) ok "project template documents '$SFC'" ;; *) fail "project template lacks '$SFC'" ;; esac
   done
   # the worked example is itself a valid key: judge a run with it

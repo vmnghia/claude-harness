@@ -278,12 +278,15 @@ function copyHarness(root, wt) { // <root>/.claude/'s HARNESS_FILES into <wt>/.c
   const from = path.join(root, ".claude"), to = path.join(wt, ".claude");
   if (!lstat(path.join(from, "project.md"))) return;
   // links are copied as what they point at: one left as a link could lead a test back to the owner's files.
-  // A dangling one, and one to a folder that holds it (inside: the folders being copied), is left out
+  // Left out: a dangling one, one to a folder that holds it (inside: the folders being copied) or that holds
+  // this worktree, and one into a .claude/worktrees, whose worktrees are no harness files
+  const holds = (d, p) => { const rel = path.relative(d, p); return rel !== ".." && !rel.startsWith("../"); }; // d is p, or above it
+  const worktrees = [path.dirname(wt), real(path.join(from, "worktrees"))].filter(Boolean);
   const copy = (src, dst, inside) => {
     const r = real(src), st = r && fs.statSync(r);
-    if (!st) return;
+    if (!st || worktrees.some((d) => holds(d, r))) return;
     if (st.isFile()) { fs.mkdirSync(path.dirname(dst), { recursive: true }); fs.copyFileSync(r, dst); return; }
-    if (!st.isDirectory() || inside.some((d) => (d + "/").startsWith(r + "/"))) return;
+    if (!st.isDirectory() || [wt, ...inside].some((p) => holds(r, p))) return;
     fs.mkdirSync(dst, { recursive: true });
     for (const n of fs.readdirSync(r)) copy(path.join(r, n), path.join(dst, n), [...inside, r]);
   };

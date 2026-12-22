@@ -7,7 +7,7 @@
 // then the verdict, last, for a caller that keeps only a tail:
 //   known failures: <n>             failed names the names file records, one per line below
 //   new failures: <n>               failed names it does not
-//   RECORDED BUT NOT FAILING: <n>   only when above 0, and only when the whole suite ran
+//   RECORDED BUT NOT FAILING: <n>   only when above 0, and only for a pass or a new failure in a whole, unbroken run
 //   verdict: PASS | verdict: FAIL (<reasons>)
 // Exit 0 pass; 1 a new failure, whatever else is wrong; 2 no verdict on the tests: the run is broken or
 // incomplete, the key cannot be used, or wrong usage. The command does not run when the key cannot be used.
@@ -15,10 +15,13 @@
 // The key is `known_failures` {file, failed, summary, total, min_total, broken}, all required, in the
 // project.md of the .claude/ this script is in, and `file` is relative to the folder that holds that .claude/:
 // the current folder may be a worktree without one. The regexes see one line at a time, without colour codes
-// and trailing CR. A run with a failure passes only when the runner's own counts say the whole suite ran and
-// every failure was matched by name: one test project can print its known failures while another does not compile.
-// A non-zero exit without a failed name never passes, as no recorded failure explains it. Nor does an exit 0
-// whose summary counts failures that `failed` did not match.
+// and trailing CR.
+//
+// Whatever the exit code (a pipe, `;` or `|| true` hides what broke), it is 2 when `broken` matches a line, when
+// `total` matches none or adds up to 0 (no test ran), when the total is under min_total, or when the summary's
+// count is not the number of `failed` lines: one test project can print its known failures while another does not
+// compile. A non-zero exit also needs a failed name, or no recorded failure explains it, and a summary line, which
+// only an exit 0 without a failed name may lack.
 //   --partial    a filtered run: neither min_total nor the recorded names that did not fail are judged
 //   --log <file> the command's whole output, as it came; relative to the current folder
 "use strict";
@@ -26,6 +29,8 @@ const fs = require("fs"), path = require("path"), os = require("os"), cp = requi
 const { StringDecoder } = require("string_decoder");
 const DOT = path.join(__dirname, ".."), ROOT = path.join(DOT, ".."), KEY = "known_failures";
 const TAIL_LINES = 20, TAIL_CHARS = 2000; // characters of one printed line
+const MAX_LINE = 64 * 1024 * 1024; // characters held while waiting for a newline: no test runner's line
+const DRAIN_MS = Number(process.env.TEST_VERDICT_DRAIN_MS) || 10000; // the variable is for harness-check only
 const USAGE = "usage: test-verdict.cjs [--partial] [--log <file>] --cmd '<command>'";
 
 function verdict(code, reasons) { // the last line; exitCode, not exit(): what is printed must reach a pipe
@@ -34,6 +39,8 @@ function verdict(code, reasons) { // the last line; exitCode, not exit(): what i
 }
 const clip = (s, n) => (s.length > n ? s.slice(0, n) + "…" : s);
 process.stdout.on("error", () => {}); // the reader is gone (`| head`): the exit code still counts
+// node's own exit code for an uncaught error is 1, which here means a new failure
+process.on("uncaughtException", (e) => { verdict(2, [String((e && e.message) || e).split("\n")[0]]); process.exit(2); });
 
 function args(argv) {
   const a = { partial: false };
@@ -70,17 +77,22 @@ function config() { // {recorded, failed, summary, total, broken, min_total}; th
 const plain = (l) => l.replace(/\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))/g, "").replace(/\r+$/, "");
 
 // run(cmd, logFd, onLine): every line goes to onLine as it comes, so no output is too large to match.
-// → {code, signal, error?, logError?}
+// → {code, signal, error?, logError?, readError?}
 function run(cmd, logFd, onLine) {
   return new Promise((resolve) => {
     // one pipe for both streams keeps the lines whole and in order. Not detached: the prover kills the process group
     const child = cp.spawn("bash", ["-c", 'exec bash -c "$1" 2>&1', "bash", cmd], { stdio: ["ignore", "pipe", "inherit"] });
     const dec = new StringDecoder("utf8");
-    let parts = [], got = 0, r = null, logError = null, ended = false, timer = null;
+    let parts = [], held = 0, got = 0, r = null, logError = null, readError = null, ended = false, timer = null;
     const feed = (s) => {
-      if (!s.includes("\n")) { if (s) parts.push(s); return; } // joined once, at its newline
+      if (readError) return; // the rest still goes to the log
+      if (!s.includes("\n")) { // joined once, at its newline
+        if (s) parts.push(s);
+        if ((held += s.length) > MAX_LINE) { parts = []; readError = `a line of the output is over ${MAX_LINE} characters: what follows was not read`; }
+        return;
+      }
       const lines = (parts.join("") + s).split("\n");
-      parts = [lines.pop()];
+      parts = [lines.pop()]; held = parts[0].length;
       for (const l of lines) onLine(plain(l));
     };
     child.stdout.on("data", (d) => {
@@ -96,19 +108,20 @@ function run(cmd, logFd, onLine) {
       feed(dec.end());
       const last = plain(parts.join(""));
       if (last) onLine(last);
-      resolve({ ...r, logError });
+      resolve({ ...r, logError, readError });
     };
     child.on("error", (e) => { r = { error: e.message }; finish(); });
     child.on("close", (code, signal) => { r = { code, signal }; finish(); });
     // a build server or a job the command left behind can hold the pipe open for ever: after the exit, stop
-    // when it has been quiet for a second, or after 10 seconds
+    // when it has been quiet for a second. Still writing after 10 seconds, it leaves no whole output to judge
     child.on("exit", (code, signal) => {
       if (ended) return;
       r = { code, signal };
       let seen = got, quiet = 0, ticks = 0;
       timer = setInterval(() => {
         quiet = got === seen ? quiet + 1 : 0; seen = got;
-        if (quiet >= 4 || ++ticks >= 40) finish();
+        if (quiet >= 4) finish();
+        else if (++ticks * 250 >= DRAIN_MS) { readError = readError || `output was still arriving ${DRAIN_MS / 1000} s after the command ended`; finish(); }
       }, 250);
     });
   });
@@ -147,20 +160,20 @@ async function main() {
   });
   if (logFd !== null) fs.closeSync(logFd);
 
-  // why the run is no evidence about the whole suite. The summary must agree with the matched names whatever the
-  // exit code. The rest is not asked of a clean exit without a failed name; it is of an exit 0 with one
-  // (`… | tee`, `|| true`): there the exit code says nothing
+  // why the run is no evidence about the whole suite, whatever its exit code
   const signal = signalOf(r);
   if (r.error) why.push("the command could not start: " + r.error);
   else if (signal) why.push(`the command was killed by ${signal}`);
   else if (r.code !== 0 && !failedLines) why.push(`the command exited ${r.code} without a failed test: no recorded failure explains it`);
-  if (unread.summary) why.push(unread.summary);
-  else if (count.summary.lines && count.summary.sum !== failedLines) why.push(`the runner counts ${count.summary.sum} failed, \`failed\` matched ${failedLines}`);
-  if (!r.error && (r.code !== 0 || failedLines)) {
+  if (!r.error) {
+    if (r.readError) why.push(r.readError);
     if (brokenLine !== null) why.push("part of the run never happened: " + clip(brokenLine.trim(), 200));
-    for (const f of ["failed", "total"]) if (unread[f]) why.push(unread[f]);
-    if (!count.summary.lines) why.push("no line matches `summary`: the runner did not report its failures");
-    if (!a.partial && count.total.sum < c.min_total) why.push(count.total.lines ? `${count.total.sum} tests ran, under min_total ${c.min_total}` : "no line matches `total`: the number of tests is unknown");
+    why.push(...Object.values(unread));
+    if (!count.summary.lines) { if (r.code !== 0 || failedLines) why.push("no line matches `summary`: the runner did not report its failures"); }
+    else if (!unread.summary && count.summary.sum !== failedLines) why.push(`the runner counts ${count.summary.sum} failed, \`failed\` matched ${failedLines}`);
+    if (unread.total) { /* said above */ }
+    else if (!count.total.sum) why.push(count.total.lines ? "no test ran: the total is 0" : "no test ran: no line matches `total`");
+    else if (!a.partial && count.total.sum < c.min_total) why.push(`${count.total.sum} tests ran, under min_total ${c.min_total}`);
   }
 
   const list = (title, names) => console.log([`${title}: ${names.length}`, ...names.map((n) => "  " + n)].join("\n"));

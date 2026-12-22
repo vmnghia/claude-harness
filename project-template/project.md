@@ -98,7 +98,10 @@ step and say so; they never guess a value.
 - `known_failures`: for a suite that fails before any change. Put `scripts/test-verdict.cjs` into the
   Tests command, `node .claude/scripts/test-verdict.cjs --cmd '<the real test command>'`: it exits 0
   when the only failures are the recorded ones and the whole suite ran, 1 on a new failure, 2 when
-  the run is broken or incomplete, or red with no failed test to explain it. All six fields are required. For `dotnet test`:
+  the run is broken or incomplete, or red with no failed test to explain it. Even a command that
+  exits 0 gets a 2 when `broken` matches, no test ran, the total is under `min_total`, or the counts
+  differ. Wrap only the one runner the regexes describe, and chain any other command outside:
+  `node .claude/scripts/test-verdict.cjs --cmd 'A' && B`. All six fields are required. For `dotnet test`:
 
   ```json
   "known_failures": {
@@ -116,12 +119,13 @@ step and say so; they never guess a value.
   it. Do not record a flaky test. The regexes see one output line at a time, without colours:
   `failed`'s group 1 is a failed test's name, `summary`'s the runner's count of failures, `total`'s
   its count of tests (several lines are added up), and `broken` is output that means part of the run
-  never happened. `min_total`: run the whole suite, take its total, and set it a little under, by
+  never happened: it must not match a line a good run prints, such as a warning. `min_total`: run the whole suite, take its total, and set it a little under, by
   less than your smallest test project holds, so that losing one project shows. Raise it as the suite
   grows. `--partial` is for a filtered run (the prover's `test_one`): no `min_total`, no list of
   recorded tests that did not fail. `--log <file>` keeps the whole output.
   Not covered: two tests with the same printed name in different projects (one recorded hides the
-  other), a run that loses fewer tests than the margin under `min_total` with no `broken` line,
+  other), a second suite inside `--cmd` (it can be skipped, or fail unseen behind the recorded
+  failures), a run that loses fewer tests than the margin under `min_total` with no `broken` line,
   skipped tests, a needed service that is down, a stale build. A project that wants those checks
   keeps a script of its own around this one. `null` = every failure counts.
 - `packs`: which stack packs `install.sh` installs. `browser` (driving and testing a UI in a real
