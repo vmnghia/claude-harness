@@ -2,7 +2,7 @@
 
 Status: approved by the owner 2026-12-22. The owner picked option A for parts 1 to 4 and
 agreed parts 5 to 8 the same day. A fresh reader checked the draft against the code; its seven
-questions are settled below (§ Calls made after the check). Nothing is built. Paths start with `core/`, `project-template/`
+questions are settled below (§ Calls made after the check). Built on `feat/test-suite-surface`; acceptance item 6 is still open. Paths start with `core/`, `project-template/`
 or `docs/`; an installed project sees `core/` as `.claude/`.
 
 ## Intent
@@ -50,8 +50,9 @@ Part 4 is the one to drop first if the work has to shrink; nothing else depends 
 
 **Declaring it.** A testing guide's row in an index (`rules/project/guides-index.md` or a pack
 index) may have a `Red run` column: `drive` (or no value, as today) or `test`. `test` means: on
-this surface a bug is shown by a failing test, which usually has to be written first. The guide
-itself says how to run one test and how to read its result.
+this surface a bug is shown by a failing test, which usually has to be written first. Any other
+value stops the run with a message that names the row. The guide itself says how to run one test and
+how to read its result.
 
 **Which surface a bug is on.** The one the user was on, when it has a testing guide. When it has none
 and an index lists a guide with `Red run: test`, investigator and Planner use that guide's surface and
@@ -78,12 +79,15 @@ message `expected (unfixed)` should show.
    The lead runs `tree-delta.sh` against the snapshot. Any `code` line → Coder is sent back once
    (`red_sent_back`) to take product code out; a helper, fixture or test-project file the test needs
    stays, and Coder replies `BLOCKED` naming it. That, or a second `code` line → final `BLOCKED`: the
-   owner adds a test file's folder to `test_paths` and resumes.
+   owner adds a test file's folder to `test_paths`, or a file a build rewrites to `generated_paths`,
+   and resumes.
 4. **B6b, red check.** Tester runs the named tests as its testing guide says. `reproduced` needs the
    test to run and fail with the scenario's `expected (unfixed)`. A compile error, a skipped test or
    a missing test is `not_executable`, never red.
-5. The lead records the sha256 of every `test` file the delta lists (tests, helpers, fixtures) as
-   `red_files` in the state block. `repro: REPRODUCED`, then B7.
+5. The lead records the sha256 of every `test` file the delta lists (tests, helpers, fixtures), and of
+   the file of every test the `repro: yes` scenarios name (Coder's `red_tests[].path`), as
+   `red_files` in the state block. The second half covers a test that was in the tree before the
+   snapshot: no delta lists it, and Coder could weaken it in B7 unseen. `repro: REPRODUCED`, then B7.
 
 **When it is not red:**
 
@@ -97,7 +101,8 @@ message `expected (unfixed)` should show.
 - **B6a again** (after a spec fix or a widening): Coder revises the test already in the tree. The
   first `red_snapshot` is kept, so the check still covers everything written since.
 - **`--resume` at `step: red`:** with `red_snapshot` set and test files in the delta, go to B6b;
-  otherwise start B6a. With `repro` settled, complete `red_files` if it is missing, then B7.
+  otherwise start B6a. With `repro` settled, B7; a `REPRODUCED` run without
+  `red_files` first runs the check and completes them.
 - **The owner proceeds without red:** the same question asks whether to keep the unproven test.
   Kept, it is an ordinary test that Coder may change; the recap says it was never seen red.
 
@@ -136,7 +141,9 @@ readiness still reverts the fix and reports a test that no longer notices.
 already use it that way, so the script goes **into the Tests command** and no agent needs a second
 rule.
 
-`core/scripts/test-verdict.cjs [--partial] [--log <file>] --cmd '<the real test command>'` reads:
+`core/scripts/test-verdict.cjs [--partial] [--log <file>] --cmd '<the real test command>'` reads
+`known_failures`. For `--cmd 'dotnet test --logger "console;verbosity=normal"'` (plain `dotnet test`
+prints its counts in another form, which these regexes do not match, so every run would exit 2):
 
 ```json
 "known_failures": {
@@ -236,7 +243,7 @@ listed in `generated_paths`". It is a note, not a finding.
 
 `"prover": {"setup": …, "test_one": …, "siblings": ["../lib-a", "../../group/lib-b"]}`: every repo
 the build reaches by relative path, the siblings' own siblings included, as paths from the project
-root. Without the key, nothing changes.
+root. Without the key, `open` makes the plain worktree as before.
 
 With it, `open` makes a container `.claude/worktrees/prover-<id>/`. Inside it, the worktree and each
 sibling keep the positions they have to one another:
@@ -252,7 +259,13 @@ prover-1a2b3c4d/
   no build outputs. Its uncommitted edits are included, because the owner's own build uses them.
 - Paths, and the layout, resolve from the session root (`--root`), not from `--tree`: a linked
   worktree has no siblings beside it. The worktree's content still comes from `--tree`. Refused, before anything is written: a path that is missing, not the
-  top of a git repo, inside the tree or containing it, or whose common parent is `/`.
+  top of a git repo, inside the tree or containing it, inside or containing another sibling, reached
+  through a symbolic link, or whose common parent is `/`; and a tree whose own path holds a colon, which
+  `GIT_CEILING_DIRECTORIES` cannot hold.
+- `run` and `try` set `GIT_CEILING_DIRECTORIES` to the tree, ahead of the caller's value, with or without
+  siblings: git run above the worktree or in a copy finds no repo, not the owner's. The cost: git started
+  in a subfolder of the real tree finds none either. Without siblings, a tree path with a colon leaves
+  the variable as the caller had it.
 - Nothing is written in a sibling's real folder.
 - `run`, `try` and `close` accept a worktree only inside a container this script recorded. `close`
   and the stale sweep remove the git worktree first, then the container, under today's rules (never

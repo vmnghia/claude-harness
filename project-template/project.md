@@ -83,7 +83,8 @@ step and say so; they never guess a value.
   fails): the worktree lies under your project, and git run above it must not act on your repo.
   Refused, with nothing written: a path that is missing, is not the top of a git repo, is inside or
   contains the project or another sibling, shares only `/` with the project, or goes through a symbolic
-  link (the copy goes where the real folder is, and a build that follows the link would not find it).
+  link (the copy goes where the real folder is, and a build that follows the link would not find it);
+  and any sibling at all when the project's own path holds a colon (git could not be kept off your repo).
   Absent, `null` or `[]` = no copies. Three limits. The copies sit under your project, so a tool that searches upward
   (shared build props, SDK pins, package feeds) finds the project root's files, not those beside the
   real sibling: put the ones the build needs in place in `setup`. The copies are not git repos, and
@@ -119,7 +120,13 @@ step and say so; they never guess a value.
   the run is broken or incomplete, or red with no failed test to explain it. Even a command that
   exits 0 gets a 2 when `broken` matches, no test ran, the total is under `min_total`, or the counts
   differ. Wrap only the one runner the regexes describe, and chain any other command outside:
-  `node .claude/scripts/test-verdict.cjs --cmd 'A' && B`. All six fields are required. For `dotnet test`:
+  `node .claude/scripts/test-verdict.cjs --cmd 'A' && B`. All six fields are required. An example for
+  `dotnet test --logger "console;verbosity=normal"`; the logger is part of it, because plain `dotnet test`
+  prints its counts in another form, which these regexes do not match, and every run would then exit 2:
+
+  ```bash
+  node .claude/scripts/test-verdict.cjs --cmd 'dotnet test --logger "console;verbosity=normal"'
+  ```
 
   ```json
   "known_failures": {
@@ -141,6 +148,9 @@ step and say so; they never guess a value.
   less than your smallest test project holds, so that losing one project shows. Raise it as the suite
   grows. `--partial` is for a filtered run (the prover's `test_one`): no `min_total`, no list of
   recorded tests that did not fail. `--log <file>` keeps the whole output.
+  `RECORDED BUT NOT FAILING` and the names are printed after a whole, unbroken run that passes or has a
+  new failure, when a recorded test did not fail; the verdict stays the same, and the owner then removes
+  the name from the file.
   Not covered: two tests with the same printed name in different projects (one recorded hides the
   other), a second suite inside `--cmd` (it can be skipped, or fail unseen behind the recorded
   failures), a run that loses fewer tests than the margin under `min_total` with no `broken` line,
@@ -198,6 +208,10 @@ formatter). The `runner` agent refuses any step whose first two words match such
 the project's auto-fix scripts here as their own rows (e.g. `Lint (auto-fix) | <script> | | yes`).
 
 ## Dev server
+
+If this project has no dev server because the test suite is the surface: write a testing guide, give its row in
+`rules/project/guides-index.md` a `Surface` and `Red run: test` (`guides/harness-maintenance.md` § Packs,
+Surfaces), and write `none` below.
 
 - URL Tester opens: TODO (e.g. `https://localhost:3000`)
 - Readiness: TODO (how long a cold start takes; what to poll)

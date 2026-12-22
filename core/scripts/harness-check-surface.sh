@@ -398,13 +398,44 @@ if [ "$H" = "$ROOT/core" ]; then
     | node -e 'const j=JSON.parse(require("fs").readFileSync(0,"utf8"));process.exit(j.known_failures===null?0:1)' 2>/dev/null \
     && ok "project template: known_failures, null" || fail "project template lacks \"known_failures\": null"
   SFO=$(tr '\n' ' ' < "$ROOT/project-template/project.md" | sed 's/  */ /g')
-  for SFC in '- `known_failures`:' 'test-verdict.cjs --cmd' '--partial' 'a little under' 'fewer tests than the margin under `min_total`' 'skipped tests' 'a needed service that is down' 'a stale build' 'same printed name' 'chain any other command outside' "--cmd 'A' && B" 'a second suite inside `--cmd`' 'no test ran'; do
+  for SFC in '- `known_failures`:' 'test-verdict.cjs --cmd' '--partial' 'a little under' 'fewer tests than the margin under `min_total`' 'skipped tests' 'a needed service that is down' 'a stale build' 'same printed name' 'chain any other command outside' "--cmd 'A' && B" 'a second suite inside `--cmd`' 'no test ran' '`RECORDED BUT NOT FAILING`' 'the owner then removes'; do
     case "$SFO" in *"$SFC"*) ok "project template documents '$SFC'" ;; *) fail "project template lacks '$SFC'" ;; esac
   done
-  # the worked example is itself a valid key: judge a run with it
-  SFT=$(mktemp -d); mkdir -p "$SFT/.claude/scripts" "$SFT/.claude/hooks/lib" "$SFT/.claude/project"; cp "$H/scripts/test-verdict.cjs" "$SFT/.claude/scripts/" 2>/dev/null; cp "$H/hooks/lib/review-paths.cjs" "$SFT/.claude/hooks/lib/"
-  sfproject "{$(sed -n '/^  ```json$/,/^  ```$/p' "$ROOT/project-template/project.md" | sed '1d;$d')}"; echo Api.Cart.Adds > "$SFT/.claude/project/known-failures.txt"
-  SFO=$(node "$SFT/.claude/scripts/test-verdict.cjs" --cmd 'printf "  Failed Api.Cart.Adds [1 ms]\nTotal tests: 1845\n     Failed: 1\n"; exit 1' 2>&1); sfis "project template: the worked example judges a dotnet run" "$? $(printf '%s\n' "$SFO" | tail -1)" '0 verdict: PASS'
+  # the worked example, its key and its command, against what `dotnet test` prints with each logger (SDK 10, xUnit):
+  # a stub dotnet answers as the logger it is given does, so a sample command without the logger fails here
+  SFT=$(mktemp -d); mkdir -p "$SFT/.claude/scripts" "$SFT/.claude/hooks/lib" "$SFT/.claude/project" "$SFT/bin"; cp "$H/scripts/test-verdict.cjs" "$SFT/.claude/scripts/" 2>/dev/null; cp "$H/hooks/lib/review-paths.cjs" "$SFT/.claude/hooks/lib/"
+  sfproject "{$(sed -n '/^  ```json$/,/^  ```$/p' "$ROOT/project-template/project.md" | sed '1d;$d')}"; printf 'Api.Cart.Adds\nApi.Cart.Parses(s: "C# 1")\n' > "$SFT/.claude/project/known-failures.txt"
+  cat > "$SFT/plain.txt" <<'SFEOF'
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  Api -> /w/bin/Debug/net10.0/Api.dll
+Test run for /w/bin/Debug/net10.0/Api.dll (.NETCoreApp,Version=v10.0)
+A total of 1 test files matched the specified pattern.
+[xUnit.net 00:00:00.16]     Api.Cart.Adds [FAIL]
+[xUnit.net 00:00:00.16]     Api.Cart.Parses(s: "C# 1") [FAIL]
+  Failed Api.Cart.Adds [4 ms]
+  Error Message:
+   Assert.Equal() Failure: Values differ
+Expected: 1
+Actual:   2
+  Stack Trace:
+     at Api.Cart.Adds() in /w/CartTests.cs:line 1
+  Failed Api.Cart.Parses(s: "C# 1") [1 ms]
+  Error Message:
+   Assert.Equal() Failure: Strings differ
+Expected: "x"
+Actual:   "C# 1y"
+  Stack Trace:
+     at Api.Cart.Parses(String s) in /w/CartTests.cs:line 1
+
+Failed!  - Failed:     2, Passed:  1843, Skipped:     0, Total:  1845, Duration: 23 ms - Api.dll (net10.0)
+SFEOF
+  { sed '/^Failed!/d; s/^  Failed Api.Cart.Adds /  Passed Api.Cart.Works [2 ms]\n&/' "$SFT/plain.txt"; printf 'Test Run Failed.\nTotal tests: 1845\n     Passed: 1843\n     Failed: 2\n Total time: 0.6279 Seconds\n'; } > "$SFT/normal.txt"
+  printf '#!/bin/sh\nf=plain; for a in "$@"; do [ "$a" = "console;verbosity=normal" ] && f=normal; done; cat "%s/$f.txt"; exit 1\n' "$SFT" > "$SFT/bin/dotnet"; chmod +x "$SFT/bin/dotnet"
+  SFC=$(grep -oE "node \.claude/scripts/test-verdict\.cjs --cmd 'dotnet test[^']*'" "$ROOT/project-template/project.md" | head -1)
+  SFO=$(cd "$SFT" && PATH="$SFT/bin:$PATH" bash -c "${SFC:-echo no dotnet sample command}" 2>&1); sfis "project template: the sample command and key judge a dotnet run" "$? $(printf '%s\n' "$SFO" | tail -1)" '0 verdict: PASS'
+  SFO=$(cd "$SFT" && PATH="$SFT/bin:$PATH" node .claude/scripts/test-verdict.cjs --cmd 'dotnet test' 2>&1); SFRC=$?
+  case "$SFRC $(printf '%s\n' "$SFO" | tail -1)" in '2 verdict: FAIL ('*'`summary`'*'`total`'*) ok "project template: without the logger the same key gives no verdict, never a pass" ;; *) fail "plain dotnet test output with the template's key: exit $SFRC, '$(printf '%s\n' "$SFO" | tail -1)'" ;; esac
   rm -rf "$SFT"
 else
   echo "  SKIP  the template's known_failures (source repo only)"
@@ -577,11 +608,19 @@ sfpv close --worktree "$SFW"; sfgi "$SFP" worktree remove --force "$SFT/co:lon"
 chmod -R u+w "$SFT"; rm -rf "$SFT"
 if [ "$H" = "$ROOT/core" ]; then
   SFO=$(tr '\n' ' ' < "$ROOT/project-template/project.md" | sed 's/  */ /g')
-  for SFC in '"siblings": ["../lib-a", "../../group/lib-b"]' "siblings' own siblings" '`$PROVER_TREE` in place of `../../..`' 'searches upward' 'git in a copy finds no repo' 'from a folder below it, no repo' 'through a symbolic link' 'is not undone between mutants'; do
+  for SFC in '"siblings": ["../lib-a", "../../group/lib-b"]' "siblings' own siblings" '`$PROVER_TREE` in place of `../../..`' 'searches upward' 'git in a copy finds no repo' 'from a folder below it, no repo' 'through a symbolic link' 'holds a colon' 'is not undone between mutants'; do
     case "$SFO" in *"$SFC"*) ok "project template documents '$SFC'" ;; *) fail "project template lacks '$SFC'" ;; esac
   done
 else
   echo "  SKIP  the template's prover.siblings (source repo only)"
+fi
+if [ "$H" = "$ROOT/core" ]; then   # a project with no dev server is told where to go from the section it leaves empty
+  SFO=$(sed -n '/^## Dev server/,/^## Branches/p' "$ROOT/project-template/project.md" | tr '\n' ' ' | sed 's/  */ /g')
+  for SFC in 'the test suite is the surface' 'testing guide' '`Surface`' '`Red run: test`' 'guides/harness-maintenance.md'; do
+    case "$SFO" in *"$SFC"*) ok "project template § Dev server: '$SFC'" ;; *) fail "project template § Dev server lacks '$SFC'" ;; esac
+  done
+else
+  echo "  SKIP  the template's § Dev server (source repo only)"
 fi
 
 # ---- part 5: lock-gate's default list covers non-JavaScript stacks ----
@@ -643,22 +682,22 @@ sfhas "B7" "$SFO" '`red_files`' '§ The red test'
 SFO=$(sfsec $SFW '^### The red test' '^## ')
 sforder "§ The red test: spec review, gate, snapshot, Coder, check, Tester, sums" "$SFO" 'the spec review, goes out alone' '**Branch gate**' '**B6a. Write the test.**' \
   ' snapshot "$BASE" "$D"' 'tree-delta.sh "$BASE" "$D"' 'RED TEST: write only the tests the repro scenarios name; no fix' '**The check**' 'Only then B6b' '**B6b. Red check.**' '**Seen red.**' '`red_files`'
-sfhas "§ The red test, who is on it" "$SFO" 'no column or an empty cell means `drive`' 'while `repro: pending`' '`--no-test`' 'again after every spec fix'
+sfhas "§ The red test, who is on it" "$SFO" 'no column or an empty cell means `drive`' 'while `repro: pending`' '`--no-test`' 'again after every spec fix' 'Any other value stops the run: final `BLOCKED` naming the row'
 sfhas "§ The red test, B6a" "$SFO" 'Taken once per run' 'Exit 2, or `# no snapshot` as the first line' 'never read as "only tests changed"' 'the spec has been reviewed: read its `repro: yes` scenarios again' 'A `code` line with `red_sent_back: no`' 'leave a helper, fixture or test-project file the test needs' \
   'or Coder'"'"'s `BLOCKED` with a blocker that starts `test file:`' 'add its folder to `test_paths` in `project.md` and `--resume`' \
-  'A `doc` line is allowed' 'No `test` line' 'Coder revises the test already in the tree'
+  'for a file a build rewrites, to list it in `generated_paths`' 'A `doc` line is allowed' 'no test was written or changed' 'Coder revises the test already in the tree'
 sfhas "§ The red test, a missing seam" "$SFO" '`seam:`' 'name another seam that exists' 'or waive the repro' 'Allowing the new seam is not a choice' 'Under `--auto`: final `NEEDS_OWNER`'
 sfhas "§ The red test, B6b" "$SFO" 'run and failed with' 'never red' '`repro_results[]` before the status'
 sfhas "§ The red test, not red" "$SFO" '| `not_executable`, `fault: test`' '`red_test_fix: yes`' '| `not_executable`, `fault: scenario`' '`red_refix: yes`' 'then B6a and B6b again' \
   '| `not_reproduced`' 'widen, proceed or stop' 'counts as `not_reproduced`' 'final `NOT_REPRODUCED`' \
   '| `BUGS_FOUND`: a failure of the run, never a `fault`' 'no `red_*` field changes' '`--resume` runs B6b again'
-sfhas "§ The red test, seen red" "$SFO" 'For every `test` path the last check listed' 'in one write'
+sfhas "§ The red test, seen red" "$SFO" 'For every `test` path the last check listed' 'the file of every test the `repro: yes` scenarios name' '`red_tests[].path`' 'was in the tree before the snapshot' 'in one write'
 sfnot "§ The red test, seen red" "$SFO" 'every path the last check listed'
 sfhas "§ The red test, proceeding without red" "$SFO" 'whether to keep the unproven test' 'never seen red'
 sfhas "§ The red test, the test stays" "$SFO" 'before each Tester resume and before the final block' 'accepts the changed test or has the edit undone' 'Under `--auto` a difference ends the run: final `NEEDS_OWNER`' 'No agent re-proves it red' 'a decision covers one edit' '`.claude/runs/<run-slug>-evidence/red-files/<path>`'
 
 SFO=$(sfsec $SFW '^### Resume' '^## ')
-sfhas "§ Resume" "$SFO" 'with a `test` line in the delta, go to B6b' 'otherwise start B6a' 'the spec review is not repeated' 'from `coding` on, and at `red` in a red-test run' 'with `repro` settled' 'complete `red_files`'
+sfhas "§ Resume" "$SFO" 'with a `test` line in the delta, go to B6b' 'otherwise start B6a' 'the spec review is not repeated' 'from `coding` on, and at `red` in a red-test run' 'with `repro` settled' 'run B6a'"'"'s check, then complete `red_files`'
 SFO=$(sfsec $SFW '^## Tool boundaries' '^## Verification')
 sfhas "§ Tool boundaries" "$SFO" 'the commands its testing guide names' '`rm` of an untracked file Coder created' '`cp` from `red-files/`'
 
@@ -689,7 +728,7 @@ SFO=$(sfsec commands/fix-bug.md '^## What you do NOT do' '')
 sfhas "fix-bug § What you do NOT do" "$SFO" 'Never resume Coder before the spec review and the red run are both back, with one exception' 'before the red test is written'
 
 SFO=$(sfsec agents/coder.md '^### Red test' '^### |^\*\*A blocking')
-sfhas "coder.md § Red test" "$SFO" '`RED TEST`' 'write only the tests' 'no fix' '`red_tests`' '`test_result: red`' 'never bend the test' '`BLOCKED`' '`seam:`' 'Do not edit a file in `red_files`' 'blocking `QUESTION`' 'your own change' 'product code' 'leave a helper, fixture or test-project file the test needs' '`test file:`'
+sfhas "coder.md § Red test" "$SFO" '`RED TEST`' 'write only the tests' 'no fix' '`red_tests`' '`test_result: red`' 'never bend the test' '`BLOCKED`' '`seam:`' 'Do not edit a file in `red_files`' 'blocking `QUESTION`' 'your own change' 'product code' 'leave a helper, fixture or test-project file the test needs' '`test file:`' 'a test that already existed'
 SFO=$(sfsec agents/coder.md '^2\. \*\*Read' '^3\. ')
 sfhas "coder.md step 2" "$SFO" '"the spec is final" message carries `repro: <state>`'
 SFO=$(sfsec agents/coder.md '^## Output' '')
@@ -709,7 +748,7 @@ sfhas "tester.md step 3" "$SFO" 'test suite' 'is `fail`, never `pass`'
 SFO=$(sfsec agents/tester.md '^## What you do NOT do' '^## Output')
 sfhas "tester.md § What you do NOT do" "$SFO" 'commands your testing guide names'
 SFO=$(sfsec agents/tester.md '^## Output' '')
-sfhas "tester.md § Output" "$SFO" 'fault: test | scenario'
+sfhas "tester.md § Output" "$SFO" 'fault: test | scenario' 'on a test suite also BUGS_FOUND'
 
 SFO=$(sfsec agents/planner.md '^1\. \*\*Detect' '^2\. ')
 sfhas "planner.md, a bug spec" "$SFO" '`Red run: test`' 'the tests to be written' 'the failure message'
@@ -718,7 +757,7 @@ sfhas "planner.md step 4" "$SFO" 'In a bug spec' '`stands for: <that surface>`' 
 SFO=$(sfsec agents/incident-investigator.md '^7\. \*\*Repro' '^8\. ')
 sfhas "incident-investigator.md step 7" "$SFO" '`Red run: test`' 'dispatch no `repro-driver`' '`repro: not_run`' 'seam' 'observation' 'the one the user was on when it has a testing guide' '`stands for: <that surface>`' 'covers the affected code'
 SFO=$(sfsec guides/harness-maintenance.md '^- \*\*Surfaces' '^- \*\*harness-check')
-sfhas "harness-maintenance.md, Surfaces" "$SFO" '`Red run`' '`drive`' '`test`' 'an index without either column stays valid' 'stands for'
+sfhas "harness-maintenance.md, Surfaces" "$SFO" '`Red run`' '`drive`' '`test`' 'an index without either column stays valid' 'stands for' 'Any other value stops the run'
 SFO=$(sfsec guides/team-contract.md '^### Per-agent' '^## ')
 sfhas "team-contract.md, payloads" "$SFO" '`test_result: pass\|fail\|n/a\|red`' '`red_tests[]`' '`fault: test \| scenario`' 'a failure of the run, never a `fault`'
 SFO=$(sfsec guides/team-contract.md '^## Unit tests' '^## Message')

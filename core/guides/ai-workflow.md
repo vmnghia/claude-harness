@@ -245,9 +245,9 @@ beginning with no team, and at `planning` with a `spec:` already recorded (a wid
 way) Planner revises the recorded pair, never writes a second one; `spec-review` and `red` restart from B4 with a fresh team; and the
 branch gate is re-run only from `coding` on, and at `red` in a red-test run (one § The red test
 covers, or with `red_snapshot` set). There, at `red`, the spec review is not repeated; after B4 and
-the branch gate, with `repro` settled (`REPRODUCED` or waived), complete `red_files` if a `REPRODUCED`
-run lacks it (§ The red test, step 5) and go to B7. With `repro: pending` and `red_snapshot` set, run
-B6a's check (a stop or a `code` line is handled as B6a says); with a `test` line in the delta, go to
+the branch gate, with `repro` settled (`REPRODUCED` or waived), go to B7; a `REPRODUCED` run that lacks
+`red_files` first: run B6a's check, then complete `red_files` (§ The red test, step 5; `red_tests` is in the
+run document). With `repro: pending` and `red_snapshot` set, run B6a's check (a stop or a `code` line is handled as B6a says); with a `test` line in the delta, go to
 B6b; otherwise start B6a. Every roster id is dead with the old session.
 Re-dispatch Planner (subagent), Coder, Tester and Reviewer fresh, each with the spec, the plan,
 the full `decisions` list and the standby brief; write the new roster; restart the current
@@ -524,8 +524,8 @@ On a surface with `Red run: test` a bug is shown by a failing test, which usuall
 first: Coder writes it, Tester runs it red. This section covers a run while `repro: pending` whose
 spec has at least one `repro: yes` scenario on such a surface. The value is in the surface's row of
 the testing-guide index (`rules/packs/*/index.md`, `rules/project/guides-index.md`): no column or an
-empty cell means `drive`. The lead looks before B5 goes out and again after every spec fix. No other
-run enters this section; one whose repro is already waived (`--no-test` included) does not either.
+empty cell means `drive`. Any other value stops the run: final `BLOCKED` naming the row. The lead looks
+before B5 goes out and again after every spec fix. No other run enters this section; one whose repro is already waived (`--no-test` included) does not either.
 
 The order is B5, the branch gate, B6a, B6b, then B7. B5's text above holds unchanged; B6a and B6b
 replace B6.
@@ -560,9 +560,10 @@ replace B6.
        and reply `BLOCKED`, `test file: <path>`, for it", then the check again.
      - A `code` line with `red_sent_back: yes`, or Coder's `BLOCKED` with a blocker that starts
        `test file:`: final `BLOCKED` naming the paths. It tells the owner, for a file that belongs to
-       the tests, to add its folder to `test_paths` in `project.md` and `--resume`.
-     - A `doc` line is allowed. No `test` line means that no test was written: go on, Tester
-       reports it `not_executable`.
+       the tests, to add its folder to `test_paths` in `project.md` and `--resume`; for a file a build
+       rewrites, to list it in `generated_paths` and `--resume`.
+     - A `doc` line is allowed. No `test` line means that no test was written or changed: go on, Tester
+       runs one that was there already and reports a missing one `not_executable`.
      - Only then B6b.
    - **Coder replies `BLOCKED` with a blocker that starts `seam:`**: the test cannot compile without
      a production seam that does not exist. The owner chooses: name another seam that exists (the lead
@@ -587,7 +588,9 @@ replace B6.
    With several rows in one reply, a `not_executable` that may still be fixed goes first, the
    scenario's before the test's; one B6a then does both, and both flags are set. A widening goes as
    B6 says: B2, B3, B5 on the changed parts, then B6a and B6b again.
-5. **Seen red.** For every `test` path the last check listed (tests, helpers, fixtures), copy the
+5. **Seen red.** For every `test` path the last check listed (tests, helpers, fixtures), and for the
+   file of every test the `repro: yes` scenarios name (Coder's `red_tests[].path`: one that
+   was in the tree before the snapshot is in no delta, and B7 could weaken it unseen), copy the
    file to `.claude/runs/<run-slug>-evidence/red-files/<path>`, so that a later edit can be undone,
    and take its sha256 (`absent` for a deleted file). Then, in one write of the state block,
    `red_files`, `repro: REPRODUCED` and the evidence paths. Then B7.

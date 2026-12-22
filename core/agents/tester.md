@@ -192,7 +192,7 @@ End your reply with exactly one status block:
 ```yaml
 ---
 agent: tester
-status: PASS | BUGS_FOUND             # red check: REPRODUCED | NOT_REPRODUCED, or BUGS_FOUND for a failure of the run
+status: PASS | BUGS_FOUND             # red check: REPRODUCED | NOT_REPRODUCED; on a test suite also BUGS_FOUND, for a failure of the run
 iteration: <test_iter from caller, default 0>
 spec: <path-to-spec>
 payload:

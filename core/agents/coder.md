@@ -155,7 +155,8 @@ work you do before "the spec is final".
   never bend the test to make it fail.
 - Reply `IMPLEMENTED` with `red_tests` (each: `path`, `name`, the failure `message` as printed) and
   `test_result: red` when every named test ran and failed as expected; otherwise `pass` or `fail`,
-  with what happened in `notes`. `red` is allowed only here.
+  with what happened in `notes`. `red` is allowed only here. List every test the scenarios name, also
+  a test that already existed and that you did not change: the lead guards the files you list.
 - If a test cannot compile without a new production seam (a constructor, an interface, a visibility),
   do not add it: reply `BLOCKED` with a blocker that starts `seam:` and names it.
 - Told to take product code out: take out your own change only (or the previous Coder's, when the lead

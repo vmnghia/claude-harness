@@ -122,7 +122,7 @@ core/                 installed to <repo>/.claude/
   hooks/              enforcement + session context; hooks/lib/project-config.cjs reads project.md
   templates/          spec, findings, capture sheet
   scripts/            harness-check, verify-quote, prune-session; review-tree (what a review covers);
-                      prover and tree-delta (readiness)
+                      prover and tree-delta (readiness); test-verdict (a suite with known failures)
   skills/             bundled skills
   vendor/             js-yaml 4.1.0 (MIT), for the quote gate
 packs/<name>/         stack packs (browser, node-ts, react, nextjs); each mirrors .claude/ and

@@ -63,7 +63,8 @@ one stack, and a project installs only the packs it selects.
   `rules/project/guides-index.md` and fills it for that row; a row with no surface is an ordinary
   guide. A testing guide's row may also have a `Red run` column, which says how `/fix-bug` sees a bug
   red there: `drive` (or an empty cell), Tester drives the unfixed app; `test`, a failing test shows
-  it, which Coder writes first ([ai-workflow.md](./ai-workflow.md) § The red test). Such a guide says
+  it, which Coder writes first ([ai-workflow.md](./ai-workflow.md) § The red test). Any other value stops
+  the run, with a message that names the row. A guide with `test` says
   how to run one test and how to read its result. For a bug on a surface with no testing guide it
   stands for that surface (`stands for: <surface>` in the spec), so it also says which code it
   covers when there are several. Both columns are optional: an index without either
