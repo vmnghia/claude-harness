@@ -612,11 +612,11 @@ sforder() { # sforder <where> <text> <token...>: each token comes after the one 
 }
 SFW=guides/ai-workflow.md
 SFO=$(sfsec $SFW '^state:' '^```')
-sfhas "state block" "$SFO" 'red_snapshot: {dir: .claude/runs/<run slug>-red, base: <sha' 'red_test_fix: no | yes' 'red_files: [{path: <path>, sha256: <sum>}]'
+sfhas "state block" "$SFO" 'red_snapshot: {dir: .claude/runs/<run slug>-red, base: <sha' 'red_test_fix: no | yes' 'red_sent_back: no | yes' 'red_files: [{path: <path>, sha256: <sum>}]'
 
 # a run with no such scenario reads what it read before: the switch is one line, and B5, B6 and the branch gate carry no condition
 SFO=$(sfsec $SFW '^\*\*B5\. Spec review\*\* and ' '^\*\*B5\. Spec review\.\*\*')
-sfhas "B5/B6 switch" "$SFO" '**B5. Spec review** and **B6. Red** go out in one message.' '`Red run: test`' '§ The red test'
+sfhas "B5/B6 switch" "$SFO" '**B5. Spec review** and **B6. Red** go out in one message.' 'when `repro: pending` and a `repro: yes` scenario'"'"'s surface has `Red run: test`' '§ The red test'
 SFO=$(sfsec $SFW '^\*\*B5\. Spec review\.\*\*' '^\*\*B7\. Fix')
 sfnot "B5, B6 and the branch gate" "$SFO" '`Red run' 'RED TEST' 'red_snapshot' 'red_test_fix' 'fault:'
 sfhas "branch gate" "$SFO" 'In bug mode the branch gate runs after Red, not at the start' '§ The red test'
@@ -631,19 +631,23 @@ SFO=$(sfsec $SFW '^### The red test' '^## ')
 sforder "§ The red test: spec review, gate, snapshot, Coder, check, Tester, sums" "$SFO" 'the spec review, goes out alone' '**Branch gate**' '**B6a. Write the test.**' \
   ' snapshot "$BASE" "$D"' 'tree-delta.sh "$BASE" "$D"' 'RED TEST: write only the tests the repro scenarios name; no fix' '**The check**' 'Only then B6b' '**B6b. Red check.**' '**Seen red.**' '`red_files`'
 sfhas "§ The red test, who is on it" "$SFO" 'no column or an empty cell means `drive`' 'while `repro: pending`' '`--no-test`' 'again after every spec fix'
-sfhas "§ The red test, B6a" "$SFO" 'Taken once per run' 'Exit 2, or `# no snapshot` as the first line' 'never read as "only tests changed"' 'A `code` line' 'sent back once' '`test_paths`' \
+sfhas "§ The red test, B6a" "$SFO" 'Taken once per run' 'Exit 2, or `# no snapshot` as the first line' 'never read as "only tests changed"' 'the spec has been reviewed: read its `repro: yes` scenarios again' 'A `code` line with `red_sent_back: no`' 'leave a helper, fixture or test-project file the test needs' \
+  'or Coder'"'"'s `BLOCKED` with a blocker that starts `test file:`' 'add its folder to `test_paths` in `project.md` and `--resume`' \
   'A `doc` line is allowed' 'No `test` line' 'Coder revises the test already in the tree'
-sfhas "§ The red test, a missing seam" "$SFO" '`seam:`' 'waive the repro, or change the spec' 'Under `--auto`: final `NEEDS_OWNER`'
+sfhas "§ The red test, a missing seam" "$SFO" '`seam:`' 'name another seam that exists' 'or waive the repro' 'Allowing the new seam is not a choice' 'Under `--auto`: final `NEEDS_OWNER`'
 sfhas "§ The red test, B6b" "$SFO" 'run and failed with' 'never red' '`repro_results[]` before the status'
 sfhas "§ The red test, not red" "$SFO" '| `not_executable`, `fault: test`' '`red_test_fix: yes`' '| `not_executable`, `fault: scenario`' '`red_refix: yes`' 'then B6a and B6b again' \
-  '| `not_reproduced`' 'widen, proceed or stop' 'counts as `not_reproduced`' 'final `NOT_REPRODUCED`'
+  '| `not_reproduced`' 'widen, proceed or stop' 'counts as `not_reproduced`' 'final `NOT_REPRODUCED`' \
+  '| `BUGS_FOUND`: a failure of the run, never a `fault`' 'no `red_*` field changes' '`--resume` runs B6b again'
+sfhas "§ The red test, seen red" "$SFO" 'For every `test` path the last check listed' 'in one write'
+sfnot "§ The red test, seen red" "$SFO" 'every path the last check listed'
 sfhas "§ The red test, proceeding without red" "$SFO" 'whether to keep the unproven test' 'never seen red'
 sfhas "§ The red test, the test stays" "$SFO" 'before each Tester resume and before the final block' 'accepts the changed test or has the edit undone' 'Under `--auto` a difference ends the run: final `NEEDS_OWNER`' 'No agent re-proves it red' 'a decision covers one edit' '`.claude/runs/<run-slug>-evidence/red-files/<path>`'
 
 SFO=$(sfsec $SFW '^### Resume' '^## ')
-sfhas "§ Resume" "$SFO" 'with `red_snapshot` set and a `test` line in the delta, go to B6b' 'otherwise start B6a' 'the spec review is not repeated' 'from `coding` on, and at `red` in a run § The red test covers'
+sfhas "§ Resume" "$SFO" 'with a `test` line in the delta, go to B6b' 'otherwise start B6a' 'the spec review is not repeated' 'from `coding` on, and at `red` in a red-test run' 'with `repro` settled' 'complete `red_files`'
 SFO=$(sfsec $SFW '^## Tool boundaries' '^## Verification')
-sfhas "§ Tool boundaries" "$SFO" 'the commands its testing guide names'
+sfhas "§ Tool boundaries" "$SFO" 'the commands its testing guide names' '`rm` of an untracked file Coder created' '`cp` from `red-files/`'
 
 # the lead's commands, as the guide prints them, on a source tree with an empty diff
 SFT=$(mktemp -d); SFT=$(cd "$SFT" && pwd -P); mkdir -p "$SFT/s/.claude/runs" "$SFT/w/tests" "$SFT/w/src"; cp -r "$H/scripts" "$H/hooks" "$SFT/s/.claude/"
@@ -655,6 +659,11 @@ if [ -n "$SFO" ]; then
   sfred '^ *(BASE|D)=|snapshot'; [ -f "$SFT/s/.claude/runs/2026-01-01-x-red/diff.patch" ] && ok "red test: the guide's snapshot command works on an empty diff" || fail "red test: the guide's snapshot command writes no snapshot"
   printf 't\n' > "$SFT/w/tests/red.ts"; sfis "red test: the guide's check lists the new test, and nothing else" "$(sfred '^ *(BASE|D)=|tree-delta')" $'test\ttests/red.ts'
   printf 'b\n' >> "$SFT/w/src/a.ts"; sfis "red test: the guide's check names code Coder touched" "$(sfred '^ *(BASE|D)=|tree-delta')" $'code\tsrc/a.ts\ntest\ttests/red.ts'
+  # a helper in a folder the harness does not know: refused, then a test once the owner sets test_paths, on the same snapshot
+  printf 'a\n' > "$SFT/w/src/a.ts"; mkdir -p "$SFT/w/Api.UnitTests"; printf 'h\n' > "$SFT/w/Api.UnitTests/Builder.cs"
+  sfis "red test: a helper in an unknown test folder is code without test_paths" "$(sfred '^ *(BASE|D)=|tree-delta')" $'code\tApi.UnitTests/Builder.cs\ntest\ttests/red.ts'
+  printf '```json harness\n{"test_paths": ["Api.UnitTests/**"]}\n```\n' > "$SFT/s/.claude/project.md"
+  sfis "red test: with test_paths the same check passes on --resume" "$(sfred '^ *(BASE|D)=|tree-delta')" $'test\tApi.UnitTests/Builder.cs\ntest\ttests/red.ts'
   rm -rf "$SFT/s/.claude/runs/2026-01-01-x-red"; sfis "red test: a lost snapshot says so on the first line" "$(sfred '^ *(BASE|D)=|tree-delta' | head -1)" '# no snapshot'
 else fail "§ The red test prints no commands for the snapshot and the check"; fi
 rm -rf "$SFT"
@@ -667,7 +676,9 @@ SFO=$(sfsec commands/fix-bug.md '^## What you do NOT do' '')
 sfhas "fix-bug § What you do NOT do" "$SFO" 'Never resume Coder before the spec review and the red run are both back, with one exception' 'before the red test is written'
 
 SFO=$(sfsec agents/coder.md '^### Red test' '^### |^\*\*A blocking')
-sfhas "coder.md § Red test" "$SFO" '`RED TEST`' 'write only the tests' 'no fix' '`red_tests`' '`test_result: red`' 'never bend the test' '`BLOCKED`' '`seam:`' 'Do not edit a file in `red_files`' 'blocking `QUESTION`' 'your own change'
+sfhas "coder.md § Red test" "$SFO" '`RED TEST`' 'write only the tests' 'no fix' '`red_tests`' '`test_result: red`' 'never bend the test' '`BLOCKED`' '`seam:`' 'Do not edit a file in `red_files`' 'blocking `QUESTION`' 'your own change' 'product code' 'leave a helper, fixture or test-project file the test needs' '`test file:`'
+SFO=$(sfsec agents/coder.md '^2\. \*\*Read' '^3\. ')
+sfhas "coder.md step 2" "$SFO" '"the spec is final" message carries `repro: <state>`'
 SFO=$(sfsec agents/coder.md '^## Output' '')
 sfhas "coder.md § Output" "$SFO" 'test_result: pass | fail | n/a | red' 'red_tests:'
 SFO=$(sfsec agents/coder.md '^## Bash whitelist' '^## Team')
@@ -676,7 +687,7 @@ SFO=$(sfsec agents/coder.md '^\*\*Standby in bug mode' '^### ')
 sfhas "coder.md, standby" "$SFO" '`RED TEST`' 'the spec is final'
 
 SFO=$(sfsec agents/tester.md '^### Red check' '^\*\*Bug or decision')
-sfhas "tester.md § Red check" "$SFO" 'does not compile, was skipped or is missing' '`not_executable`, never `reproduced`' '`fault: test`' '`fault: scenario`' 'run and failed with' 'before any fix'
+sfhas "tester.md § Red check" "$SFO" 'does not compile, was skipped or is missing' '`not_executable`, never `reproduced`' '`fault: test`' '`fault: scenario`' 'run and failed with' 'before any fix' 'a failure of the run, never a `fault`'
 sfnot "tester.md § Red check" "$SFO" 'before Coder has touched anything'
 SFO=$(sfsec agents/tester.md '^2\. \*\*' '^3\. \*\*')
 sfhas "tester.md step 2" "$SFO" 'Only a surface that has a dev server'
@@ -689,12 +700,14 @@ sfhas "tester.md § Output" "$SFO" 'fault: test | scenario'
 
 SFO=$(sfsec agents/planner.md '^1\. \*\*Detect' '^2\. ')
 sfhas "planner.md, a bug spec" "$SFO" '`Red run: test`' 'the tests to be written' 'the failure message'
+SFO=$(sfsec agents/planner.md '^4\. \*\*Write' '^5\. ')
+sfhas "planner.md step 4" "$SFO" 'In a bug spec' '`stands for: <that surface>`' 'covers the affected code'
 SFO=$(sfsec agents/incident-investigator.md '^7\. \*\*Repro' '^8\. ')
-sfhas "incident-investigator.md step 7" "$SFO" '`Red run: test`' 'dispatch no `repro-driver`' '`repro: not_run`' 'seam' 'observation'
+sfhas "incident-investigator.md step 7" "$SFO" '`Red run: test`' 'dispatch no `repro-driver`' '`repro: not_run`' 'seam' 'observation' 'the one the user was on when it has a testing guide' '`stands for: <that surface>`' 'covers the affected code'
 SFO=$(sfsec guides/harness-maintenance.md '^- \*\*Surfaces' '^- \*\*harness-check')
-sfhas "harness-maintenance.md, Surfaces" "$SFO" '`Red run`' '`drive`' '`test`' 'an index without either column stays valid'
+sfhas "harness-maintenance.md, Surfaces" "$SFO" '`Red run`' '`drive`' '`test`' 'an index without either column stays valid' 'stands for'
 SFO=$(sfsec guides/team-contract.md '^### Per-agent' '^## ')
-sfhas "team-contract.md, payloads" "$SFO" '`test_result: pass\|fail\|n/a\|red`' '`red_tests[]`' '`fault: test \| scenario`'
+sfhas "team-contract.md, payloads" "$SFO" '`test_result: pass\|fail\|n/a\|red`' '`red_tests[]`' '`fault: test \| scenario`' 'a failure of the run, never a `fault`'
 SFO=$(sfsec guides/team-contract.md '^## Unit tests' '^## Message')
 sfhas "team-contract.md § Unit tests" "$SFO" 'exercises each scenario on its surface, as the testing guide says: the running app, or the test suite where that is the project'"'"'s surface' "Coder's own test run never replaces"
 sfnot "team-contract.md § Unit tests" "$SFO" 'only drives the running app'
@@ -703,7 +716,8 @@ sfhas "bug-fixes.md" "$SFO" 'failing test'
 SFO=$(sfsec rules/verification.md '^# Verification' '^## ')
 sfhas "verification.md" "$SFO" 'the running app, or the test suite where that is the project'"'"'s surface'
 SFO=$(sfsec templates/spec-template.md '^## Test Scenarios' '^## Open')
-sfhas "spec-template.md" "$SFO" '`Red run: test`' 'the failure message'
+sfhas "spec-template.md" "$SFO" '`Red run: test`' 'the failure message' '`stands for: <that surface>`'
+for SFC in CLAUDE.md rules/plugin-skills.md; do sftext "$SFC" 'exercise the running app, or the suite where that is the surface'; done
 # one spelling of each shared name, wherever it is written
 for SFC in guides/ai-workflow.md guides/team-contract.md agents/tester.md; do sftext "$SFC" 'fault: test'; done
 for SFC in guides/ai-workflow.md guides/team-contract.md agents/coder.md; do sftext "$SFC" 'RED TEST' 'red_tests'; done

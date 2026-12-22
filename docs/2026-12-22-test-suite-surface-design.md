@@ -53,6 +53,12 @@ index) may have a `Red run` column: `drive` (or no value, as today) or `test`. `
 this surface a bug is shown by a failing test, which usually has to be written first. The guide
 itself says how to run one test and how to read its result.
 
+**Which surface a bug is on.** The one the user was on, when it has a testing guide. When it has none
+and an index lists a guide with `Red run: test`, investigator and Planner use that guide's surface and
+write which user surface it stands for (`surface: xunit`, `stands for: http`). Of several such guides,
+the one whose guide says it covers the affected code; still unclear, Planner's usual open question.
+No such guide: as today.
+
 **Research.** For a surface with `Red run: test`, incident-investigator dispatches no repro-driver.
 It reports `repro: not_run` with the seam and the observation a failing test should pin. In B2 that
 is not a question for the owner: it stays `repro: pending` for Red. repro-driver does not change.
@@ -70,11 +76,13 @@ message `expected (unfixed)` should show.
    replies with `red_tests: [{path, name, message}]` and `test_result: red`, a new value allowed
    only here.
    The lead runs `tree-delta.sh` against the snapshot. Any `code` line → Coder is sent back once
-   to take it out; again → final `BLOCKED`.
+   (`red_sent_back`) to take product code out; a helper, fixture or test-project file the test needs
+   stays, and Coder replies `BLOCKED` naming it. That, or a second `code` line → final `BLOCKED`: the
+   owner adds a test file's folder to `test_paths` and resumes.
 4. **B6b, red check.** Tester runs the named tests as its testing guide says. `reproduced` needs the
    test to run and fail with the scenario's `expected (unfixed)`. A compile error, a skipped test or
    a missing test is `not_executable`, never red.
-5. The lead records the sha256 of every file the delta lists (tests, helpers, fixtures) as
+5. The lead records the sha256 of every `test` file the delta lists (tests, helpers, fixtures) as
    `red_files` in the state block. `repro: REPRODUCED`, then B7.
 
 **When it is not red:**
@@ -84,11 +92,12 @@ message `expected (unfixed)` should show.
 | `not_executable`, the test is at fault (does not compile, skipped, missing, misnamed) | Coder repairs the test once (`red_test_fix: yes`), then B6b again. A second time counts as `not_reproduced` |
 | `not_executable`, the scenario is at fault | today's rule: the spec is fixed once (`red_refix`), then B6a and B6b again |
 | `NOT_REPRODUCED` | today's choices for the owner: widen, proceed, or stop |
+| a failure of the run (a guide check failed, a service is down) | final `BLOCKED` naming it, no repair spent; `--resume` runs B6b again |
 
 - **B6a again** (after a spec fix or a widening): Coder revises the test already in the tree. The
   first `red_snapshot` is kept, so the check still covers everything written since.
 - **`--resume` at `step: red`:** with `red_snapshot` set and test files in the delta, go to B6b;
-  otherwise start B6a.
+  otherwise start B6a. With `repro` settled, complete `red_files` if it is missing, then B7.
 - **The owner proceeds without red:** the same question asks whether to keep the unproven test.
   Kept, it is an ordinary test that Coder may change; the recap says it was never seen red.
 
@@ -100,7 +109,8 @@ answer.
 Scenarios on a `drive` surface in the same spec are driven in B6b too.
 
 **If the test cannot compile without a new production seam**, Coder replies `BLOCKED` naming the
-seam. The owner chooses: waive the repro, or change the spec. `--auto` ends `NEEDS_OWNER`.
+seam. The owner chooses: waive the repro, or change the spec to name another seam that exists; the
+new seam itself is product code and waits for the red run. `--auto` ends `NEEDS_OWNER`.
 
 **The test stays what was seen red.** In B7 Coder does not edit a file in `red_files`. If it must, it
 asks first (a blocking `QUESTION`). The lead compares the sums before each Tester resume and before

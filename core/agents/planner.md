@@ -93,7 +93,11 @@ requirement. If empty, emit `NEEDS_CLARIFICATION` with
    Always write `surface:`.
    Write each scenario as the testing guide for its surface says: the guide whose `Surface` is
    the scenario's `surface:` (absent: `browser`) in `rules/packs/*/index.md` or
-   `rules/project/guides-index.md`. With none, write the scenario anyway and list
+   `rules/project/guides-index.md`. In a bug spec, when the user's surface has no testing guide and
+   an index lists one with `Red run: test`, use that guide's surface and add the line
+   `stands for: <that surface>` (the user's); of several, the one whose guide says it covers the
+   affected code, and if that is still unclear, ask or record it as step 3 says. With none, write the
+   scenario anyway and list
    `no testing guide for <surface>` under Open Questions. Unit Test Notes: name the changed
    logic that deserves test cases when the project has a test runner
    (`project.md` § Commands); otherwise write exactly `n/a — no test runner`.

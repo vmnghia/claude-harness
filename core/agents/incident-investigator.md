@@ -90,10 +90,14 @@ they are your payload. Every claim carries a label: measured, read, inferred or 
    - Then return `AWAITING_HUMAN` with `action: "paste results into <folder>/results.txt"`
      and `capture_path`.
 7. **Repro**, once the evidence has narrowed the mechanism:
-   - If the index row of the bug's surface says `Red run: test` (the indexes are named below), dispatch
-     no `repro-driver`: a failing test shows the bug there, and `/fix-bug` has it written. Set
-     `repro: not_run` and add to `open` the seam (the function, endpoint or class a test can call) and
-     the observation a failing test should pin, "resolved by the red run, not by the owner".
+   - The bug's surface is the one the user was on when it has a testing guide (the indexes are named
+     below). When it has none and an index lists a guide with `Red run: test`, it is that guide's:
+     write `stands for: <that surface>` (the user's) beside it; of several, the one whose guide says
+     it covers the affected code, and if that is still unclear, name them in `open`.
+   - If its index row says `Red run: test`, dispatch no `repro-driver`: a failing test shows the bug
+     there, and `/fix-bug` has it written. Set `repro: not_run` and add to `open` the surface, the seam
+     (the function, endpoint or class a test can call) and the observation a failing test should pin,
+     "resolved by the red run, not by the owner". Skip the rest of this step.
    - If `.claude/agents/repro-driver.md` still contains a line starting `> **STUB (`, don't
      dispatch; set `repro: not_run` and add "repro-driver not available yet" to `open`.
    - If `.claude/runs/MEASUREMENT-IN-PROGRESS.md` exists and none of its `owner_session:` lines equals the brief's `dispatcher_session`, don't
@@ -101,7 +105,7 @@ they are your payload. Every claim carries a label: measured, read, inferred or 
      dispatcher's own: proceed, and pass the same `dispatcher_session` in the repro brief.
    - Write each repro brief as the testing guide for its surface says: the guide whose `Surface`
      is the brief's `surface:` (absent: `browser`) in `rules/packs/*/index.md` or
-     `rules/project/guides-index.md`. Always write `surface:`: the one the user was on.
+     `rules/project/guides-index.md`. Always write `surface:`: the bug's.
    - Dispatch one `repro-driver` with the **repro brief** below; record its agent id as
      `repro_agent_id`. Wait for its hand-back.
    - Driver `AWAITING_HUMAN` (a block the owner can clear): finish every step that doesn't depend

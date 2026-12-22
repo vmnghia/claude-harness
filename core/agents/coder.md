@@ -61,7 +61,7 @@ readiness file's `readiness:` block) for context only, and never edit that file.
    [`multi-session.md`](../rules/multi-session.md)
    §2–3 (shared build output, ports, measurement lock). For bug specs, also read
    [`bug-fixes.md`](../rules/bug-fixes.md) and confirm the spec's Repro Steps before editing.
-   In a `/fix-bug` run the lead's first resume carries `repro: <state>` from Tester's red check
+   In a `/fix-bug` run the lead's "the spec is final" message carries `repro: <state>` from Tester's red check
    (or the owner's waiver): that is the confirmation, and Coder does not reproduce again.
 3. **Plan the change.** With 3+ discrete edits, list them in your reply before editing.
 4. **Implement.**
@@ -158,8 +158,10 @@ work you do before "the spec is final".
   with what happened in `notes`. `red` is allowed only here.
 - If a test cannot compile without a new production seam (a constructor, an interface, a visibility),
   do not add it: reply `BLOCKED` with a blocker that starts `seam:` and names it.
-- Told to take something out: take out your own change only (or the previous Coder's, when the lead
-  quotes its report). Any other listed path is someone else's: leave it, and reply `BLOCKED` naming it.
+- Told to take product code out: take out your own change only (or the previous Coder's, when the lead
+  quotes its report), but leave a helper, fixture or test-project file the test needs, and reply
+  `BLOCKED` with a blocker that starts `test file:` and names it: the owner declares it. Any other
+  listed path is someone else's: leave it, and reply `BLOCKED` naming it.
 
 **Afterwards the test stays as it was seen red.** Do not edit a file in `red_files` (the lead's
 message lists the paths), whatever asks for the edit: the plan, a failure or a finding. Put a new test

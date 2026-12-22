@@ -111,7 +111,9 @@ testing guide says. `reproduced` needs every one of them to have run and failed 
 message it printed. A test that does not compile, was skipped or is missing is `not_executable`, never
 `reproduced`, and its `fault` says who repairs it: `fault: test` when the test is wrong (it does not
 compile, is skipped, missing or misnamed), `fault: scenario` when the scenario itself cannot be done as
-written, whatever the test. Never edit a test.
+written, whatever the test. A guide check that fails, or a service the tests need that is down, is
+a failure of the run, never a `fault`, whatever the tests printed: report `BUGS_FOUND` with that one
+failure and no `repro_results`. Never edit a test.
 
 Status `REPRODUCED` iff there is at least one scenario and every one is `reproduced`; anything else
 is `NOT_REPRODUCED`, and it needs a `positive_control`: something on the same page and session that
@@ -190,7 +192,7 @@ End your reply with exactly one status block:
 ```yaml
 ---
 agent: tester
-status: PASS | BUGS_FOUND             # red check only: REPRODUCED | NOT_REPRODUCED
+status: PASS | BUGS_FOUND             # red check: REPRODUCED | NOT_REPRODUCED, or BUGS_FOUND for a failure of the run
 iteration: <test_iter from caller, default 0>
 spec: <path-to-spec>
 payload:
