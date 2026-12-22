@@ -29,6 +29,7 @@ by the baseline; a real change hidden by an exclude; a prover that writes in the
 | One sibling copied next to a prover worktree does not build: that sibling references three more, two folders up | measured 2026-12-22 |
 | A private container with all 5 siblings at their relative positions builds and tests: 46.7 s cold, 18.7 s after touching a source, about 10 MB of sibling source, the 5 known failures | measured 2026-12-22 by hand, not through `prover.cjs`; the container sat in a scratch clone's `.claude/worktrees/` |
 | `git status` was clean in all six real repos afterwards | measured, same run |
+| The same through the built `prover.cjs` and `test-verdict.cjs`, on scratch clones with `.claude/` ignored: `open` 0.3 s, the wrapped suite passes in 41 to 64 s cold (5 known failures, 0 new), a mutant on a tested line killed in 16 s, one on an untested line survives in 19 s, nothing left after `close`, the real repos' `git status` unchanged | measured 2026-12-22, twice |
 | The second of those two runs also failed one test that passed in the first | measured once; the cause is not diagnosed, a flaky test is the likely reading |
 | `review-bash-gate.sh` already lets fact-checker pass extra `':(exclude,glob)…'` arguments | measured 2026-12-22 |
 | Every claim below about how agents behave today | read from the files; no flow was run on such a project |
