@@ -48,11 +48,14 @@ The flow keys on whether the project has a test runner: `project.md` § Commands
 "Tests" (and the session hook's `tests=present|absent`, from `test_runner_marker`).
 If it has one:
 
-- **Coder** runs the project's test command before reporting; failures mean the work is
-  not done (`test_result` in payload).
+- **Coder** runs the project's test command before reporting; the Tests command's exit code is the
+  verdict, and failures mean the work is not done (`test_result` in payload).
 - **Reviewer** maps the spec's `Unit Test Notes` to actual cases; uncovered
   changed logic is a finding (severity by impact).
 - **Tester** only drives the running app, through each scenario's surface, either way.
+
+A `.claude/…` path in a `project.md` command is the session root's: call it by absolute path when
+your source tree has none.
 
 If absent: Coder reports `test_result: n/a`; Reviewer may note untested
 logic informationally, never as a blocker.

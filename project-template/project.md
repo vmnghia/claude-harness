@@ -19,6 +19,7 @@ step and say so; they never guess a value.
   "related_repos": null,
   "generated_paths": null,
   "test_paths": null,
+  "known_failures": null,
   "packs": null
 }
 ```
@@ -94,6 +95,34 @@ step and say so; they never guess a value.
   or a project file in `Api.UnitTests/`), as the same kind of list (`["Api.UnitTests/**"]`), refused
   the same way. Readiness then counts a change there as `test`, not as unreviewed code. Markdown stays
   `doc`. `null` = only the names and folders `scripts/tree-delta.sh` knows.
+- `known_failures`: for a suite that fails before any change. Put `scripts/test-verdict.cjs` into the
+  Tests command, `node .claude/scripts/test-verdict.cjs --cmd '<the real test command>'`: it exits 0
+  when the only failures are the recorded ones and the whole suite ran, 1 on a new failure, 2 when
+  the run is broken or incomplete. All six fields are required. For `dotnet test`:
+
+  ```json
+  "known_failures": {
+    "file": ".claude/project/known-failures.txt",
+    "failed": "^  Failed (.+) \\[[^\\]]*\\]$",
+    "summary": "^ *Failed: *(\\d+)",
+    "total": "^ *Total tests: *(\\d+)",
+    "min_total": 1800,
+    "broken": "error (CS|MSB)\\d+|Test Run Aborted"
+  }
+  ```
+
+  `file` (from the project root; keep it under `.claude/project/`, which the prover copies): one test
+  name per line as the runner prints it, a line starting with `#` is a comment; only the owner edits
+  it. Do not record a flaky test. The regexes see one output line at a time, without colours:
+  `failed`'s group 1 is a failed test's name, `summary`'s the runner's count of failures, `total`'s
+  its count of tests (several lines are added up), and `broken` is output that means part of the run
+  never happened. `min_total`: run the whole suite, take its total, and set it a little under, by
+  less than your smallest test project holds, so that losing one project shows. Raise it as the suite
+  grows. `--partial` is for a filtered run (the prover's `test_one`): no `min_total`, no list of
+  recorded tests that did not fail. `--log <file>` keeps the whole output.
+  Not covered: a run that loses fewer tests than the margin under `min_total` with no `broken` line,
+  skipped tests, a needed service that is down, a stale build. A project that wants those checks
+  keeps a script of its own around this one. `null` = every failure counts.
 - `packs`: which stack packs `install.sh` installs. `browser` (driving and testing a UI in a real
   browser), `node-ts` (Node and TypeScript conventions), `react` (React components and hooks),
   `nextjs` (Next.js apps). `null` = every pack, `[]` = core only. `react` requires `node-ts`;

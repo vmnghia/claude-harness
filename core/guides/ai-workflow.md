@@ -351,6 +351,7 @@ rather than discovering it mid-gate.
 8. **Finish.** `step: done`. Recap: spec and plan paths, run-document, case-file and readiness-file
    paths, `changed_files[]`, the three counters, every decision with `by:` and who it applied to,
    the assumptions, the scenarios Tester could not run (not verified, each with its reason),
+   the `RECORDED BUT NOT FAILING` names and each test Coder's `notes` call flaky,
    remaining minors and nits, the readiness note verbatim (for the merge request; never a summary)
    and its open findings, each file `review-tree.sh excluded <base>` prints now, as "changed, not
    reviewed: listed in `generated_paths`",

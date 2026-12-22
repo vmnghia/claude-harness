@@ -244,6 +244,140 @@ else
   echo "  SKIP  the template's generated_paths and test_paths (source repo only)"
 fi
 
+# ---- part 2 (Task 3): test-verdict.cjs judges a suite with known failures ----
+SFT=$(mktemp -d); SFT=$(cd "$SFT" && pwd -P); mkdir -p "$SFT/.claude/scripts" "$SFT/.claude/hooks/lib" "$SFT/.claude/project" "$SFT/cwd" "$SFT/out"
+cp "$H/scripts/test-verdict.cjs" "$SFT/.claude/scripts/" 2>/dev/null; cp "$H/hooks/lib/review-paths.cjs" "$SFT/.claude/hooks/lib/"
+SFTV="$SFT/.claude/scripts/test-verdict.cjs"; SFNAMES="$SFT/.claude/project/known-failures.txt"
+SFKF='{"known_failures": {"file": ".claude/project/known-failures.txt", "failed": "^  Failed (.+) \\[[^\\]]*\\]$", "summary": "^ *Failed: *(\\d+)",
+  "total": "^ *Total tests: *(\\d+)", "min_total": 90, "broken": "error (CS|MSB)\\d+|Test Run Aborted"}}'
+sfkf() { sfproject "$(printf '%s' "$SFKF" | node -e 'const j=JSON.parse(require("fs").readFileSync(0,"utf8"));new Function("k",process.argv[1])(j.known_failures);console.log(JSON.stringify(j))' "$1")"; }   # sfkf <js on k>: the key, changed
+sfrun() { # sfrun <file> <failures the summary counts, - = no summary line> <total> <failed name...>: one test project's output
+  local f="$SFT/out/$1" s="$2" t="$3" n; shift 3
+  { echo 'Starting test execution, please wait...'; for n in "$@"; do printf '  Failed %s [12 ms]\n  Error Message:\n   expected 1\n' "$n"; done
+    echo "Total tests: $t"; [ "$s" = - ] || echo "     Failed: $s"; } >> "$f"
+}
+sftvc() { # sftvc <description> <want exit> <command> <pattern the output has | !pattern it has not>...: flags in SFVF; the verdict is the last line
+  local d="$1" w="$2" c="$3" rc last p bad=""; shift 3
+  SFO=$(cd "$SFT/cwd" && node "$SFTV" ${SFVF:-} --cmd "$c" 2>&1); rc=$?; last=$(printf '%s\n' "$SFO" | tail -1)
+  [ "$rc" = "$w" ] || bad="exit $rc, want $w"
+  case "$w$last" in '0verdict: PASS' | [12]'verdict: FAIL ('?*')') ;; *) bad="$bad; last line '$last'" ;; esac
+  for p in "$@"; do case "$p" in
+    !*) printf '%s\n' "$SFO" | grep -qE -- "${p#!}" && bad="$bad; has '${p#!}'" ;;
+    *) printf '%s\n' "$SFO" | grep -qE -- "$p" || bad="$bad; lacks '$p'" ;;
+  esac; done
+  [ -z "$bad" ] && ok "test-verdict: $d" || fail "test-verdict: $d: ${bad#; }"
+}
+sftv() { local d="$1" w="$2" f="$3" x="$4"; shift 4; sftvc "$d" "$w" "cat '$SFT/out/$f'; exit $x" "$@"; }   # sftv <description> <want exit> <fixture> <the command's exit> <pattern>...
+printf '# fail before any change\r\nApi.Cart.Adds\n\n  Api.Cart.Parses(s: "C# 1")  \n' > "$SFNAMES"; sfproject "$SFKF"
+SFN1=Api.Cart.Adds; SFN2='Api.Cart.Parses(s: "C# 1")'
+sfrun none 0 100; sfrun known 2 100 "$SFN1" "$SFN2"; sfrun new 3 100 "$SFN1" "$SFN2" Api.Cart.Fresh; sfrun onenew 1 100 Api.Cart.Fresh
+sfrun broken 2 100 "$SFN1" "$SFN2"; echo 'src/A.cs(3,1): error CS1002: ; expected' >> "$SFT/out/broken"
+sfrun newbroken 1 100 Api.Cart.Fresh; echo 'Test Run Aborted.' >> "$SFT/out/newbroken"
+sfrun two 2 60 "$SFN1" "$SFN2"; { cat "$SFT/out/two"; echo 'B.cs(1,1): error CS0103: no such name'; } > "$SFT/out/twobroken"
+sfrun twowhole 1 60 "$SFN1"; sfrun twowhole 1 40 "$SFN2"
+sfrun miscount 3 100 "$SFN1" "$SFN2"; sfrun nosummary - 100 "$SFN1" "$SFN2"; sfrun gone 1 100 "$SFN1"; sfrun few 1 3 "$SFN1"
+sed "s/^  Failed.*/  $(printf '\033')[31;1mFailed&$(printf '\033')[0m/; s/Failed  Failed/Failed/; s/\$/$(printf '\r')/" "$SFT/out/known" > "$SFT/out/colour"
+
+sftv "exit 0, no failed name → 0" 0 none 0 '^known failures: 0$' '^new failures: 0$'
+sftv "exit 1, recorded names only, a whole run → 0" 0 known 1 '^known failures: 2$' '^new failures: 0$' "^ +$SFN1\$" '!RECORDED BUT'
+sftv "a new name → 1, named" 1 new 1 '^new failures: 1$' '^ +Api\.Cart\.Fresh$' '^known failures: 2$' '^verdict: FAIL \(1 new failure\)$'
+sftv "exit 0 with an unrecorded failed name → 1" 1 onenew 0 '^ +Api\.Cart\.Fresh$'
+sftv "recorded names and a broken line → 2" 2 broken 1 '^verdict: .*error CS1002' '!RECORDED BUT'
+sftv "exit 0 with recorded names (a pipe hid the exit) in a broken run → 2" 2 broken 0 '^verdict: .*error CS1002'
+sftv "a new name in a broken run → 1, both reasons" 1 newbroken 1 '^verdict: FAIL \(1 new failure; .*Test Run Aborted'
+sftv "two projects, one does not compile, with a broken line → 2" 2 twobroken 1 '^verdict: .*error CS0103'
+sftv "two projects, one does not compile, no broken line → 2" 2 two 1 '^verdict: .*60.*90'
+sftv "two whole projects: summaries and totals add up → 0" 0 twowhole 1 '^known failures: 2$'
+sftv "the summary counts 3, 2 names matched → 2" 2 miscount 1 '^verdict: .*3.*2'
+sftv "exit 1, no summary line → 2" 2 nosummary 1 '^verdict: .*summary'
+sftv "colour codes and CRLF → 0" 0 colour 1 '^known failures: 2$'
+sftv "a recorded name that did not fail → 0, listed" 0 gone 1 '^RECORDED BUT NOT FAILING: 1$' '^ +Api\.Cart\.Parses\(s: "C# 1"\)$'
+sftv "exit 0: every recorded name listed" 0 none 0 '^RECORDED BUT NOT FAILING: 2$'
+sftv "a total under min_total without --partial → 2" 2 few 1 '^verdict: .*3.*90'
+SFVF=--partial; sftv "--partial: no min_total, no RECORDED list → 0" 0 few 1 '^known failures: 1$' '!RECORDED BUT'
+sftv "--partial still needs the counts to agree → 2" 2 miscount 1 '^verdict: .*3.*2'; SFVF=
+sftvc "the command killed by SIGKILL → 2" 2 "cat '$SFT/out/known'; kill -9 \$\$" '^verdict: .*SIGKILL'
+sftvc "a runner killed under the shell (exit 137) → 2" 2 "cat '$SFT/out/known'; bash -c 'kill -9 \$\$'; exit \$?" '^verdict: .*SIGKILL'
+sftvc "names on stderr count" 1 "cat '$SFT/out/onenew' >&2; exit 1" '^ +Api\.Cart\.Fresh$'
+sftvc "stdin is closed" 0 'cat; exit 0'
+SFVF='--log run.log'; sftvc "a new name before 8 MB of output is found; only a 20-line tail is printed" 1 "cat '$SFT/out/onenew'; seq 1 1100000; exit 1" '^ +Api\.Cart\.Fresh$' '^1099981$' '!^1099980$'; SFVF=
+sfis "test-verdict: --log, relative to the current folder, holds the whole output" "$({ cat "$SFT/out/onenew"; seq 1 1100000; } | cksum)" "$(cksum < "$SFT/cwd/run.log" 2>/dev/null)"
+SFS=$SECONDS; sftvc "a process the command left behind does not hold the verdict" 0 "sleep 30 & cat '$SFT/out/known'; exit 1" '^known failures: 2$'
+[ $((SECONDS - SFS)) -lt 15 ] && ok "test-verdict: … and it came within 15 s" || fail "test-verdict waited $((SECONDS - SFS)) s for a left-over process"
+
+# what it cannot read is exit 2 naming it, and the command never runs
+sfcfg() { rm -f "$SFT/cwd/ran"; sftvc "$1 → 2, naming it" 2 "touch ran; cat '$SFT/out/none'" "$2"; [ ! -e "$SFT/cwd/ran" ] || fail "test-verdict: $1: the command ran all the same"; }   # sfcfg <what is wrong> <pattern>
+sfproject '{}'; sfcfg "no known_failures key" 'known_failures'
+sfproject '{"known_failures": null}'; sfcfg "a null key" 'known_failures'
+sfproject '{"known_failures": "x"}'; sfcfg "a key that is no object" 'known_failures'
+sfproject '{"known_failures": {"file": "x",}}'; sfcfg "a block that does not parse" 'project\.md.*does not parse'
+for SFC in file failed summary total min_total broken; do sfkf "delete k.$SFC"; sfcfg "no $SFC" "known_failures\\.$SFC"; done
+for SFC in failed summary total broken; do sfkf "k.$SFC='(['"; sfcfg "an invalid $SFC regex" "known_failures\\.$SFC"; done
+for SFC in failed summary total; do sfkf "k.$SFC='x'"; sfcfg "a $SFC regex without a group" "known_failures\\.$SFC"; done
+sfkf 'k.min_total="90"'; sfcfg "min_total as a string" 'known_failures\.min_total'
+sfkf 'k.file=".claude/project/none.txt"'; sfcfg "a missing names file" 'none\.txt'
+sfproject "$SFKF"
+rm -f "$SFT/.claude/hooks/lib/review-paths.cjs"; sfcfg "no hooks/lib/ beside the script" 'review-paths\.cjs'; cp "$H/hooks/lib/review-paths.cjs" "$SFT/.claude/hooks/lib/"
+SFO=$(node "$SFTV" --cmd 2>&1); sfis "test-verdict: --cmd without a value is exit 2" "$?" 2
+SFO=$(node "$SFTV" --partail --cmd true 2>&1); sfis "test-verdict: an unknown flag is exit 2" "$?" 2
+
+# prover.cjs open brings the session root's harness files into a worktree that lacks them. $SFT is the
+# root; the tree ignores .claude/, and its test prints one recorded failure, plus a new one when lib is changed
+SFR="$SFT/tree"; mkdir -p "$SFR"; sfg init -q; sfg config core.excludesFile /dev/null
+printf '.claude/\n' > "$SFR/.gitignore"; echo good > "$SFR/lib"; echo idle > "$SFR/other"
+printf 'n=1; echo "  Failed Api.Cart.Adds [1 ms]"\ngrep -q good lib || { n=2; echo "  Failed Api.Cart.Lib [1 ms]"; }\necho "Total tests: 95"; echo "Failed: $n"; exit 1\n' > "$SFR/t.sh"
+sfg add -A; sfg commit -qm base
+echo 'shared' > "$SFT/outside"; ln -s ../../outside "$SFT/.claude/project/link"; ln -s nowhere "$SFT/.claude/project/dangling"; ln -s .. "$SFT/.claude/project/loop"
+cp "$H/scripts/prover.cjs" "$SFT/.claude/scripts/"; mkdir -p "$SFT/.claude/runs"; echo x > "$SFT/.claude/runs/r"
+sfsum() { (cd "$SFR" && find . \( -path ./.git -o -path ./.claude/worktrees \) -prune -o -type f -print0 | LC_ALL=C sort -z | xargs -0 cksum; git status --porcelain --ignored | grep -v '^!! \.claude/'; ls -A .claude | grep -vx worktrees); }
+mkdir -p "$SFR/.claude"; SFSUM=$(sfsum)
+sfpv() { SFO=$(node "$SFPV" "$@" 2>/dev/null </dev/null); SFRC=$?; }
+sfj() { printf '%s' "$SFO" | node -e 'const j=JSON.parse(require("fs").readFileSync(0,"utf8"));console.log(process.argv.slice(1).map((k)=>String(j[k])).join(" "))' "$@" 2>/dev/null; }
+sfmut() { printf 'diff --git a/%s b/%s\n--- a/%s\n+++ b/%s\n@@ -1 +1 @@\n-%s\n+bad\n' "$1" "$1" "$1" "$1" "$2" > "$SFT/$1.diff"; }
+sfmut lib good; sfmut other idle; SFCMD="node .claude/scripts/test-verdict.cjs --cmd 'bash t.sh'"
+for SFC in given default; do
+  if [ $SFC = given ]; then SFPV="$H/scripts/prover.cjs"; sfpv open --tree "$SFR" --root "$SFT"; else SFPV="$SFT/.claude/scripts/prover.cjs"; sfpv open --tree "$SFR"; fi
+  SFW=$(sfj worktree)
+  sfis "prover open, --root $SFC: the root's harness files are in the worktree, nothing else of .claude/" "$(ls -A "$SFW/.claude" 2>/dev/null | paste -sd' ') $(ls -A "$SFW/.claude/hooks" 2>/dev/null)" 'hooks project project.md scripts lib'
+  sfpv run --worktree "$SFW" --cmd "$SFCMD"; sfis "prover run, --root $SFC: test-verdict passes on the known failures" "$(sfj exit)" 0
+  sfpv try --worktree "$SFW" --patch "$SFT/lib.diff" --cmd "$SFCMD" --timeout 60; sfis "prover try, --root $SFC: a new failure is killed, clean" "$(sfj result exit clean)" 'killed 1 true'
+  sfpv try --worktree "$SFW" --patch "$SFT/other.diff" --cmd "$SFCMD" --timeout 60; sfis "prover try, --root $SFC: known failures only is survived, clean" "$(sfj result exit clean)" 'survived 0 true'
+  [ $SFC = given ] && { [ -f "$SFW/.claude/project/link" ] && [ ! -L "$SFW/.claude/project/link" ] && [ ! -e "$SFW/.claude/project/loop" ] && [ -z "$(find "$SFW/.claude" -type l)" ]; } \
+    && ok "prover open: a link in the root's files is copied as its content, never as a link out of the worktree"
+  [ $SFC = given ] && [ -n "$(find "$SFW/.claude" -type l 2>/dev/null)$([ -f "$SFW/.claude/project/link" ] || echo x)" ] && fail "prover open: the root's links were not copied as their content"
+  sfpv close --worktree "$SFW"; sfis "prover close, --root $SFC" "$(sfj removed)" true
+done
+sfis "the owner's tree is unchanged by open, run, try and close" "$(sfsum)" "$SFSUM"
+SFPV="$H/scripts/prover.cjs"; mkdir -p "$SFT/bare/.claude/scripts"
+sfpv open --tree "$SFR" --root "$SFT/bare"; SFW=$(sfj worktree); { [ -d "$SFW" ] && [ ! -e "$SFW/.claude" ]; } && ok "prover open: a root without project.md copies nothing" || fail "prover open: a root without project.md: '$SFO', .claude holds '$(ls -A "$SFW/.claude" 2>/dev/null)'"
+sfpv close --worktree "$SFW"
+sfpv open --tree "$SFR" --root "$SFT/none"; sfis "prover open: a --root that does not exist is exit 2" "$SFRC" 2
+printf '!.claude/\n.claude/*\n!.claude/project.md\n!.claude/hooks\n' >> "$SFR/.gitignore"; echo mine > "$SFR/.claude/project.md"; ln -s "$SFT/bare" "$SFR/.claude/hooks"; sfg add -A; sfg commit -qm own
+sfpv open --tree "$SFR" --root "$SFT"; SFW=$(sfj worktree); sfis "prover open: the worktree's own project.md stays, the scripts it lacks come from the root" "$(cat "$SFW/.claude/project.md" 2>/dev/null) $(ls "$SFW/.claude/scripts" 2>/dev/null | paste -sd' ')" 'mine prover.cjs test-verdict.cjs'
+[ ! -e "$SFT/bare/lib" ] && ok "prover open writes nothing through a linked .claude/hooks" || fail "prover open wrote through the worktree's .claude/hooks link"
+sfpv close --worktree "$SFW"
+rm -rf "$SFT"
+
+sftext agents/coder.md 'the exit code is the verdict' 'only new failures' 'run the same command once more' '`test_result: pass`' 'flaky' '`RECORDED BUT NOT FAILING`' 'Never edit the names file'
+sftext guides/team-contract.md "the Tests command's exit code is the verdict" "A \`.claude/…\` path in a \`project.md\` command is the session root's: call it by absolute path when your source tree has none"
+sftext guides/ai-workflow.md '`RECORDED BUT NOT FAILING`' "each test Coder's \`notes\` call flaky"
+if [ "$H" = "$ROOT/core" ]; then
+  sed -n '/^```json harness$/,/^```$/p' "$ROOT/project-template/project.md" | sed '1d;$d' \
+    | node -e 'const j=JSON.parse(require("fs").readFileSync(0,"utf8"));process.exit(j.known_failures===null?0:1)' 2>/dev/null \
+    && ok "project template: known_failures, null" || fail "project template lacks \"known_failures\": null"
+  SFO=$(tr '\n' ' ' < "$ROOT/project-template/project.md" | sed 's/  */ /g')
+  for SFC in '- `known_failures`:' 'test-verdict.cjs --cmd' '--partial' 'a little under' 'fewer tests than the margin under `min_total`' 'skipped tests' 'a needed service that is down' 'a stale build'; do
+    case "$SFO" in *"$SFC"*) ok "project template documents '$SFC'" ;; *) fail "project template lacks '$SFC'" ;; esac
+  done
+  # the worked example is itself a valid key: judge a run with it
+  SFT=$(mktemp -d); mkdir -p "$SFT/.claude/scripts" "$SFT/.claude/hooks/lib" "$SFT/.claude/project"; cp "$H/scripts/test-verdict.cjs" "$SFT/.claude/scripts/" 2>/dev/null; cp "$H/hooks/lib/review-paths.cjs" "$SFT/.claude/hooks/lib/"
+  sfproject "{$(sed -n '/^  ```json$/,/^  ```$/p' "$ROOT/project-template/project.md" | sed '1d;$d')}"; echo Api.Cart.Adds > "$SFT/.claude/project/known-failures.txt"
+  SFO=$(node "$SFT/.claude/scripts/test-verdict.cjs" --cmd 'printf "  Failed Api.Cart.Adds [1 ms]\nTotal tests: 1845\n     Failed: 1\n"; exit 1' 2>&1); sfis "project template: the worked example judges a dotnet run" "$? $(printf '%s\n' "$SFO" | tail -1)" '0 verdict: PASS'
+  rm -rf "$SFT"
+else
+  echo "  SKIP  the template's known_failures (source repo only)"
+fi
+
 # ---- part 5: lock-gate's default list covers non-JavaScript stacks ----
 SFT=$(mktemp -d); mkdir -p "$SFT/.claude/runs" "$SFT/.claude/hooks/lib"; cp "$H/hooks/lib/project-config.cjs" "$SFT/.claude/hooks/lib/"
 printf 'owner_session: X\nowner_name: peer\nexpected_end: 2099-01-01T00:00:00Z\n' > "$SFT/.claude/runs/MEASUREMENT-IN-PROGRESS.md"

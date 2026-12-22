@@ -89,8 +89,12 @@ readiness file's `readiness:` block) for context only, and never edit that file.
      decides.
    - Run the **full** build command; it must pass. A partial step is not a prod-readiness check.
    - **If the project has a test runner** (`project.md` § Commands "Tests", or the session hook
-     says `tests=present`), run the test command; it must pass. Report it as `test_result`.
-     Otherwise report `test_result: n/a`.
+     says `tests=present`), run the test command; the exit code is the verdict, and it must be 0.
+     Report it as `test_result`. Otherwise report `test_result: n/a`.
+     When the command is wrapped in `test-verdict.cjs` and only new failures made it fail (exit 1,
+     no other reason in the `verdict:` line), you may run the same command once more: if it passes,
+     report `test_result: pass` and name the flaky test in `notes`. Copy its
+     `RECORDED BUT NOT FAILING` lines into `notes`. Never edit the names file: the owner does.
    - Do NOT run lint unprompted ([`autonomy.md`](../rules/autonomy.md)); commit hooks and the
      owner cover it. Run it only when the spec explicitly asks.
    - If the spec changed a schema the project generates code from, run the codegen command first.

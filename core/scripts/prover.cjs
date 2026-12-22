@@ -2,7 +2,7 @@
 // prover.cjs <subcommand> …   The test prover's worktree actions (agents/test-prover.md). Every write the
 // prover makes goes through here, into a throwaway worktree, never into the tree it was opened on.
 //
-//   open  --tree <dir>                                          → {"worktree", "id", "ignored", "stale_removed"}
+//   open  --tree <dir> [--root <dir>]                           → {"worktree", "id", "ignored", "stale_removed"}
 //   run   --worktree <dir> --cmd <command> [--timeout <s>] [--touch <file>]
 //                                                               → {"exit", "seconds", "timed_out", "tail", "left_running", "git_dir_changed"}
 //   try   --worktree <dir> --patch <file> --cmd <command> --timeout <s>
@@ -17,6 +17,10 @@
 // non-ignored file, stages the result in the worktree's own index (the clean state), writes the owner record
 // <worktree git dir>/prover.json and deletes the marker. The marker covers a crash between add and record: it
 // says "gitdir": null until add returns, then the worktree's git dir, so it only ever names what add created.
+// Then, when <root>/.claude/project.md exists, it copies project.md, project/, scripts/ and hooks/lib/ from
+// <root>/.claude/, each only when the worktree lacks it: a tree that ignores .claude/ would leave the Tests
+// command without the scripts it calls. --root is the session root, default two folders above this script.
+// They are no part of the clean state's index, and a mutant still cannot touch .claude/.
 // It creates .claude/worktrees/.gitignore holding `*` when that file is absent, so the owner's `git status`
 // does not change; an existing one is never touched, and "ignored" says whether git ignores the worktree.
 // It refuses a .claude or .claude/worktrees that is a symlink (it would write outside the tree). Nothing
@@ -64,7 +68,7 @@ const fs = require("fs"), path = require("path"), cp = require("child_process"),
 const ID_RE = /^prover-[0-9a-f]{8}$/; // the names open makes; nothing else is ever removed
 const LEASE_MS = 60 * 60 * 1000, BEAT_MS = 30 * 1000, TAIL_LINES = 40, KEEP_BYTES = 256 * 1024, RUN_TIMEOUT_S = 900;
 const WRAPPERS = new Set(["sh", "bash", "zsh", "dash", "ksh", "fish", "env", "timeout", "nohup", "bwrap", "sandbox-exec"]);
-const USAGE = "usage: prover.cjs open --tree <dir> | run --worktree <dir> --cmd <command> [--timeout <s>] [--touch <file>] | " +
+const USAGE = "usage: prover.cjs open --tree <dir> [--root <dir>] | run --worktree <dir> --cmd <command> [--timeout <s>] [--touch <file>] | " +
   "try --worktree <dir> --patch <file> --cmd <command> --timeout <s> | close --worktree <dir>";
 // a git variable from the caller's environment would point every git call below at another repo
 for (const k of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_PREFIX"]) delete process.env[k];
@@ -269,8 +273,30 @@ function copyUntracked(tree, wt) {
   }
   return n;
 }
+const HARNESS_FILES = ["project.md", "project", "scripts", "hooks/lib"]; // what a Tests command and its scripts read under .claude/
+function copyHarness(root, wt) { // <root>/.claude/'s HARNESS_FILES into <wt>/.claude/, each only when missing there
+  const from = path.join(root, ".claude"), to = path.join(wt, ".claude");
+  if (!lstat(path.join(from, "project.md"))) return;
+  // links are copied as what they point at: one left as a link could lead a test back to the owner's files.
+  // A dangling one, and one to a folder that holds it (inside: the folders being copied), is left out
+  const copy = (src, dst, inside) => {
+    const r = real(src), st = r && fs.statSync(r);
+    if (!st) return;
+    if (st.isFile()) { fs.mkdirSync(path.dirname(dst), { recursive: true }); fs.copyFileSync(r, dst); return; }
+    if (!st.isDirectory() || inside.some((d) => (d + "/").startsWith(r + "/"))) return;
+    fs.mkdirSync(dst, { recursive: true });
+    for (const n of fs.readdirSync(r)) copy(path.join(r, n), path.join(dst, n), [...inside, r]);
+  };
+  for (const rel of HARNESS_FILES) {
+    const dst = path.join(to, rel), parent = lstat(path.dirname(dst));
+    if (lstat(dst) || (parent && !parent.isDirectory())) continue; // never through a linked .claude/ or hooks/
+    copy(path.join(from, rel), dst, []);
+  }
+}
 function open(a) {
   if (!a.tree) usage("--tree is required");
+  const root = a.root === undefined ? path.resolve(__dirname, "..", "..") : real(a.root);
+  if (!root) usage("--root " + a.root + " does not exist");
   const tree = real(a.tree);
   if (!tree) usage("--tree " + a.tree + " does not exist");
   if (/\/\.claude\/worktrees\/prover-[^/]*(\/|$)/.test(tree + "/")) usage("refused: " + tree + " is inside a prover worktree");
@@ -304,6 +330,7 @@ function open(a) {
     const st = git(wt, ["add", "-A"]), t = git(wt, ["write-tree"]);
     if (!st.ok || !t.ok) throw new Error("recording the clean state: " + (st.err || t.err));
     writeRecord(wt, { id, tree, head: head.out.trim(), untracked_copied: copied, clean_tree: t.out.trim(), owner, gitdir, heartbeat: Date.now(), git_dir: gitDirPrint(wt) });
+    copyHarness(root, wt);
     fs.unlinkSync(marker);
   } catch (e) {
     git(tree, ["worktree", "remove", "--force", wt]); removeDir(base, wt); git(tree, ["worktree", "prune"]);
