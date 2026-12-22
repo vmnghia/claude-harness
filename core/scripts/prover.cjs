@@ -66,10 +66,11 @@
 // run: `bash -c <command>` in the worktree, stdin closed, in its own process group, its environment tagged
 // PROVER_RUN=<id>-<nonce>, and PROVER_TREE set to the real path of the tree the worktree was made from.
 // The worktree lies under that tree, so git run above it (`cd ../..`), or in a sibling's copy, would search upward
-// and act on the owner's repo: run and try set GIT_CEILING_DIRECTORIES to the tree, ahead of the caller's own value,
+// and act on the owner's repo: run and try set GIT_CEILING_DIRECTORIES to <tree>/.claude and the tree, ahead of the caller's own value,
 // and git there finds no repo. The cost: a command that starts git in a subfolder of the real tree
 // (`git -C "$PROVER_TREE/src"`) finds none either; from "$PROVER_TREE" itself it works, as git never applies a
-// ceiling to the folder it starts in. A tree path with a colon cannot be in the list: the variable is then left as
+// ceiling to the folder it starts in. .claude is in the list because it can be a git repo of its own: git below it
+// must not act on that one either, but git started in .claude itself still finds it. A tree path with a colon cannot be in the list: the variable is then left as
 // the caller had it (and siblings are refused, above). On timeout the group gets SIGTERM, then SIGKILL. After any exit the group is killed
 // and waited for, and on Linux every process carrying this worktree's tag is killed too (the tag survives
 // setsid and double forks; a process the prover did not start never carries it); left_running counts what
@@ -549,8 +550,9 @@ function tailOf(buf) {
 function exec({ wt, tree, container }, cmd, timeoutS) {
   const id = idOf(container), tag = id + "-" + crypto.randomBytes(4).toString("hex");
   const env = { ...process.env, PROVER_RUN: tag, PROVER_TREE: tree };
-  // the tree: git started in any folder between it and the worktree, or in a copy, stops below it and finds no repo
-  if (!tree.includes(path.delimiter)) env.GIT_CEILING_DIRECTORIES = [tree, process.env.GIT_CEILING_DIRECTORIES].filter((d) => d !== undefined).join(path.delimiter);
+  // both: git started in a folder above the worktree, or in a copy, stops below .claude, which can be a repo itself; git
+  // started in .claude has only the tree to stop it (a ceiling never applies to the start folder)
+  if (!tree.includes(path.delimiter)) env.GIT_CEILING_DIRECTORIES = [path.join(tree, ".claude"), tree, process.env.GIT_CEILING_DIRECTORIES].filter((d) => d !== undefined).join(path.delimiter);
   sweep(id); // what a dead run left running must not race this one
   return new Promise((resolve) => {
     const t0 = process.hrtime.bigint();

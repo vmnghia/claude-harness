@@ -514,7 +514,7 @@ for SFC in "$SFP" "$SFT/far/wt"; do
   sfis "siblings, --tree $SFN: the same under try, where git works in the worktree" "$(sfj result clean) $(cat "$SFC/f")" 'survived true owner-edit'; echo owner-edit > "$SFC/f"
   sfpv run --worktree "$SFW" --cmd 'git status --porcelain >/dev/null && cd .claude && git rev-parse --show-toplevel'; sfis "siblings, --tree $SFN: git works in the worktree and its folders" "$(sfj exit tail)" "0 $SFW"
   export GIT_CEILING_DIRECTORIES=/zz; sfpv run --worktree "$SFW" --cmd 'printf %s "$GIT_CEILING_DIRECTORIES"'; unset GIT_CEILING_DIRECTORIES
-  sfis "siblings, --tree $SFN: GIT_CEILING_DIRECTORIES is the tree, then the caller's value" "$(sfj tail)" "$SFC:/zz"
+  sfis "siblings, --tree $SFN: GIT_CEILING_DIRECTORIES is .claude/, the tree, then the caller's value" "$(sfj tail)" "$SFC/.claude:$SFC:/zz"
   if [ "$SFC" = "$SFP" ]; then
     sfgi "$SFP" worktree add -q --detach "$SFK/g1/hand"; SFN2=
     for SFD in "$SFK" "$SFK/g1" "$SFK/g1/lib-a" "$SFW/.claude" "$SFK/g1/hand"; do sfpv close --worktree "$SFD"; SFN2="$SFN2$SFRC"; done
@@ -589,7 +589,7 @@ for SFC in null '[]'; do
   sfsib "$SFC"; sfpv open --tree "$SFP" --root "$SFP"; SFW=$(sfj worktree)
   sfis "siblings $SFC: the container is the worktree, and open's reply has no new key" "$SFW $(printf '%s' "$SFO" | node -e 'console.log(Object.keys(JSON.parse(require("fs").readFileSync(0,"utf8"))).join(" "))' 2>/dev/null)" "$SFWT/prover-$(sfj id) worktree id ignored stale_removed"
   sfpv run --worktree "$SFW" --cmd 'printf %s "$PROVER_TREE"'; sfis "siblings $SFC: PROVER_TREE is the tree" "$(sfj tail)" "$SFP"
-  sfpv run --worktree "$SFW" --cmd 'printf %s "${GIT_CEILING_DIRECTORIES-unset}"'; sfis "siblings $SFC: GIT_CEILING_DIRECTORIES is the tree" "$(sfj tail)" "$SFP"
+  sfpv run --worktree "$SFW" --cmd 'printf %s "${GIT_CEILING_DIRECTORIES-unset}"'; sfis "siblings $SFC: GIT_CEILING_DIRECTORIES is .claude/ and the tree" "$(sfj tail)" "$SFP/.claude:$SFP"
   # the worktree lies three folders below the tree: git run above it must not reach the owner's repo either
   for SFD in .. ../..; do
     echo owner-edit > "$SFP/f"; sfpv run --worktree "$SFW" --cmd "cd $SFD && git reset -q --hard"
@@ -598,6 +598,21 @@ for SFC in null '[]'; do
   sfpv run --worktree "$SFW" --cmd 'git rev-parse --show-toplevel; git -C "$PROVER_TREE" rev-parse --show-toplevel; mkdir -p s && git -C s rev-parse --show-toplevel'
   sfis "siblings $SFC: git finds the worktree from it and its folders, and the tree from the tree itself" "$(sfj exit tail)" "0 $SFW"$'\n'"$SFP"$'\n'"$SFW"
   sfpv close --worktree "$SFW"; sfis "siblings $SFC: close" "$(sfj removed) $(sfleft "$SFP")" 'true '
+done
+# .claude/ can be a git repo of its own: git run below it must not act on that one either. From .claude/ itself git finds
+# it, as no ceiling applies to the folder git starts in: pinned with rev-parse, so that the header's limit stays true
+sfrepo "$SFP/.claude"
+for SFC in null "$SFSIBS"; do
+  sfsib "$SFC"; sfpv open --tree "$SFP" --root "$SFP"; SFW=$(sfj worktree)
+  if [ "$SFC" = null ]; then SFN="no siblings"; SFDS=".."; SFD2=../..; else SFN="siblings"; SFDS="../lib-a ../../g2/lib-b .. ../.. ../../.."; SFD2=../../../..; fi
+  for SFD in $SFDS; do
+    echo owner-edit > "$SFP/.claude/project/names"; sfpv run --worktree "$SFW" --cmd "cd $SFD && git reset -q --hard"
+    sfis ".claude/ is a repo, $SFN: git reset --hard in $SFD finds no repo, the edit in .claude/ stays" "$(sfj exit) $(cat "$SFP/.claude/project/names")" '128 owner-edit'
+    sfsib "$SFC"   # a reset that got through took project.md back too
+  done
+  sfpv run --worktree "$SFW" --cmd "git status --porcelain >/dev/null && git rev-parse --show-toplevel && git -C .claude rev-parse --show-toplevel && git -C $SFD2 rev-parse --show-toplevel"
+  sfis ".claude/ is a repo, $SFN: git works in the worktree; from .claude/ itself it finds that repo" "$(sfj exit tail)" "0 $SFW"$'\n'"$SFW"$'\n'"$SFP/.claude"
+  sfpv close --worktree "$SFW"
 done
 # a colon splits the ceiling list, so such a tree cannot be named in it: without siblings the prover works as before
 sfsib null; sfgi "$SFP" worktree add -q --detach "$SFT/co:lon"; sfpv open --tree "$SFT/co:lon" --root "$SFP"; SFW=$(sfj worktree)

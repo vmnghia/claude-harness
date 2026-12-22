@@ -80,7 +80,8 @@ step and say so; they never guess a value.
   The worktree is then deeper than three folders: in `setup`, write `$PROVER_TREE` in place of `../../..`.
   It is the real tree's path, set for every command the prover runs, with or without `siblings`.
   Git run from `$PROVER_TREE` finds your repo; from a folder below it, no repo (`git -C "$PROVER_TREE/src"`
-  fails): the worktree lies under your project, and git run above it must not act on your repo.
+  fails): the worktree lies under your project, and git run above it must not act on your repo, nor on
+  one that `.claude/` itself is (only git started in `.claude/` itself finds that one).
   Refused, with nothing written: a path that is missing, is not the top of a git repo, is inside or
   contains the project or another sibling, shares only `/` with the project, or goes through a symbolic
   link (the copy goes where the real folder is, and a build that follows the link would not find it);

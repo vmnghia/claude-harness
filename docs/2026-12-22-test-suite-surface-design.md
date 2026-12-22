@@ -262,8 +262,10 @@ prover-1a2b3c4d/
   top of a git repo, inside the tree or containing it, inside or containing another sibling, reached
   through a symbolic link, or whose common parent is `/`; and a tree whose own path holds a colon, which
   `GIT_CEILING_DIRECTORIES` cannot hold.
-- `run` and `try` set `GIT_CEILING_DIRECTORIES` to the tree, ahead of the caller's value, with or without
-  siblings: git run above the worktree or in a copy finds no repo, not the owner's. The cost: git started
+- `run` and `try` set `GIT_CEILING_DIRECTORIES` to `<tree>/.claude` and the tree, ahead of the caller's
+  value, with or without siblings: git run above the worktree or in a copy finds no repo, neither the
+  owner's nor one that `.claude/` itself is. From `.claude/` itself git still finds that second one, as a
+  ceiling never applies to the folder git starts in. The cost: git started
   in a subfolder of the real tree finds none either. Without siblings, a tree path with a colon leaves
   the variable as the caller had it.
 - Nothing is written in a sibling's real folder.
