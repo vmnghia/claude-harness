@@ -3163,6 +3163,11 @@ echo "== 5n. Readiness (2026-12-10) =="
 # owner's tree after every step: its status, its branches and a checksum of every file outside .git.
 PV="$H/scripts/prover.cjs"; TPA="$AG/test-prover.md"
 check "scripts/prover.cjs exists" test -f "$PV"
+# prover.cjs reads the project.md two folders above itself. Run a copy from an install that has none, or an
+# adopter's own keys (prover.siblings puts the worktree deeper) decide these fixtures (acceptance, 2026-12-22)
+PVI=$(mktemp -d); mkdir -p "$PVI/.claude/scripts" "$PVI/.claude/hooks/lib"
+cp "$PV" "$PVI/.claude/scripts/" 2>/dev/null; cp "$H/hooks/lib/review-paths.cjs" "$PVI/.claude/hooks/lib/" 2>/dev/null
+PV="$PVI/.claude/scripts/prover.cjs"
 PVX=$(mktemp -d); PVT="$PVX/tree"; mkdir -p "$PVT"; PVT=$(cd "$PVT" && pwd -P); PVLIVE=""
 git -C "$PVT" init -q; git -C "$PVT" config user.email hc@local; git -C "$PVT" config user.name harness-check
 printf 'function add(a, b) {\n  return a + b;\n}\nfunction mul(a, b) {\n  return a * b;\n}\nmodule.exports = { add, mul };\n' > "$PVT/lib.js"
@@ -3435,7 +3440,7 @@ pv open --tree "$PVT3"
 { [ "$(pvex)" = "$PVEX0" ] && [ "$(cat "$PVT/.claude/worktrees/.gitignore" 2>/dev/null)" = '*' ]; } \
   && ok "the repo's .git/info/exclude is byte-identical; .claude/worktrees/.gitignore holds '*'" || fail "info/exclude $([ "$(pvex)" = "$PVEX0" ] && echo unchanged || echo CHANGED), .claude/worktrees/.gitignore '$(cat "$PVT/.claude/worktrees/.gitignore" 2>/dev/null)'"
 [ -n "$PVLIVE" ] && kill "$PVLIVE" 2>/dev/null
-git -C "$PVT" worktree prune 2>/dev/null; rm -rf "$PVX"
+git -C "$PVT" worktree prune 2>/dev/null; rm -rf "$PVX" "$PVI"; PV="$H/scripts/prover.cjs"
 # the agent: four tools, loads everything, names the script for every worktree action
 if [ -f "$TPA" ]; then ok "agents/test-prover.md exists"; else fail "agents/test-prover.md is missing"; fi
 [ "$(tools_of "$TPA" 2>/dev/null)" = "Read, Grep, Glob, Bash" ] && ok "test-prover tools are exactly Read, Grep, Glob, Bash" || fail "test-prover tools are '$(tools_of "$TPA" 2>/dev/null)', want 'Read, Grep, Glob, Bash'"
