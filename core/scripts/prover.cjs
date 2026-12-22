@@ -2,7 +2,7 @@
 // prover.cjs <subcommand> …   The test prover's worktree actions (agents/test-prover.md). Every write the
 // prover makes goes through here, into a throwaway worktree, never into the tree it was opened on.
 //
-//   open  --tree <dir> [--root <dir>]                           → {"worktree", "id", "ignored", "stale_removed"}
+//   open  --tree <dir> [--root <dir>]                           → {"worktree", "id", "ignored", "stale_removed"[, "siblings"]}
 //   run   --worktree <dir> --cmd <command> [--timeout <s>] [--touch <file>]
 //                                                               → {"exit", "seconds", "timed_out", "tail", "left_running", "git_dir_changed"}
 //   try   --worktree <dir> --patch <file> --cmd <command> --timeout <s>
@@ -10,7 +10,8 @@
 //   close --worktree <dir>                                      → {"removed": true}; a locked worktree, or one without a record, is left alone
 //
 // Each prints one JSON object. Exit 0, also when the action failed ({"error": …}); exit 2 for wrong usage,
-// including a --worktree that is not a linked git worktree at <tree>/.claude/worktrees/prover-<id> (real path).
+// including a --worktree that is not a linked git worktree at <tree>/.claude/worktrees/prover-<id> (real path),
+// or inside that folder when open recorded it there (siblings, below).
 //
 // open: removes stale prover worktrees of the tree (below), writes the marker .claude/worktrees/.prover-<id>.json,
 // then `git worktree add --detach` at HEAD, applies `git diff HEAD --binary`, copies every untracked,
@@ -33,17 +34,31 @@
 // a core.hooksPath outside the git dir is not watched, and a write by another session during the call is
 // reported as if the call made it.
 //
+// Siblings: a build that reaches other repos by relative path names them in project.md's prover.siblings, as
+// paths from --root. prover-<id> is then a container, not a worktree: in it the worktree and a copy of each
+// sibling keep the positions the root and the siblings have to one another, counted from their deepest common
+// folder. A copy is the sibling's working tree as it is now (git ls-files: tracked and untracked, not ignored;
+// a submodule or nested repo is skipped), and nothing is written in the real one. open reports
+// "siblings": [{path, files, bytes}]. Refused (exit 2) before anything is written, by real path: a missing path, one
+// that is not the top of a git repo, one inside or containing the tree, the root or another sibling, a common
+// folder that is /, and a project.md block that does not parse. Without the key the container is the worktree.
+// A container goes as a whole, after git removed its worktree, never through a link in it, and never while it
+// holds a locked worktree. Its marker is written before the folder, carries a random "stamp", and the folder's
+// first file, .prover-stamp, repeats it: that pair, or the record of the worktree inside, is what makes a
+// container ours. close and the sweep write the marker again before they remove one, and delete the stamp last,
+// so a crash at any point leaves a container the next open can remove (an empty one needs no stamp).
+//
 // Owner: the script runs once per subcommand from an agent's Bash tool, so its own pid and its shell's are
 // dead as soon as it returns. The owner is the nearest ancestor that is not a shell or a wrapper (bash,
 // sh, env, timeout, bwrap…): the Claude Code session that runs the agent. It is recorded with its start
 // time (a reused pid is not the owner). A session can outlive an agent that was stopped mid-run, so run
 // and try also refresh a heartbeat (every 30 s while a command runs; every subcommand beats once). A
 // worktree is stale when its owner is gone or its heartbeat is older than LEASE_MS; the next open removes it. Only a worktree named
-// prover-<8 hex> whose .git points at the git dir its record or marker names is ever removed, never a locked one:
+// prover-<8 hex> whose .git points at the git dir its record or marker names, or a container of ours, is ever removed, never a locked one:
 // .claude/worktrees/ is shared with Claude Code's own worktrees and with anything a person puts there.
 //
 // run: `bash -c <command>` in the worktree, stdin closed, in its own process group, its environment tagged
-// PROVER_RUN=<id>-<nonce>. On timeout the group gets SIGTERM, then SIGKILL. After any exit the group is killed
+// PROVER_RUN=<id>-<nonce>, and PROVER_TREE set to the real path of the tree the worktree was made from. On timeout the group gets SIGTERM, then SIGKILL. After any exit the group is killed
 // and waited for, and on Linux every process carrying this worktree's tag is killed too (the tag survives
 // setsid and double forks; a process the prover did not start never carries it); left_running counts what
 // still remains (want 0). The same sweep runs before a command, and before open removes a stale worktree.
@@ -80,6 +95,7 @@ function out(obj, code = 0) {
   process.exit(code);
 }
 const real = (p) => { try { return fs.realpathSync(p); } catch (e) { return null; } };
+const holds = (d, p) => { const rel = path.relative(d, p); return rel !== ".." && !rel.startsWith("../"); }; // d is p, or above it
 const lstat = (p) => { try { return fs.lstatSync(p); } catch (e) { return null; } };
 
 function git(cwd, args, input) {
@@ -97,19 +113,29 @@ function worktreeEntries(tree) { // [{path (real), locked}], the main worktree f
 const worktreeList = (tree) => worktreeEntries(tree).map((e) => e.path);
 
 // --- the worktree check: every subcommand that takes --worktree goes through it -------------------------
-function resolveWorktree(arg) {
+const CONTAINER_RE = /^prover-[A-Za-z0-9._-]+$/;
+function containerOf(p) { // the nearest <tree>/.claude/worktrees/prover-* folder at or above p, or null
+  for (let d = p; d !== path.dirname(d); d = path.dirname(d)) {
+    const parent = path.dirname(d);
+    if (CONTAINER_RE.test(path.basename(d)) && path.basename(parent) === "worktrees" && path.basename(path.dirname(parent)) === ".claude") return d;
+  }
+  return null;
+}
+const idOf = (container) => path.basename(container).slice("prover-".length);
+function resolveWorktree(arg) { // {wt, tree, container}: the container is the worktree itself unless open copied siblings beside it
   if (!arg) usage("--worktree is required");
   const wt = real(arg);
   if (!wt) usage("--worktree " + arg + " does not exist");
-  const parent = path.dirname(wt), dot = path.dirname(parent), tree = path.dirname(dot);
-  if (!/^prover-[A-Za-z0-9._-]+$/.test(path.basename(wt)) || path.basename(parent) !== "worktrees" || path.basename(dot) !== ".claude")
-    usage("refused: " + wt + " is not a <tree>/.claude/worktrees/prover-* folder");
+  const container = containerOf(wt);
+  if (!container) usage("refused: " + wt + " is not a <tree>/.claude/worktrees/prover-* folder");
+  const tree = path.dirname(path.dirname(path.dirname(container)));
   const top = git(tree, ["rev-parse", "--show-toplevel"]), wtop = git(wt, ["rev-parse", "--show-toplevel"]);
   if (!top.ok || real(top.out.trim()) !== tree) usage("refused: " + tree + " is not the top of a git work tree");
   if (!wtop.ok || real(wtop.out.trim()) !== wt) usage("refused: " + wt + " is not the top of a git worktree");
   const list = worktreeList(tree);
   if (!list.includes(wt) || list[0] === wt) usage("refused: " + wt + " is not a linked worktree of " + tree);
-  return { wt, tree };
+  if (wt !== container && !recordedIn(wt, container)) usage("refused: " + wt + " is not the worktree open recorded for " + container);
+  return { wt, tree, container };
 }
 
 // --- owner record, heartbeat, lock ---------------------------------------------------------------------
@@ -197,30 +223,86 @@ function gitdirOf(wt) { // the git dir a worktree's .git file points at (real pa
   const g = path.resolve(wt, m[1].trim());
   return real(g) || g;
 }
+function recordedIn(wt, container) { // the record of the worktree open made inside this container, or null
+  const rec = lstat(wt) && readRecord(wt);
+  return rec && rec.id === idOf(container) && rec.container === container && rec.gitdir === gitdirOf(wt) ? rec : null;
+}
+function staleRecord(rec) { // why the owner no longer needs it, or null
+  if (!alive(rec.owner)) return "owner process " + (rec.owner && rec.owner.pid) + " is gone";
+  if (Date.now() - (rec.heartbeat || 0) > LEASE_MS) return "no heartbeat for " + LEASE_MS / 60000 + " minutes";
+  return null;
+}
+function staleMarker(m) {
+  if (!alive(m.owner)) return "open was interrupted (marker owner " + (m.owner && m.owner.pid) + " is gone)";
+  if (Date.now() - (m.created || 0) > LEASE_MS) return "open was interrupted (marker older than " + LEASE_MS / 60000 + " minutes)";
+  return null;
+}
 function judge(wt, base, registered) { // null = keep; {why, dir} = stale: dir false means only the marker goes
-  const id = path.basename(wt).slice("prover-".length), gd = gitdirOf(wt);
+  const id = idOf(wt), gd = gitdirOf(wt);
   const rec = registered ? readRecord(wt) : null; // an unregistered folder would resolve to the owner's .git
   if (rec && rec.id === id && (!rec.gitdir || rec.gitdir === gd)) {
-    if (!alive(rec.owner)) return { why: "owner process " + (rec.owner && rec.owner.pid) + " is gone", dir: true };
-    if (Date.now() - (rec.heartbeat || 0) > LEASE_MS) return { why: "no heartbeat for " + LEASE_MS / 60000 + " minutes", dir: true };
-    return null;
+    const why = staleRecord(rec);
+    return why && { why, dir: true };
   }
   const m = readJson(markerPath(base, id));
   if (!m) return null; // neither record nor marker: not ours, never removed
-  let why = null;
-  if (!alive(m.owner)) why = "open was interrupted (marker owner " + (m.owner && m.owner.pid) + " is gone)";
-  else if (Date.now() - (m.created || 0) > LEASE_MS) why = "open was interrupted (marker older than " + LEASE_MS / 60000 + " minutes)";
-  if (!why) return null;
-  return { why, dir: !!m.gitdir && m.gitdir === gd }; // the folder goes only when it is the worktree add created
+  const why = staleMarker(m);
+  return why && { why, dir: !!m.gitdir && m.gitdir === gd }; // the folder goes only when it is the worktree add created
 }
 function removeDir(base, wt) { // only a real folder named prover-<8 hex> directly in <tree>/.claude/worktrees
   const st = lstat(wt);
   if (st && st.isDirectory() && !st.isSymbolicLink() && path.dirname(wt) === base && ID_RE.test(path.basename(wt))) fs.rmSync(wt, { recursive: true, force: true });
 }
+
+// --- containers: a worktree with its siblings' copies (header, Siblings) -------------------------------
+const STAMP = ".prover-stamp"; // a container's first file and the last one removed: the marker's "stamp" value
+function stampOf(container) {
+  const f = path.join(container, STAMP), st = lstat(f);
+  try { return st && st.isFile() ? fs.readFileSync(f, "utf8") : null; } catch (e) { return null; }
+}
+const isEmpty = (d) => { try { return fs.readdirSync(d).length === 0; } catch (e) { return false; } };
+function judgeContainer(container, base, inside) { // as judge, for a folder that is no worktree itself; whole: it goes by removeContainer; inside: the registered worktrees in it
+  const own = inside.map((e) => recordedIn(e.path, container)).find(Boolean);
+  if (own) { const why = staleRecord(own); return why && { why, dir: true, whole: true }; }
+  const m = readJson(markerPath(base, idOf(container)));
+  if (!m || !m.stamp) return judge(container, base, false);
+  const why = staleMarker(m); // ours when the stamps agree; empty: killed before the stamp, or after the stamp went
+  const ours = m.container === container && (stampOf(container) === m.stamp || isEmpty(container));
+  return why && { why, dir: ours, whole: ours };
+}
+function removeContainer(tree, base, container) { // null when it is gone, else why it is still there. The caller has settled that it is ours
+  const id = idOf(container), marker = markerPath(base, id), st = lstat(container);
+  if (!st || !st.isDirectory() || path.dirname(container) !== base || !ID_RE.test(path.basename(container))) return container + " is not a prover container";
+  const all = worktreeEntries(tree), inside = all.filter((e) => holds(container, e.path));
+  if (!all.length) return "git worktree list failed"; // no list, no telling whether one is locked
+  if (inside.some((e) => e.locked)) return "it holds a locked worktree: left alone (git worktree unlock it first)";
+  sweep(id); // a test a dead run left running
+  try {
+    // the record goes with the worktree, before the copies do: from here on the marker says whose container this is
+    const m = { id, owner: { pid: process.pid, start: (procInfo(process.pid) || {}).start || "" }, created: Date.now(), gitdir: null, container, stamp: stampOf(container) };
+    if (!m.stamp && !isEmpty(container)) fs.writeFileSync(path.join(container, STAMP), (m.stamp = crypto.randomBytes(16).toString("hex")), { flag: "wx" });
+    if (!m.stamp) m.stamp = "none";
+    fs.writeFileSync(marker, JSON.stringify(m) + "\n");
+    const own = inside.find((e) => recordedIn(e.path, container)) || inside.find((e) => lstat(e.path));
+    if (own) {
+      const r = git(tree, ["worktree", "remove", "--force", own.path]); // never --force twice: a lock taken meanwhile stays
+      if (!r.ok && worktreeList(tree).includes(own.path)) {
+        if (recordedIn(own.path, container)) fs.unlinkSync(marker); // the record still speaks for it
+        return r.err || "git worktree remove failed"; // git kept it: so do we
+      }
+      lockFile = null; // it was in the removed git dir, whose name another open may take next
+    }
+    for (const n of fs.readdirSync(container)) if (n !== STAMP) fs.rmSync(path.join(container, n), { recursive: true, force: true }); // a link goes, never what it points at
+    removeDir(base, container);
+    git(tree, ["worktree", "prune"]);
+    fs.unlinkSync(marker);
+  } catch (e) { return e.message + " (the next open tries again)"; }
+  return null;
+}
 function removeStale(tree, base) {
   const removed = [], entries = worktreeEntries(tree).slice(1), registered = entries.map((e) => e.path);
   const drop = (wt, verdict, isRegistered) => {
-    const id = path.basename(wt).slice("prover-".length);
+    const id = idOf(wt);
     if (verdict.dir) {
       sweep(id); // a test the dead run left running
       if (isRegistered) {
@@ -240,8 +322,9 @@ function removeStale(tree, base) {
   for (const name of fs.readdirSync(base)) {
     const wt = path.join(base, name), st = lstat(wt);
     if (ID_RE.test(name) && st && st.isDirectory() && !st.isSymbolicLink() && !registered.includes(wt)) { // a crash before git registered it
-      const v = judge(wt, base, false);
-      if (v) drop(wt, v, false);
+      const v = judgeContainer(wt, base, entries.filter((e) => holds(wt, e.path)));
+      if (v && v.whole) { if (!removeContainer(tree, base, wt)) removed.push({ worktree: wt, reason: v.why }); }
+      else if (v) drop(wt, v, false);
     }
     const m = name.match(/^\.prover-([0-9a-f]{8})\.json$/); // a marker whose folder never appeared
     if (m && !lstat(path.join(base, "prover-" + m[1])) && judge(path.join(base, "prover-" + m[1]), base, false)) {
@@ -257,31 +340,62 @@ function ensureIgnored(base) { // a self-ignoring .gitignore keeps the owner's `
   const f = path.join(base, ".gitignore");
   if (!lstat(f)) fs.writeFileSync(f, "*\n", { flag: "wx" });
 }
-function copyUntracked(tree, wt) {
-  const ls = git(tree, ["ls-files", "--others", "--exclude-standard", "-z"]);
+function copyListed(from, to, which) { // the files `git ls-files <which>` lists in the repo `from`, as they are on disk → {files, bytes}
+  const ls = git(from, ["ls-files", ...which, "--exclude-standard", "-z"]);
   if (!ls.ok) throw new Error("git ls-files: " + ls.err);
-  let n = 0;
-  for (const rel of ls.out.split("\0").filter(Boolean)) {
-    if (rel.startsWith(".claude/worktrees/")) continue;
-    const src = path.join(tree, rel), dst = path.join(wt, rel), st = lstat(src);
+  const n = { files: 0, bytes: 0 }, dirs = new Map([[".", true]]);
+  const plain = (rel) => { // every folder on the way is a real one: the index still lists d/f when d became a link, and d/f is then a file elsewhere
+    if (!dirs.has(rel)) { const st = plain(path.dirname(rel)) && lstat(path.join(from, rel)); dirs.set(rel, !!st && st.isDirectory()); }
+    return dirs.get(rel);
+  };
+  for (const rel of new Set(ls.out.split("\0").filter(Boolean))) { // a set: an unmerged file is listed once per stage
+    if (rel.startsWith(".claude/worktrees/") || !plain(path.dirname(rel))) continue;
+    const src = path.join(from, rel), dst = path.join(to, rel), st = lstat(src);
     if (!st) continue;
     fs.mkdirSync(path.dirname(dst), { recursive: true });
     if (st.isSymbolicLink()) fs.symlinkSync(fs.readlinkSync(src), dst);
     else if (st.isFile()) { fs.copyFileSync(src, dst); fs.chmodSync(dst, st.mode & 0o7777); }
-    else continue;
-    n++;
+    else continue; // a submodule or a nested repo
+    n.files++; n.bytes += st.size;
   }
   return n;
 }
+function siblingLayout(root, tree) { // {rel, siblings: [{path, src, rel}]}: places in the container; null without prover.siblings. Writes nothing
+  const { harnessKey } = require("../hooks/lib/review-paths.cjs");
+  let list;
+  try { list = harnessKey("prover.siblings", path.join(root, ".claude", "project.md")); } catch (e) { usage("refused: " + e.message); }
+  if (list === undefined) return null;
+  if (!Array.isArray(list) || list.some((p) => typeof p !== "string" || !p)) usage("refused: prover.siblings must be a list of paths from the project root");
+  if (!list.length) return null;
+  const isTop = (d) => { const r = git(d, ["rev-parse", "--show-toplevel"]); return r.ok && real(r.out.trim()) === d; };
+  const from = real(root), siblings = [];
+  // the worktree is a whole repo: placed where a subfolder of it was, every relative path would miss
+  if (!from || !isTop(from)) usage("refused: prover.siblings needs --root to be the top of a git work tree, and " + root + " is not");
+  let common = from;
+  for (const p of list) {
+    const no = (why) => usage("refused: prover.siblings: " + p + " " + why), src = real(path.resolve(from, p));
+    if (!src) no("does not exist");
+    for (const [d, name] of [[tree, "the tree " + tree], [from, "the project root " + from], ...siblings.map((s) => [s.src, "the sibling " + s.path])]) {
+      if (holds(d, src)) no("is inside " + name + ", or the same folder");
+      if (holds(src, d)) no("contains " + name);
+    }
+    if (!fs.statSync(src).isDirectory() || !isTop(src)) no("is not the top of a git repo");
+    while (!holds(common, src)) common = path.dirname(common);
+    if (common === path.dirname(common)) no("shares only / with the project");
+    siblings.push({ path: p, src });
+  }
+  const rel = path.relative(common, from);
+  if (containerOf(path.join("/", rel))) usage("refused: " + from + " is inside a prover worktree");
+  return { rel, siblings: siblings.map((s) => ({ ...s, rel: path.relative(common, s.src) })) };
+}
 const HARNESS_FILES = ["project.md", "project", "scripts", "hooks/lib"]; // what a Tests command and its scripts read under .claude/
-function copyHarness(root, wt) { // <root>/.claude/'s HARNESS_FILES into <wt>/.claude/, each only when missing there
+function copyHarness(root, wt, base) { // <root>/.claude/'s HARNESS_FILES into <wt>/.claude/, each only when missing there
   const from = path.join(root, ".claude"), to = path.join(wt, ".claude");
   if (!lstat(path.join(from, "project.md"))) return;
   // links are copied as what they point at: one left as a link could lead a test back to the owner's files.
   // Left out: a dangling one, one to a folder that holds it (inside: the folders being copied) or that holds
   // this worktree, and one into a .claude/worktrees, whose worktrees are no harness files
-  const holds = (d, p) => { const rel = path.relative(d, p); return rel !== ".." && !rel.startsWith("../"); }; // d is p, or above it
-  const worktrees = [path.dirname(wt), real(path.join(from, "worktrees"))].filter(Boolean);
+  const worktrees = [base, real(path.join(from, "worktrees"))].filter(Boolean);
   const copy = (src, dst, inside) => {
     const r = real(src), st = r && fs.statSync(r);
     if (!st || worktrees.some((d) => holds(d, r))) return;
@@ -312,35 +426,59 @@ function open(a) {
     const st = lstat(d);
     if (st && (st.isSymbolicLink() || !st.isDirectory())) usage("refused: " + d + " is a symbolic link or not a folder; open writes only inside <tree>/.claude/worktrees");
   }
+  const layout = siblingLayout(root, tree); // every refusal comes before the first write
   fs.mkdirSync(base, { recursive: true });
   if (real(base) !== base) usage("refused: " + base + " resolves to " + real(base) + ", outside the tree");
   ensureIgnored(base);
   const removed = removeStale(tree, base);
-  const id = crypto.randomBytes(4).toString("hex"), wt = path.join(base, "prover-" + id), marker = markerPath(base, id), owner = findOwner();
-  const created = Date.now();
-  fs.writeFileSync(marker, JSON.stringify({ id, owner, created, gitdir: null }) + "\n", { flag: "wx" }); // nothing created yet
+  const id = crypto.randomBytes(4).toString("hex"), container = path.join(base, "prover-" + id), marker = markerPath(base, id), owner = findOwner();
+  const wt = layout ? path.join(container, layout.rel) : container;
+  const mark = { id, owner, created: Date.now(), gitdir: null, container, ...(layout ? { stamp: crypto.randomBytes(16).toString("hex") } : {}) };
+  const unmark = () => { try { fs.unlinkSync(marker); } catch (e) { /* gone */ } };
+  const failed = (e) => { // a container holds what open made and nothing else: it goes as a whole
+    const left = removeContainer(tree, base, container);
+    out({ error: "open failed, worktree " + (left ? "left at " + container + " (" + left + "): " : "removed: ") + e.message, stale_removed: removed });
+  };
+  fs.writeFileSync(marker, JSON.stringify(mark) + "\n", { flag: "wx" }); // nothing created yet
+  let siblings = null;
+  if (layout) {
+    try { fs.mkdirSync(container); } catch (e) { unmark(); throw e; } // never one that was already there
+    try {
+      fs.writeFileSync(path.join(container, STAMP), mark.stamp);
+      siblings = layout.siblings.map((s) => {
+        const to = path.join(container, s.rel);
+        fs.mkdirSync(to, { recursive: true });
+        return { path: s.path, ...copyListed(s.src, to, ["--cached", "--others"]) };
+      });
+      fs.mkdirSync(path.dirname(wt), { recursive: true });
+    } catch (e) { failed(e); }
+  }
   const add = git(tree, ["worktree", "add", "--detach", "--quiet", wt, head.out.trim()]);
-  if (!add.ok) { try { fs.unlinkSync(marker); } catch (e) { /* gone */ } out({ error: "git worktree add: " + add.err, stale_removed: removed }); }
+  if (!add.ok) {
+    if (layout) failed(new Error("git worktree add: " + add.err));
+    unmark(); out({ error: "git worktree add: " + add.err, stale_removed: removed });
+  }
   const gitdir = gitdirOf(wt);
   try {
     if (!gitdir) throw new Error("the new worktree has no .git file");
-    fs.writeFileSync(marker, JSON.stringify({ id, owner, created, gitdir }) + "\n"); // now it names what add made
+    fs.writeFileSync(marker, JSON.stringify({ ...mark, gitdir }) + "\n"); // now it names what add made
     const diff = git(tree, ["-c", "color.ui=false", "diff", "HEAD", "--binary", "--no-ext-diff", "--no-textconv", "--no-relative",
       "--ignore-submodules=all", "--src-prefix=a/", "--dst-prefix=b/"]);
     if (!diff.ok) throw new Error("git diff HEAD: " + diff.err);
     if (diff.buf.length) { const ap = git(wt, ["apply", "--binary", "--whitespace=nowarn", "-"], diff.buf); if (!ap.ok) throw new Error("applying the uncommitted diff: " + ap.err); }
-    const copied = copyUntracked(tree, wt);
+    const copied = copyListed(tree, wt, ["--others"]).files;
     const st = git(wt, ["add", "-A"]), t = git(wt, ["write-tree"]);
     if (!st.ok || !t.ok) throw new Error("recording the clean state: " + (st.err || t.err));
-    writeRecord(wt, { id, tree, head: head.out.trim(), untracked_copied: copied, clean_tree: t.out.trim(), owner, gitdir, heartbeat: Date.now(), git_dir: gitDirPrint(wt) });
-    copyHarness(root, wt);
+    writeRecord(wt, { id, tree, container, head: head.out.trim(), untracked_copied: copied, clean_tree: t.out.trim(), owner, gitdir, heartbeat: Date.now(), git_dir: gitDirPrint(wt) });
+    copyHarness(root, wt, base);
     fs.unlinkSync(marker);
   } catch (e) {
+    if (layout) failed(e);
     git(tree, ["worktree", "remove", "--force", wt]); removeDir(base, wt); git(tree, ["worktree", "prune"]);
-    try { fs.unlinkSync(marker); } catch (e2) { /* gone */ }
+    unmark();
     out({ error: "open failed, worktree removed: " + e.message, stale_removed: removed });
   }
-  out({ worktree: wt, id, ignored: git(tree, ["check-ignore", "-q", path.relative(tree, wt)]).ok, stale_removed: removed });
+  out({ worktree: wt, id, ignored: git(tree, ["check-ignore", "-q", path.relative(tree, container)]).ok, stale_removed: removed, ...(siblings ? { siblings } : {}) });
 }
 
 // --- running a command ---------------------------------------------------------------------------------
@@ -380,14 +518,14 @@ function tailOf(buf) {
   while (lines.length && lines[lines.length - 1] === "") lines.pop();
   return lines.slice(-TAIL_LINES).join("\n");
 }
-function exec(wt, cmd, timeoutS) {
-  const id = path.basename(wt).slice("prover-".length), tag = id + "-" + crypto.randomBytes(4).toString("hex");
+function exec({ wt, tree, container }, cmd, timeoutS) {
+  const id = idOf(container), tag = id + "-" + crypto.randomBytes(4).toString("hex");
   sweep(id); // what a dead run left running must not race this one
   return new Promise((resolve) => {
     const t0 = process.hrtime.bigint();
     let buf = Buffer.alloc(0), timedOut = false;
     const keep = (d) => { buf = Buffer.concat([buf, d]); if (buf.length > KEEP_BYTES) buf = buf.subarray(buf.length - KEEP_BYTES); };
-    const child = cp.spawn("bash", ["-c", cmd], { cwd: wt, detached: true, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, PROVER_RUN: tag } });
+    const child = cp.spawn("bash", ["-c", cmd], { cwd: wt, detached: true, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, PROVER_RUN: tag, PROVER_TREE: tree } });
     running = child.pid;
     child.stdout.on("data", keep); child.stderr.on("data", keep);
     const timer = setTimeout(() => {
@@ -419,7 +557,7 @@ function seconds(v, name, fallback) {
   return n;
 }
 async function run(a) {
-  const { wt } = resolveWorktree(a.worktree);
+  const at = resolveWorktree(a.worktree), { wt } = at;
   if (!a.cmd) usage("--cmd is required");
   const timeoutS = seconds(a.timeout, "timeout", RUN_TIMEOUT_S);
   let touch = null;
@@ -432,7 +570,7 @@ async function run(a) {
   }
   lock(wt); beat(wt);
   if (touch) { const now = new Date(); fs.utimesSync(touch, now, now); }
-  const r = await exec(wt, a.cmd, timeoutS);
+  const r = await exec(at, a.cmd, timeoutS);
   beat(wt);
   out({ exit: r.exit, ...(r.signal ? { signal: r.signal } : {}), seconds: r.seconds, timed_out: r.timed_out, tail: r.tail, left_running: r.left_running, ...gitDirReport(wt) });
 }
@@ -535,7 +673,7 @@ function settle(wt, created) { // restore, verify, and record the outcome: true 
   return clean;
 }
 async function tryMutant(a) {
-  const { wt } = resolveWorktree(a.worktree);
+  const at = resolveWorktree(a.worktree), { wt } = at;
   if (!a.patch) usage("--patch is required");
   if (!a.cmd) usage("--cmd is required");
   const timeoutS = seconds(a.timeout, "timeout");
@@ -562,7 +700,7 @@ async function tryMutant(a) {
   applied = { wt, created };
   const ap = git(wt, ["apply", "-"], patch);
   if (!ap.ok) { const clean = settle(wt, created); applied = null; notRun("the patch does not apply: " + ap.err.split("\n")[0], clean); }
-  const r = await exec(wt, a.cmd, timeoutS);
+  const r = await exec(at, a.cmd, timeoutS);
   const clean = settle(wt, created); applied = null;
   beat(wt);
   if (!clean) out({ applied: true, result: "not_run", reason: "the worktree could not be restored after the run: close it and open a new one", exit: null, seconds: 0, timed_out: false, tail: "", clean: false, ...gitDirReport(wt) });
@@ -574,15 +712,19 @@ async function tryMutant(a) {
 
 // --- close ---------------------------------------------------------------------------------------------
 function close(a) {
-  const { wt, tree } = resolveWorktree(a.worktree);
+  const { wt, tree, container } = resolveWorktree(a.worktree), base = path.join(tree, ".claude", "worktrees");
   lock(wt); beat(wt);
   if (!readRecord(wt)) out({ removed: false, error: "no prover record: open did not make this worktree, left alone" });
   if (worktreeEntries(tree).some((e) => e.path === wt && e.locked)) out({ removed: false, error: "the worktree is locked: left alone (git worktree unlock it first)" });
-  sweep(path.basename(wt).slice("prover-".length));
+  if (container !== wt) {
+    const left = removeContainer(tree, base, container);
+    out(left ? { removed: false, error: left } : { removed: true });
+  }
+  sweep(idOf(container));
   const r = git(tree, ["worktree", "remove", "--force", wt]); // never --force twice: a locked worktree stays
   if (!r.ok && worktreeList(tree).includes(wt)) out({ removed: false, error: r.err || "git worktree remove failed" }); // git kept it: so do we
   lockFile = null;
-  removeDir(path.join(tree, ".claude", "worktrees"), wt);
+  removeDir(base, wt);
   git(tree, ["worktree", "prune"]);
   const gone = !lstat(wt) && !worktreeList(tree).includes(wt);
   out(gone ? { removed: true } : { removed: false, error: r.err || "the worktree is still there" });

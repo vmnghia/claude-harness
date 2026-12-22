@@ -41,7 +41,7 @@ step and say so; they never guess a value.
   `{"preset": …, "width": {…}, "dry_rounds": …, "max_agents": …}`; any key may be absent; `null` =
   the guide's `standard`.
 - `prover`: how the test prover (`agents/test-prover.md`) prepares its throwaway worktree,
-  `{"setup", "test_one"}`. `setup` runs once inside `.claude/worktrees/prover-<id>/`, three
+  `{"setup", "test_one"}`, plus `siblings` (below) for a build that needs other repos. `setup` runs once inside `.claude/worktrees/prover-<id>/`, three
   folders below the project root (e.g. `cp -al ../../../node_modules node_modules && rm -rf
   node_modules/.vite node_modules/.cache`); `test_one`
   runs one test file, `{file}` in it replaced by the file's path (e.g. `npx vitest run {file}`;
@@ -71,6 +71,20 @@ step and say so; they never guess a value.
   prover reports any change there, and stops when `setup` made it). Ignored build outputs are not
   part of the worktree's clean state, so a `test_one` that reads a built package (a workspace
   package consumed from its build folder) must rebuild it first, or its mutants all survive.
+
+  `siblings`: for a build that reaches other repos by relative path, every such repo, the
+  siblings' own siblings included, as paths from the project root:
+  `"siblings": ["../lib-a", "../../group/lib-b"]`. The prover copies each one as its working tree is
+  now (uncommitted and untracked files, not ignored ones, so no build outputs) into
+  `prover-<id>/`, at the same positions around the worktree, and writes nothing in the real ones.
+  The worktree is then deeper than three folders: in `setup`, write `$PROVER_TREE` in place of `../../..`.
+  It is the real tree's path, set for every command the prover runs, with or without `siblings`.
+  Refused, with nothing written: a path that is missing, is not the top of a git repo, is inside or
+  contains the project or another sibling, or shares only `/` with the project. Absent, `null` or
+  `[]` = no copies. Two limits. The copies are not git repos and sit under your project, so a tool
+  that searches upward (shared build props, SDK pins, package feeds, versions read from git) finds
+  the project root's files, not those beside the real sibling: put the ones the build needs in
+  place in `setup`. And a test that writes into a sibling's copy is not undone between mutants.
 - `readiness`: limits for the readiness checks,
   `{"max_iter": 2, "max_mutants": 20, "per_hunk": 3, "max_assertions": 5}` (fix rounds; mutants
   per run, and call-site mutants count toward it, and so do assertion tries; mutants per changed

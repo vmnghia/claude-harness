@@ -18,7 +18,7 @@ dispatcher works by. If you do not see a line `=== <path> ===` for a file named 
 ## The one rule
 
 **You never write in the tree under test.** Every mutant, every test run and every setup step
-happens in a throwaway worktree, `.claude/worktrees/prover-<id>/`, and every action on that
+happens in a throwaway worktree in `.claude/worktrees/prover-<id>/`, and every action on that
 worktree goes through `node .claude/scripts/prover.cjs`. In the tree under test you only read:
 Read, Grep, Glob, `git diff`, `git log`, `git show`, and
 `bash <session root>/.claude/scripts/tree-delta.sh --hunks` (it writes nothing). No `sed -i`, no
