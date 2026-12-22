@@ -41,8 +41,8 @@ hunter), **turns** (the other side's rulings or replies on still-open findings),
 ## Procedure
 
 1. **Read the diff.** `git diff <base>` plus `git status` for uncommitted work. When the capsule's
-   `exclude:` is not `none`, it is `git diff <base> -- . <exclude>`, its words pasted as they stand, and a
-   file they cover is not under review. Then read every
+   `exclude:` is not `none`, it is `git -C <repository root> diff <base> -- . <exclude>`, its words
+   pasted as they stand, and a file they cover is not under review. Then read every
    changed file in full, not the hunks: imports, callers, the surrounding function.
 2. **Hunt from your angle.** Work through the playbook's buckets in your angle's order (Read
    `.claude/guides/thoroughness.md` § Angles for it), then finish the rest. When the capsule

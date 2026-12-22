@@ -21,8 +21,8 @@ and § Message shapes has the one block you return. Also Read
 ## Input
 
 The orchestrator's capsule: the diff (or where to read it), `exclude:` (generated files that are not
-under review: when it is not `none`, your diff is `git diff <base> -- . <exclude>`, its words
-pasted as they stand), **one** finding in finding shape,
+under review: when it is not `none`, your diff is
+`git -C <repository root> diff <base> -- . <exclude>`, its words pasted as they stand), **one** finding in finding shape,
 their final turns on it verbatim (or, for a Coder rejection, Coder's reason and the
 hunters' position), every scratchpad script path and output either side produced on it, and the
 session scratchpad path. You get nothing else, and you ask for nothing else.

@@ -115,6 +115,44 @@ sfis "pathspec pasted into git diff gives review-tree's diff" "$(cd "$SFR" && ev
 sfproject '{"generated_paths": ["it'"'"'s/$(x).xml"]}'
 sfis "pathspec quotes a quote" "$(sfrt pathspec --generated)" "':(exclude,glob)it'\\''s/\$(x).xml'"
 
+# excluded names every file the --generated excludes hide, .claude/ included: Reviewer, the hunters and the judge
+# get only those, and see .claude/ otherwise. Shown + excluded = changed, with no file in both.
+mkdir -p "$SFR/src/gen" "$SFR/.claude/gen"; for SFF in src/gen/a .claude/gen/h.md .claude/k.md; do printf 'n\n' > "$SFR/$SFF"; done
+sfnames() { { git diff --no-renames --name-only -z "$SFBASE" -- "$@"; git ls-files --others --exclude-standard -z -- "$@"; } | tr '\0' '\n' | LC_ALL=C sort -u; }
+sftie() { # sftie <glob> <path that excluded must print...>
+  local g="$1" f shown out; shift; sfproject "{\"generated_paths\": [\"$g\"]}"
+  out=$(sfrt excluded "$SFBASE"); shown=$(cd "$SFR" && eval "sfnames . $(sfrt pathspec --generated)")
+  for f in "$@"; do printf '%s\n' "$out" | grep -qxF "$f" && ok "excluded with '$g' lists $f" || fail "excluded with '$g' does not list $f: '${out//$'\n'/;}'"; done
+  sfis "with '$g': files shown + files excluded = files changed" "$(printf '%s\n%s\n' "$shown" "$out" | grep . | LC_ALL=C sort)" "$(cd "$SFR" && sfnames .)"
+}
+sftie '**/gen/**' .claude/gen/h.md src/gen/a
+sftie '.claude/**' .claude/gen/h.md .claude/k.md .claude/h.md
+sftie 'gen dir/**' "gen dir/ren.txt" "gen dir/new one.txt"
+rm -r "$SFR/src/gen" "$SFR/.claude/gen" "$SFR/.claude/k.md"
+
+# a git that fails stops every subcommand: a hash without its diff or an empty list would read as an answer
+SFGIT=$(command -v git); mkdir -p "$SFT/bin"
+printf '#!/usr/bin/env bash\ncase " $* " in *" $SFBREAK "*) echo "fatal: broken" >&2; exit 128 ;; esac\nexec "%s" "$@"\n' "$SFGIT" > "$SFT/bin/git"; chmod +x "$SFT/bin/git"
+sfproject "$SFKEY"
+sfbreak() { # sfbreak <git words that fail> <subcommand...>
+  local w="$1" o rc; shift; o=$(SFBREAK="$w" PATH="$SFT/bin:$PATH" bash "$SFRT" --tree "$SFR" "$@" 2>"$SFT/e"); rc=$?
+  { [ "$rc$o" = 2 ] && grep -q '^review-tree: ' "$SFT/e"; } && ok "git $w fails: review-tree $1 exits 2, says so, prints nothing" || fail "git $w fails: review-tree $1 rc $rc, stdout '${o//$'\n'/;}', stderr '$(head -1 "$SFT/e")'"
+}
+sfbreak diff diff "$SFBASE"; sfbreak ls-files untracked
+for SFC in diff ls-files; do sfbreak $SFC hash "$SFBASE"; sfbreak $SFC excluded "$SFBASE"; sfbreak $SFC snapshot "$SFBASE" "$SFT/broken"; done
+sfbreak --name-only snapshot "$SFBASE" "$SFT/broken"; sfbreak "-- src/a.ts" snapshot "$SFBASE" "$SFT/broken"
+[ "$(sfdelta "$SFT/broken" | head -1)" = '# no snapshot' ] && ok "tree-delta takes a snapshot that failed half-way for none" || fail "tree-delta compares with a snapshot that failed half-way"
+sfrt snapshot "$SFBASE" "$SFT/broken"; SFRC=$?; rm -rf "$SFT/after"; sfrt snapshot "$SFBASE" "$SFT/after"
+{ [ "$SFRC" = 0 ] && diff -r "$SFT/after" "$SFT/broken" >/dev/null 2>&1; } && ok "review-tree snapshot replaces its own half-done one" || fail "review-tree snapshot over its own half-done one: rc $SFRC, or not the same bytes"
+sfrt snapshot "$SFBASE" "$SFT/broken"; SFRC=$?; [ "$SFRC" = 0 ] && ok "review-tree snapshot replaces a finished one" || fail "review-tree snapshot over a finished one: rc $SFRC"
+mkdir "$SFT/bare"; sfrt snapshot "$SFBASE" "$SFT/bare"; SFRC=$?; [ "$SFRC" = 0 ] && ok "review-tree snapshot takes an empty folder" || fail "review-tree snapshot into an empty folder: rc $SFRC"
+for SFC in files/keep diff.patch; do
+  rm -rf "$SFT/theirs"; mkdir -p "$SFT/theirs/files"; [ "$SFC" = diff.patch ] && rmdir "$SFT/theirs/files"; printf 'x\n' > "$SFT/theirs/$SFC"
+  SFO=$(bash "$SFRT" --tree "$SFR" snapshot "$SFBASE" "$SFT/theirs" 2>&1); SFRC=$?
+  { [ "$SFRC" = 2 ] && [ "$(cat "$SFT/theirs/$SFC" 2>/dev/null)" = x ] && printf '%s' "$SFO" | grep -qF 'remove it yourself'; } \
+    && ok "review-tree snapshot refuses a folder holding only $SFC, and says what to remove" || fail "review-tree snapshot over a folder holding only $SFC: rc $SFRC, '$SFO'"
+done
+
 # an invalid list stops the step: never read as "exclude nothing"
 sfbad() { # sfbad <label>: review-tree.sh diff and tree-delta.sh both exit 2, stdout empty, a message on stderr
   local o rc o2 rc2
@@ -130,8 +168,8 @@ sfproject '{"test_paths": ["**"]}'; SFO=$(cd "$SFR" && bash "$SFTD" "$SFBASE" "$
 sfis "an invalid test_paths stops tree-delta" "$SFRC$SFO" 2
 
 # test_paths: a helper and a project file in a test folder the harness does not know; the globs mean what git's do
-mkdir -p "$SFR/Api.UnitTests/Helpers" "$SFR/ApiXUnitTests" "$SFR/qa/x/y"
-for SFF in Api.UnitTests/Helpers/Fake.cs Api.UnitTests/Api.UnitTests.csproj Api.UnitTests/README.md ApiXUnitTests/a.cs qa/one.cs qa/x/two.cs qa/x/y/three.cs qa/x/y/t1.sql qa/x/y/t2.sql; do printf 'x\n' > "$SFR/$SFF"; done
+mkdir -p "$SFR/Api.UnitTests/Helpers" "$SFR/ApiXUnitTests" "$SFR/qa/x/y" "$SFR/qa/é"
+for SFF in Api.UnitTests/Helpers/Fake.cs Api.UnitTests/Api.UnitTests.csproj Api.UnitTests/README.md ApiXUnitTests/a.cs qa/one.cs qa/x/two.cs qa/x/y/three.cs qa/x/y/t1.sql qa/x/y/t2.sql qa/é/two.cs; do printf 'x\n' > "$SFR/$SFF"; done
 sfkind() { sfdelta "$SFT/before" | grep -F "$SFTAB$1" | cut -f1; }
 for SFF in Api.UnitTests/Helpers/Fake.cs Api.UnitTests/Api.UnitTests.csproj; do
   sfproject "$SFKEY"; sfis "test_paths: $SFF is test" "$(sfkind "$SFF")" test
@@ -139,10 +177,10 @@ for SFF in Api.UnitTests/Helpers/Fake.cs Api.UnitTests/Api.UnitTests.csproj; do
 done
 sfproject "$SFKEY"; sfis "test_paths: a dot is a dot" "$(sfkind ApiXUnitTests/a.cs)" code
 sfis "test_paths: Markdown stays doc" "$(sfkind Api.UnitTests/README.md)" doc
-for SFC in 'qa/*.cs' 'qa/**/*.cs' '**/y/**' 'qa/x' 'qa/x/' 'qa/?/two.cs' 'qa/x/y/t[0-9].sql' 'qa/x/y/t[!1].sql' '[q]a/x/**'; do
+for SFC in 'qa/*.cs' 'qa/**/*.cs' '**/y/**' 'qa/x' 'qa/x/' 'qa/?/two.cs' 'qa/x/y/t[0-9].sql' 'qa/x/y/t[!1].sql' '[q]a/x/**' 'qa/[!z]/two.cs' 'qa/é/*' 'qa[!z]x/two.cs' 'qa/x/y/t[[:digit:]].sql' 'qa/x/y/t[![:alpha:]].sql'; do
   sfproject "{\"test_paths\": [\"$SFC\"]}"
-  SFO=$(sfdelta "$SFT/before" | grep "^test$SFTAB" | cut -f2)
-  sfis "test_paths '$SFC' matches what git's glob matches" "$SFO" "$(sfg ls-files --others -- ":(glob)$SFC" | LC_ALL=C sort)"
+  SFO=$(LC_ALL=C.UTF-8; export LC_ALL; sfdelta "$SFT/before" | grep "^test$SFTAB" | cut -f2)   # git matches bytes in any locale
+  sfis "test_paths '$SFC' matches what git's glob matches" "$SFO" "$(sfg -c core.quotePath=false ls-files --others -- ":(glob)$SFC" | LC_ALL=C sort)"
 done
 rm -rf "$SFT"
 
@@ -151,6 +189,9 @@ for SFC in fact-checker adversarial-reviewer review-judge; do
   node -e 'process.stdout.write(JSON.stringify({agent_type:process.argv[1],tool_name:"Bash",cwd:process.argv[2],tool_input:{command:process.argv[3]}}))' \
     "$SFC" "$ROOT" "git diff abc123 -- . ':!.claude' ':(exclude,glob)docs/api.xml' ':(exclude,glob)gen dir/**'" | CLAUDE_PROJECT_DIR="$ROOT" bash "$H/hooks/review-bash-gate.sh" >/dev/null 2>&1 \
     && ok "review-bash-gate lets $SFC add the excludes to git diff" || fail "review-bash-gate denies $SFC a git diff with the excludes"
+  node -e 'process.stdout.write(JSON.stringify({agent_type:process.argv[1],tool_name:"Bash",cwd:process.argv[2],tool_input:{command:process.argv[3]}}))' \
+    "$SFC" "$ROOT" "git -C $ROOT diff abc123 -- . ':(exclude,glob)docs/api.xml'" | CLAUDE_PROJECT_DIR="$ROOT" bash "$H/hooks/review-bash-gate.sh" >/dev/null 2>&1 \
+    && ok "review-bash-gate lets $SFC run it with git -C <root>" || fail "review-bash-gate denies $SFC git -C <root> diff with the excludes"
 done
 SFO=$(grep -rlF "':!.claude'" "$H/agents" "$H/guides" "$H/commands" | sed 's|.*/||' | paste -sd' ')
 sfis "the exclude is hard-coded in fact-checker.md only (its default without a brief's exclude:)" "$SFO" fact-checker.md
@@ -162,12 +203,13 @@ sftext guides/adversarial-review.md 'review-tree.sh --tree <tree> snapshot "$BAS
   'review-tree.sh --tree <tree> excluded "$BASE"' 'changed, not reviewed: listed in `generated_paths`' ' excluded: [] '
 [ "$(tr '\n' ' ' < "$H/guides/adversarial-review.md" | sed 's/  */ /g' | grep -oF 'exclude: <review-tree.sh pathspec --generated, or none>' | wc -l)" = 2 ] \
   && ok "both capsules, hunt and judge, carry exclude:" || fail "the hunt and judge capsules do not both carry exclude:"
-sftext commands/adversarial-review.md 'review-tree.sh --tree <tree> hash <base>'
+sftext guides/adversarial-review.md 'Exit 2 stops the review: final `BLOCKED` with its message, no round on a missing snapshot'
+sftext commands/adversarial-review.md 'review-tree.sh --tree <tree> hash <base>' 'Exit 2: stop, final `BLOCKED` with its message; an empty hash is not a changed tree'
 sftext agents/readiness.md 'review-tree.sh --tree <source_tree> diff <base> --stat' 'review-tree.sh --tree <source_tree> untracked' 'review-tree.sh --tree <source_tree> hash <base>' \
   'review-tree.sh --tree <source_tree> excluded <base>' 'review-tree.sh --tree <source_tree> pathspec' 'review-tree.sh --tree <source_tree> snapshot' '`exclude:`' 'changed, not reviewed: listed in `generated_paths`'
-sftext agents/fact-checker.md 'exclude: ' "\`':!.claude'\` without one"
+sftext agents/fact-checker.md 'exclude: ' 'are read from the repository root' "\`':!.claude'\` without one"
 sftext agents/test-prover.md 'review-tree.sh --tree <worktree> diff --cached <base>' '`test_paths`'
-for SFC in adversarial-reviewer review-judge reviewer; do sftext "agents/$SFC.md" '`exclude:`' 'git diff <base> -- . <exclude>'; done
+for SFC in adversarial-reviewer review-judge reviewer; do sftext "agents/$SFC.md" '`exclude:`' 'git -C <repository root> diff <base> -- . <exclude>'; done
 sftext guides/ai-workflow.md '`exclude: <review-tree.sh pathspec --generated, or none>`' 'review-tree.sh excluded <base>' 'changed, not reviewed: listed in `generated_paths`'
 if [ "$H" = "$ROOT/core" ]; then
   sed -n '/^```json harness$/,/^```$/p' "$ROOT/project-template/project.md" | sed '1d;$d' \

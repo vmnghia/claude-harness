@@ -328,7 +328,7 @@ cross-examination continues its own sequence. The case file prefixes the round: 
 Role (`hunter-A` … `hunter-H`) and its angle (`thoroughness.md § Angles`); the resolved `knobs:`
 (the state block's line, verbatim); the resolved base ref and the changed-file list;
 `exclude: <review-tree.sh pathspec --generated, or none>` (the words it prints, verbatim: the hunter
-adds them to its `git diff`; an empty line is `none`); `delta:`
+adds them to its `git diff`, run from the repository root, where they start; an empty line is `none`); `delta:`
 (round ≥ 2 after a fix): Coder's `changed_files` and the differing hunks, or `none`
 (§ Procedure, The loop step 5); the owner's context text verbatim (or "none"); `project.md`
 § Stack and § Code layout verbatim (or the line `project.md missing` / `project.md still has
@@ -632,10 +632,10 @@ judge and Coder dispatch counts once toward `max_agents` (`thoroughness.md § Co
    and the snapshots, and `project.md`'s `generated_paths` from everything. Call it as
    `bash <session root>/.claude/scripts/review-tree.sh --tree <tree> …`, `<tree>` being the reviewed
    tree (`source_tree` when set, else the repository root); the calls below are shortened. Exit 2
-   (a list it cannot read) stops the review with its message, final `BLOCKED`: never go on without
-   the excludes. Run `review-tree.sh --tree <tree> excluded "$BASE"`: each file it prints is
-   "changed, not reviewed: listed in `generated_paths`", a note, not a finding.
-   Take `git diff <base> -- . <the words of pathspec --generated>` plus `git status`. An empty
+   (a list it cannot read, a git failure), here and in every later call, stops the review with its
+   message, final `BLOCKED`: never go on without the excludes.
+   Run `review-tree.sh --tree <tree> excluded "$BASE"`: each file it prints is "changed, not reviewed: listed in `generated_paths`", a note, not a finding.
+   Take `git -C <tree> diff <base> -- . <the words of pathspec --generated>` plus `git status`. An empty
    diff and no new file but excluded ones: final block `NO_DIFF`, its summary naming the excluded
    files, nothing written.
 3. Create the case file (§ Case file) with `review_iter: 0`, `round_kind: fix`,
@@ -761,7 +761,8 @@ judge and Coder dispatch counts once toward `max_agents` (`thoroughness.md § Co
    bash <session root>/.claude/scripts/review-tree.sh --tree <tree> snapshot "$BASE" "$D"
    ```
 
-   It holds `diff.patch` (the `git diff`), `files/<path>.patch` per tracked file with their sums in
+   Exit 2 stops the review: final `BLOCKED` with its message, no round on a missing snapshot.
+   The folder holds `diff.patch` (the `git diff`), `files/<path>.patch` per tracked file with their sums in
    `tracked.sha256`, and `untracked.sha256`, the sum of every path `git ls-files --others
    --exclude-standard` prints. `--no-renames`, there and in `scripts/tree-delta.sh`, makes both
    sides list a rename as its two paths, so a rename made before the review is never read later as a

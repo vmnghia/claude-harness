@@ -34,7 +34,8 @@ TOP=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "tree-delta: not insi
 git rev-parse --verify -q "$BASE^{commit}" >/dev/null || { echo "tree-delta: '$BASE' is not a commit" >&2; exit 2; }
 LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")/../hooks/lib" 2>/dev/null && pwd -P)/review-paths.cjs"
 cd "$TOP" || exit 2
-EX=(); OKAY=                           # the excludes, .claude/ first; "ok" says the reader ended well
+EX=(); OKAY=                           # the excludes, .claude/ first; "ok" says the reader ended well.
+                                       # review-tree.sh holds the same loop: change both
 while IFS= read -r -d '' p; do if [ "$p" = ok ]; then OKAY=1; else EX+=("$p"); fi
 done < <(node "$LIB" pathspec && printf 'ok\0')
 [ -n "$OKAY" ] || { echo "tree-delta: no list of excludes (see the error above): nothing was compared" >&2; exit 2; }
@@ -42,10 +43,10 @@ TESTRE=$(node "$LIB" test-regex) || { echo "tree-delta: no test_paths (see the e
 changed() { # changed <pathspec...>: today's changed paths, NUL-separated: tracked (a rename is its two), then untracked
   git diff --no-renames --name-only -z "$BASE" -- "$@"; git ls-files --others --exclude-standard -z -- "$@"
 }
-HAVE=0; [ -d "$SNAP/files" ] && [ -f "$SNAP/untracked.sha256" ] && HAVE=1
+HAVE=0; [ -d "$SNAP/files" ] && [ -f "$SNAP/untracked.sha256" ] && [ ! -e "$SNAP/.partial" ] && HAVE=1   # .partial: review-tree.sh never finished it
 
 kind() { # kind <path>: doc, test or code. When unsure, code: an unreviewed change must not drop out of the delta.
-  local p="/$1" b="${1##*/}" x
+  local p="/$1" b="${1##*/}" x LC_ALL=C   # C: test_paths match bytes, as git's globs do in any locale
   x=${b##*.}; [ "$x" = "$b" ] && x=
   # doc: markup only, plus a few named plain-text files, wherever they sit (requirements.txt,
   # CMakeLists.txt and code under docs/ are code)

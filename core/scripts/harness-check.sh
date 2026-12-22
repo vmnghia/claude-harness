@@ -1791,7 +1791,7 @@ grep -qF 'passes the whole ceiling' "$TH" 2>/dev/null && fail "thoroughness.md s
 grep -qF 'round_kind: probe' "$TH" 2>/dev/null && ok "thoroughness.md: a probe round is not a dry-check round" || fail "thoroughness.md lacks 'round_kind: probe' in § Dry rounds"
 grep -qF 'run so far' "$TH" 2>/dev/null && fail "thoroughness.md still defines dry_rounds as 'run so far'" || ok "thoroughness.md defines dry_rounds as dispatched"
 grep -qF 'by itself' "$TH" 2>/dev/null && fail "thoroughness.md still says the ceiling never changes the status 'by itself'" || ok "thoroughness.md: the ceiling's PARTIAL is unconditional"
-grep -qF 'rm -rf "$OUT"' "$H/scripts/review-tree.sh" 2>/dev/null && ok "review-tree.sh snapshot replaces an older one (rm -rf \"\$OUT\")" || fail "review-tree.sh snapshot lacks rm -rf \"\$OUT\""
+grep -qF 'rm -rf "$OUT/files"' "$H/scripts/review-tree.sh" 2>/dev/null && ok "review-tree.sh snapshot replaces an older one (rm -rf \"\$OUT/files\")" || fail "review-tree.sh snapshot lacks rm -rf \"\$OUT/files\""
 sed -n '/^### Resume/,/^## Case file/p' "$AR" 2>/dev/null | grep -qF 'retake' \
   && ok "adversarial-review.md § Resume retakes the snapshot when tree differs" || fail "adversarial-review.md § Resume lacks 'retake'"
 sed -n '/^### Resume/,/^## Case file/p' "$AR" 2>/dev/null | tr '\n' ' ' | sed 's/  */ /g' | grep -qF "abandoned attempt's \`hunters:\` to \`dispatched\`" \

@@ -86,7 +86,8 @@ Raw arguments: `$ARGUMENTS`. Parse out:
 2. Recompute `tree` with the recorded base as the guide § Case file does:
    `bash <session root>/.claude/scripts/review-tree.sh --tree <tree> hash <base>`. It covers the diff
    **and** every untracked, non-ignored file, since a fix to a new file never
-   shows in `git diff`. If it differs from the
+   shows in `git diff`. Exit 2: stop, final `BLOCKED` with its message; an empty hash is not a
+   changed tree. If it differs from the
    recorded value, say "the tree changed since the case file was written" and **restart** the
    current round on the new tree. If it matches and the case file holds `## Final`, it is
    finished: report its status and stop unless the file was named explicitly (guide § Resume).

@@ -56,10 +56,11 @@ function globs(key) {
 }
 
 // ere(glob): what git's `:(glob)` matches, as an ERE without its anchors: `*` and `?` stay inside one
-// folder, `**` as a whole segment crosses folders, a path without wildcards covers what is under it.
+// folder, and so does a negated class, `**` as a whole segment crosses folders, a path without wildcards
+// covers what is under it. git matches bytes: match with LC_ALL=C.
 function ere(glob) {
-  const seg = (s) => s.replace(/\[([!^]?)(\]?(?:\\.|[^\]\\])*)\]|\\(.)|\*+|[^]/g, (t, not, set, esc) =>
-    set ? `[${not ? "^" : ""}${set.replace(/\\(.)/g, "$1")}]`
+  const seg = (s) => s.replace(/\[([!^]?)(\]?(?:\[:\w+:\]|\\.|[^\]\\])*)\]|\\(.)|\*+|[^]/g, (t, not, set, esc) =>
+    set ? (not ? `[^${set.replace(/\\(.)/g, "$1").replace(/-?$/, "/$&")}]` : `[${set.replace(/\\(.)/g, "$1")}]`)
       : t[0] === "*" ? "[^/]*" : t === "?" ? "[^/]" : (esc || t).replace(/[.+*?^$(){}|[\\]/g, "\\$&"));
   const segs = segments(glob), last = segs.length - 1;
   const body = segs.map((s, i) => s !== "**" ? seg(s) + (i < last ? "/" : "") : i < last ? "(.*/)?" : ".+").join("");

@@ -72,8 +72,8 @@ are `unverified`).
 1. **The lines.** `git -C <source_tree> diff <base> -- . <exclude>` and
    `git -C <source_tree> ls-files --others --exclude-standard -- . <exclude>` (read a new file
    whole). `<exclude>` is the brief's `exclude:`, pasted as it stands, quotes included, or
-   `':!.claude'` without one: neither the harness's own `.claude/` nor a generated file is the
-   change, as for the readiness agent. Take every
+   `':!.claude'` without one (its paths are read from the repository root, which `<source_tree>`
+   is): neither the harness's own `.claude/` nor a generated file is the change, as for the readiness agent. Take every
    added or changed line that is prose: Markdown and other docs, and comments in code files
    (`//`, `#`, `/* */`, `<!-- -->`, docstrings). On a re-check, only the `focus` files, plus each
    `recheck` entry's line wherever it now is: matched by its claim text, not only its line

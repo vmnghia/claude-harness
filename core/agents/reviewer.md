@@ -41,7 +41,7 @@ Spec path (+ optionally a plan path and `--base=<ref>`). Fallback: newest
      doesn't commit, so reviewing the dirty working tree alone is the
      normal case.
    - A brief whose `exclude:` is not `none` names generated files that are not under review: your diff
-     is then `git diff <base> -- . <exclude>`, its words pasted as they stand.
+     is then `git -C <repository root> diff <base> -- . <exclude>`, its words pasted as they stand.
 2. **Read the spec and plan** — intended scope, acceptance criteria,
    Unit Test Notes.
 3. **Read ALL project rules.** Glob `.claude/rules/**/*.md` (recursive: `rules/project/` and
