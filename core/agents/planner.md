@@ -66,7 +66,7 @@ requirement. If empty, emit `NEEDS_CLARIFICATION` with
      Constraints that Coder must follow
      [`bug-fixes.md`](../rules/bug-fixes.md) (reproduce before fixing).
    - Free text → treat verbatim as the requirement statement.
-2. **Read every project rule.** Glob `.claude/rules/*.md` and read each —
+2. **Read every project rule.** Glob `.claude/rules/**/*.md` and read each —
    the glob is the list; never work from a remembered subset. The spec's
    Constraints must reflect them (stack pins from `project.md` § Stack, scope
    discipline from `working-style.md`, verification standards from

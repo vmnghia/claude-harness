@@ -4156,6 +4156,10 @@ rdpin "prover.cjs header (fix round 1, M2)" "$(sed -n '1,/^"use strict"/p' "$PV"
 # Minor 5: Planner has no counter: 0, as the contract says for none
 grep -qx 'iteration: 0' "$AG/planner.md" && ok "planner.md: iteration: 0 (fix round 1, M5)" || fail "planner.md: iteration is not 0 (fix round 1, M5)"
 
+echo "== 5o. Test-suite surface (2026-12-22) =="
+# Its own file, so the loop for that work takes seconds: bash scripts/harness-check-surface.sh
+. "$H/scripts/harness-check-surface.sh"
+
 echo "== 6. Spec/plan pair naming =="
 PAIR_OK=true
 for plan in "$H"/specs/*-plan.md; do

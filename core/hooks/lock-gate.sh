@@ -21,9 +21,16 @@ HEAVY=$(CLAUDE_PROJECT_DIR="$DIR" node "$CFG" heavy_commands 2>/dev/null)
 # decision is capped at 3 s: a timeout prints nothing, which is an allow (fail-open, but fast).
 printf '%s' "$IN" | LOCK="$LOCK" HEAVY="$HEAVY" timeout 3 node -e '
 const fs = require("fs");
+// A tool that takes no subcommand counts only in command position, so reading its config file or
+// listing its folder is not asked about. Separators stay on their line: no backtracking over blank runs.
+const AT = "(?:(?:^|&&|;|\\||\\n)[ \\t]*|(?:^|\\s)(?:\\./|[A-Za-z_]\\w*=(?:\"[^\"]*\"|[^\\s;&|\"]*)\\s+(?:\\./)?)|\\bpython3? -m\\s+)";
 const DEFAULT = ["\\b(yarn|npm|pnpm)( run)? (build|dev|start|install|ci)\\b", "\\bnext (build|dev|start)\\b",
                  "\\blighthouse\\b", "harness-check\\.sh",
-                 "\\b(npm|pnpm) (i|add)\\b", "\\byarn( add\\b|\\s*$|\\s*(&&|;|\\|))"];   // installs: npm i, yarn add, bare yarn
+                 "\\b(npm|pnpm) (i|add)\\b", "\\byarn( add\\b|\\s*$|\\s*(&&|;|\\|))",   // installs: npm i, yarn add, bare yarn
+                 // the other stacks (2026-12-22); JavaScript test runs stay out
+                 "\\bdotnet (build|test|run|publish|restore|watch)\\b", "\\bgo (build|test|run|install)\\b",
+                 "\\bcargo (build|test|run|bench|check|clippy)\\b", "\\b(pip|poetry) install\\b", "\\buv sync\\b",
+                 AT + "(mvnw?|gradlew?|pytest|tox|nox)(?![^\\s;&|)])"];
 let s = "";
 process.stdin.on("data", d => s += d).on("end", () => {
   try {

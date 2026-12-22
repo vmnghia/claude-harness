@@ -65,6 +65,9 @@ one stack, and a project installs only the packs it selects.
 - **harness-check** runs a pack's checks when the pack is installed, and otherwise prints
   `SKIP <check> (pack <name> not installed)`. An installed pack rule whose `paths:` match no file
   in the repo prints `SKIP … (pack <name> may not apply here: narrow "packs" …)`, not a failure.
+- **No .NET pack, by decision (2026-12-22).** One project uses it so far. When a second .NET project
+  adopts the harness, compare the two projects' own rules, guides and checklist additions: what both
+  need is the pack.
 
 ## Hooks
 

@@ -100,5 +100,5 @@ Split anything longer than 10 minutes into steps.
   2026-10-16 and 2026-10-19. Never build a procedure that only works with them.
 - **`$CLAUDE_PROJECT_DIR` is unset inside Bash tool commands**: it is set for hooks only. Pass
   `repo_root` in briefs.
-- The hook needs network and `node_modules/js-yaml` (a transitive dependency, 3.14.1 on
-  2026-10-16). harness-check §5c covers both offline except the network.
+- The hook needs network (YAML: the vendored `vendor/js-yaml.min.cjs`). harness-check §5c covers
+  the rest offline.

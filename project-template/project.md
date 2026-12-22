@@ -31,8 +31,9 @@ step and say so; they never guess a value.
   lint through the runner may run unprompted (`rules/autonomy.md`).
 - `heavy_commands`: regexes (matched against the whole Bash command) that `hooks/lock-gate.sh` asks
   about while another session holds the lock. `null` = the default (builds, dev/start servers,
-  installs, Lighthouse, harness-check). A list **replaces** the default, so repeat what you keep
-  and add the project's own measurement scripts.
+  installs, Lighthouse, harness-check; for .NET, Go, Rust, Java and Python also test runs). A list
+  **replaces** the default, so repeat what you keep and add the project's own measurement scripts.
+  A project's own wrapper script is not in the default: list it here.
 - `thoroughness`: optional sizes for the teams, see `guides/thoroughness.md § Input`:
   `{"preset": …, "width": {…}, "dry_rounds": …, "max_agents": …}`; any key may be absent; `null` =
   the guide's `standard`.

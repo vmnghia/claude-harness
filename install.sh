@@ -275,6 +275,9 @@ doctor)
   [ "$ISSUES" -eq 0 ] && echo "  manifest: all installed files match"
   role_context_notice doctor
   echo "--- harness-check:"
-  (cd "$TARGET" && CLAUDE_PROJECT_DIR="$TARGET" bash "$DEST/scripts/harness-check.sh" | tail -3)
+  # every FAIL line, then the last 3 lines (a FAIL among those is not printed twice); the exit code is harness-check's
+  RC=0; OUT=$(cd "$TARGET" && CLAUDE_PROJECT_DIR="$TARGET" bash "$DEST/scripts/harness-check.sh") || RC=$?
+  printf '%s\n' "$OUT" | awk '{ l[NR] = $0 } END { for (i = 1; i <= NR; i++) if (i > NR - 3 || l[i] ~ /^ *FAIL /) print l[i] }'
+  exit "$RC"
   ;;
 esac

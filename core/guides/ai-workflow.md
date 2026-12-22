@@ -89,10 +89,10 @@ Routing:
 ## Branch policy
 
 No agent creates branches, commits, or pushes ([autonomy.md](../rules/autonomy.md)).
-Orchestrator branch gate: if the current branch matches `master`, `main`,
-`stable`, `develop`, or `release/*`, warn and ask whether to create a
-feature branch (named per [git.md](../rules/git.md)) or proceed. Shown even with
-`--auto`.
+Orchestrator branch gate: if the current branch matches `shared_branches`
+(`project.md`; absent: `git-guard.sh`'s default list), warn and ask whether to
+create a feature branch (named per [git.md](../rules/git.md)) or proceed. Shown
+even with `--auto`.
 
 **Source tree.** Product source is read, edited, built and served in one place, the run's
 source tree. It is the session's working directory unless the owner names another: a git
