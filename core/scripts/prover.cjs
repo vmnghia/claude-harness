@@ -39,9 +39,8 @@
 // sibling keep the positions the root and the siblings have to one another, counted from their deepest common
 // folder. A copy is the sibling's working tree as it is now (git ls-files: tracked and untracked, not ignored;
 // a submodule or nested repo is skipped), and nothing is written in the real one. open reports
-// "siblings": [{path, files, bytes}]. A copy has no .git and lies under the owner's tree, so git run in one would
-// search upward and act on that tree: with siblings, run and try set GIT_CEILING_DIRECTORIES to the container and
-// the folder that holds it (ahead of the caller's own value), and git in a copy finds no repo. Refused (exit 2) before anything is written, by real path: a missing path, one
+// "siblings": [{path, files, bytes}]. A copy has no .git, so git run in one finds no repo (the ceiling, under run
+// below). Refused (exit 2) before anything is written, by real path: a missing path, one
 // that is not the top of a git repo, one inside or containing the tree, the root or another sibling, a common
 // folder that is /, a path through a symbolic link (the build looks for the copy at the written path, and it would
 // be at the real one), a tree path with a colon (the ceiling list cannot hold it), and a project.md block that does not parse. Without the key the container is the worktree.
@@ -65,7 +64,13 @@
 // .claude/worktrees/ is shared with Claude Code's own worktrees and with anything a person puts there.
 //
 // run: `bash -c <command>` in the worktree, stdin closed, in its own process group, its environment tagged
-// PROVER_RUN=<id>-<nonce>, and PROVER_TREE set to the real path of the tree the worktree was made from. On timeout the group gets SIGTERM, then SIGKILL. After any exit the group is killed
+// PROVER_RUN=<id>-<nonce>, and PROVER_TREE set to the real path of the tree the worktree was made from.
+// The worktree lies under that tree, so git run above it (`cd ../..`), or in a sibling's copy, would search upward
+// and act on the owner's repo: run and try set GIT_CEILING_DIRECTORIES to the tree, ahead of the caller's own value,
+// and git there finds no repo. The cost: a command that starts git in a subfolder of the real tree
+// (`git -C "$PROVER_TREE/src"`) finds none either; from "$PROVER_TREE" itself it works, as git never applies a
+// ceiling to the folder it starts in. A tree path with a colon cannot be in the list: the variable is then left as
+// the caller had it (and siblings are refused, above). On timeout the group gets SIGTERM, then SIGKILL. After any exit the group is killed
 // and waited for, and on Linux every process carrying this worktree's tag is killed too (the tag survives
 // setsid and double forks; a process the prover did not start never carries it); left_running counts what
 // still remains (want 0). The same sweep runs before a command, and before open removes a stale worktree.
@@ -544,8 +549,8 @@ function tailOf(buf) {
 function exec({ wt, tree, container }, cmd, timeoutS) {
   const id = idOf(container), tag = id + "-" + crypto.randomBytes(4).toString("hex");
   const env = { ...process.env, PROVER_RUN: tag, PROVER_TREE: tree };
-  // both folders: git never tests a ceiling against the folder it starts in, so the container alone would not hold there
-  if (container !== wt) env.GIT_CEILING_DIRECTORIES = [path.dirname(container), container, process.env.GIT_CEILING_DIRECTORIES].filter((d) => d !== undefined).join(path.delimiter);
+  // the tree: git started in any folder between it and the worktree, or in a copy, stops below it and finds no repo
+  if (!tree.includes(path.delimiter)) env.GIT_CEILING_DIRECTORIES = [tree, process.env.GIT_CEILING_DIRECTORIES].filter((d) => d !== undefined).join(path.delimiter);
   sweep(id); // what a dead run left running must not race this one
   return new Promise((resolve) => {
     const t0 = process.hrtime.bigint();

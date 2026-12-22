@@ -474,8 +474,8 @@ for SFC in "$SFP" "$SFT/far/wt"; do
   sfpv run --worktree "$SFW" --cmd 'sh t.sh && printf %s "$PROVER_TREE"'; sfis "siblings, --tree $SFN: the tests pass, PROVER_TREE is the tree" "$(sfj exit tail)" "0 $SFC"
   sfpv try --worktree "$SFW" --patch "$SFT/lib.diff" --cmd 'sh t.sh' --timeout 60; sfis "siblings, --tree $SFN: a mutant is killed" "$(sfj result clean)" 'killed true'
   sfpv try --worktree "$SFW" --patch "$SFT/other.diff" --cmd 'sh t.sh' --timeout 60; sfis "siblings, --tree $SFN: a mutant survives" "$(sfj result clean)" 'survived true'
-  # git in a copy, or in the container's own folder, must not find the tree above and act on it
-  for SFD in ../lib-a ../../g2/lib-b ../..; do
+  # git in a copy, or in any folder between the worktree and the tree, must not find the tree above and act on it
+  for SFD in ../lib-a ../../g2/lib-b ../.. ../../.. ../../../..; do
     echo owner-edit > "$SFC/f"; sfpv run --worktree "$SFW" --cmd "cd $SFD && git reset -q --hard"
     sfis "siblings, --tree $SFN: git reset --hard in $SFD finds no repo, the owner's edit stays" "$(sfj exit) $(cat "$SFC/f")" '128 owner-edit'
   done
@@ -483,7 +483,7 @@ for SFC in "$SFP" "$SFT/far/wt"; do
   sfis "siblings, --tree $SFN: the same under try, where git works in the worktree" "$(sfj result clean) $(cat "$SFC/f")" 'survived true owner-edit'; echo owner-edit > "$SFC/f"
   sfpv run --worktree "$SFW" --cmd 'git status --porcelain >/dev/null && cd .claude && git rev-parse --show-toplevel'; sfis "siblings, --tree $SFN: git works in the worktree and its folders" "$(sfj exit tail)" "0 $SFW"
   export GIT_CEILING_DIRECTORIES=/zz; sfpv run --worktree "$SFW" --cmd 'printf %s "$GIT_CEILING_DIRECTORIES"'; unset GIT_CEILING_DIRECTORIES
-  case "$(sfj tail)" in "$SFC/.claude/worktrees"*:/zz) ok "siblings, --tree $SFN: the caller's GIT_CEILING_DIRECTORIES is kept" ;; *) fail "siblings, --tree $SFN: GIT_CEILING_DIRECTORIES is '$(sfj tail)'" ;; esac
+  sfis "siblings, --tree $SFN: GIT_CEILING_DIRECTORIES is the tree, then the caller's value" "$(sfj tail)" "$SFC:/zz"
   if [ "$SFC" = "$SFP" ]; then
     sfgi "$SFP" worktree add -q --detach "$SFK/g1/hand"; SFN2=
     for SFD in "$SFK" "$SFK/g1" "$SFK/g1/lib-a" "$SFW/.claude" "$SFK/g1/hand"; do sfpv close --worktree "$SFD"; SFN2="$SFN2$SFRC"; done
@@ -558,13 +558,26 @@ for SFC in null '[]'; do
   sfsib "$SFC"; sfpv open --tree "$SFP" --root "$SFP"; SFW=$(sfj worktree)
   sfis "siblings $SFC: the container is the worktree, and open's reply has no new key" "$SFW $(printf '%s' "$SFO" | node -e 'console.log(Object.keys(JSON.parse(require("fs").readFileSync(0,"utf8"))).join(" "))' 2>/dev/null)" "$SFWT/prover-$(sfj id) worktree id ignored stale_removed"
   sfpv run --worktree "$SFW" --cmd 'printf %s "$PROVER_TREE"'; sfis "siblings $SFC: PROVER_TREE is the tree" "$(sfj tail)" "$SFP"
-  sfpv run --worktree "$SFW" --cmd 'printf %s "${GIT_CEILING_DIRECTORIES-unset}"'; sfis "siblings $SFC: GIT_CEILING_DIRECTORIES is not set" "$(sfj tail)" unset
+  sfpv run --worktree "$SFW" --cmd 'printf %s "${GIT_CEILING_DIRECTORIES-unset}"'; sfis "siblings $SFC: GIT_CEILING_DIRECTORIES is the tree" "$(sfj tail)" "$SFP"
+  # the worktree lies three folders below the tree: git run above it must not reach the owner's repo either
+  for SFD in .. ../..; do
+    echo owner-edit > "$SFP/f"; sfpv run --worktree "$SFW" --cmd "cd $SFD && git reset -q --hard"
+    sfis "siblings $SFC: git reset --hard in $SFD finds no repo, the owner's edit stays" "$(sfj exit) $(cat "$SFP/f")" '128 owner-edit'
+  done; echo owner-edit > "$SFP/f"
+  sfpv run --worktree "$SFW" --cmd 'git rev-parse --show-toplevel; git -C "$PROVER_TREE" rev-parse --show-toplevel; mkdir -p s && git -C s rev-parse --show-toplevel'
+  sfis "siblings $SFC: git finds the worktree from it and its folders, and the tree from the tree itself" "$(sfj exit tail)" "0 $SFW"$'\n'"$SFP"$'\n'"$SFW"
   sfpv close --worktree "$SFW"; sfis "siblings $SFC: close" "$(sfj removed) $(sfleft "$SFP")" 'true '
 done
+# a colon splits the ceiling list, so such a tree cannot be named in it: without siblings the prover works as before
+sfsib null; sfgi "$SFP" worktree add -q --detach "$SFT/co:lon"; sfpv open --tree "$SFT/co:lon" --root "$SFP"; SFW=$(sfj worktree)
+sfpv run --worktree "$SFW" --cmd 'printf %s "${GIT_CEILING_DIRECTORIES-unset}"'; SFN=$(sfj exit tail)
+export GIT_CEILING_DIRECTORIES=/zz; sfpv run --worktree "$SFW" --cmd 'printf %s "$GIT_CEILING_DIRECTORIES"'; unset GIT_CEILING_DIRECTORIES
+sfis "no siblings, a tree path with a colon: not refused, GIT_CEILING_DIRECTORIES as the caller had it" "$SFN, $(sfj exit tail)" '0 unset, 0 /zz'
+sfpv close --worktree "$SFW"; sfgi "$SFP" worktree remove --force "$SFT/co:lon"
 chmod -R u+w "$SFT"; rm -rf "$SFT"
 if [ "$H" = "$ROOT/core" ]; then
   SFO=$(tr '\n' ' ' < "$ROOT/project-template/project.md" | sed 's/  */ /g')
-  for SFC in '"siblings": ["../lib-a", "../../group/lib-b"]' "siblings' own siblings" '`$PROVER_TREE` in place of `../../..`' 'searches upward' 'git in a copy finds no repo' 'through a symbolic link' 'is not undone between mutants'; do
+  for SFC in '"siblings": ["../lib-a", "../../group/lib-b"]' "siblings' own siblings" '`$PROVER_TREE` in place of `../../..`' 'searches upward' 'git in a copy finds no repo' 'from a folder below it, no repo' 'through a symbolic link' 'is not undone between mutants'; do
     case "$SFO" in *"$SFC"*) ok "project template documents '$SFC'" ;; *) fail "project template lacks '$SFC'" ;; esac
   done
 else
