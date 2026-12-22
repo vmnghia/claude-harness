@@ -2,7 +2,7 @@
 
 Status: approved by the owner 2026-12-22. The owner picked option A for parts 1 to 4 and
 agreed parts 5 to 8 the same day. A fresh reader checked the draft against the code; its seven
-questions are settled below (§ Calls made after the check). Built on `feat/test-suite-surface`; acceptance item 6 is still open. Paths start with `core/`, `project-template/`
+questions are settled below (§ Calls made after the check). Built on `feat/test-suite-surface`; the acceptance runs passed ([evidence](./2026-12-22-test-suite-surface-evidence/acceptance.md)). Paths start with `core/`, `project-template/`
 or `docs/`; an installed project sees `core/` as `.claude/`.
 
 ## Intent
