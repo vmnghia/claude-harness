@@ -294,6 +294,14 @@ sftv "colour codes and CRLF → 0" 0 colour 1 '^known failures: 2$'
 sftv "a recorded name that did not fail → 0, listed" 0 gone 1 '^RECORDED BUT NOT FAILING: 1$' '^ +Api\.Cart\.Parses\(s: "C# 1"\)$'
 sftv "exit 0: every recorded name listed" 0 none 0 '^RECORDED BUT NOT FAILING: 2$'
 sftv "a total under min_total without --partial → 2" 2 few 1 '^verdict: .*3.*90'
+sfrun zero 0 100; sfrun quiet - 100; sfrun unmatched 3 100; sfrun oddcount '1,845' 100
+sftv "exit 1, no failed name, summary 0, a whole total → 2" 2 zero 1 '^verdict: FAIL \(.*exited 1.*no recorded failure explains' '!RECORDED BUT'
+sftv "exit 0, no failed name, the summary counts 3 → 2" 2 unmatched 0 '^verdict: .*counts 3 failed.*matched 0' '!RECORDED BUT'
+sfkf 'k.summary="^ *Failed: *(\\S+)"'; sftv "exit 0, a summary count that is no plain number → 2" 2 oddcount 0 '^verdict: .*plain number.*1,845'; sfproject "$SFKF"
+sftv "exit 0, no failed name, summary 0 → 0" 0 zero 0 '^new failures: 0$'
+sftv "exit 0, no summary line → 0" 0 quiet 0 '^new failures: 0$'
+SFVF=--partial; sftv "--partial: exit 1 without a failed name → 2" 2 zero 1 'no recorded failure explains'
+sftv "--partial: exit 0, the summary counts 3 → 2" 2 unmatched 0 'counts 3 failed.*matched 0'; SFVF=
 SFVF=--partial; sftv "--partial: no min_total, no RECORDED list → 0" 0 few 1 '^known failures: 1$' '!RECORDED BUT'
 sftv "--partial still needs the counts to agree → 2" 2 miscount 1 '^verdict: .*3.*2'; SFVF=
 sftvc "the command killed by SIGKILL → 2" 2 "cat '$SFT/out/known'; kill -9 \$\$" '^verdict: .*SIGKILL'
@@ -366,7 +374,7 @@ if [ "$H" = "$ROOT/core" ]; then
     | node -e 'const j=JSON.parse(require("fs").readFileSync(0,"utf8"));process.exit(j.known_failures===null?0:1)' 2>/dev/null \
     && ok "project template: known_failures, null" || fail "project template lacks \"known_failures\": null"
   SFO=$(tr '\n' ' ' < "$ROOT/project-template/project.md" | sed 's/  */ /g')
-  for SFC in '- `known_failures`:' 'test-verdict.cjs --cmd' '--partial' 'a little under' 'fewer tests than the margin under `min_total`' 'skipped tests' 'a needed service that is down' 'a stale build'; do
+  for SFC in '- `known_failures`:' 'test-verdict.cjs --cmd' '--partial' 'a little under' 'fewer tests than the margin under `min_total`' 'skipped tests' 'a needed service that is down' 'a stale build' 'same printed name'; do
     case "$SFO" in *"$SFC"*) ok "project template documents '$SFC'" ;; *) fail "project template lacks '$SFC'" ;; esac
   done
   # the worked example is itself a valid key: judge a run with it

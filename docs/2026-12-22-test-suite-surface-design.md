@@ -150,10 +150,12 @@ another fails to compile: without them that would pass.
 
 | The command | Verdict |
 |---|---|
-| exits 0, no failed name | pass, 0 |
+| exits 0, no failed name, and no summary count above 0 | pass, 0 |
 | exits ≠ 0, `broken` does not match, the total is at least `min_total`, the summary count equals the number of `failed` lines, every name recorded | pass, 0 |
 | any failed name not recorded, whatever the exit code | fail, 1, the new names listed |
 | exits ≠ 0 and `broken` matches, the total is too low, there is no summary, or the counts differ | fail, 2, with the output's tail |
+| exits ≠ 0 with no failed name at all: nothing recorded explains it | fail, 2 |
+| exits 0, but the summary count differs from the number of `failed` lines | fail, 2 |
 | killed by a signal | fail, 2 |
 | the key or the file is missing, or a regex is invalid | fail, 2, saying which |
 
@@ -174,7 +176,7 @@ the command in the current folder. Two trees may lack `.claude/`:
   `scripts/` and `hooks/lib/` from its `.claude/` when the worktree lacks them. A mutant still
   cannot touch `.claude/`.
 
-**Not covered:** a run that loses fewer tests than the margin under `min_total` with no `broken` line,
+**Not covered:** two tests with the same printed name in different projects, a run that loses fewer tests than the margin under `min_total` with no `broken` line,
 skipped tests, a needed service that is down, a stale build. A project that wants
 those checks keeps a script of its own around this one.
 

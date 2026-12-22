@@ -17,6 +17,8 @@
 // the current folder may be a worktree without one. The regexes see one line at a time, without colour codes
 // and trailing CR. A run with a failure passes only when the runner's own counts say the whole suite ran and
 // every failure was matched by name: one test project can print its known failures while another does not compile.
+// A non-zero exit without a failed name never passes, as no recorded failure explains it. Nor does an exit 0
+// whose summary counts failures that `failed` did not match.
 //   --partial    a filtered run: neither min_total nor the recorded names that did not fail are judged
 //   --log <file> the command's whole output, as it came; relative to the current folder
 "use strict";
@@ -124,7 +126,8 @@ async function main() {
   const logFd = a.log ? fs.openSync(a.log, "w") : null;
   const known = new Set(), fresh = new Set(), tail = [], why = [];
   const count = { summary: { lines: 0, sum: 0 }, total: { lines: 0, sum: 0 } };
-  let failedLines = 0, brokenLine = null, unread = null;
+  let failedLines = 0, brokenLine = null;
+  const unread = {}; // per regex, the first line it matched without a usable group 1
   const r = await run(a.cmd, logFd, (line) => {
     tail.push(line); if (tail.length > TAIL_LINES) tail.shift();
     let m = c.failed.exec(line);
@@ -132,28 +135,31 @@ async function main() {
       const name = (m[1] || "").trim();
       failedLines++;
       if (name) (c.recorded.has(name) ? known : fresh).add(name);
-      else unread = unread || `\`failed\` matched a line without a name: ${clip(line, 200)}`;
+      else unread.failed = unread.failed || `\`failed\` matched a line without a name: ${clip(line, 200)}`;
     }
     for (const f of ["summary", "total"]) {
       if (!(m = c[f].exec(line))) continue;
       count[f].lines++;
       if (/^\d+$/.test(m[1] || "")) count[f].sum += Number(m[1]);
-      else unread = unread || `\`${f}\` matched a line without a plain number in group 1: ${clip(line, 200)}`;
+      else unread[f] = unread[f] || `\`${f}\` matched a line without a plain number in group 1: ${clip(line, 200)}`;
     }
     if (brokenLine === null && c.broken.test(line)) brokenLine = line;
   });
   if (logFd !== null) fs.closeSync(logFd);
 
-  // why the run is no evidence about the whole suite. A clean exit without a failed name needs none of this;
-  // an exit 0 with one does (`… | tee`, `|| true`): there the exit code says nothing
+  // why the run is no evidence about the whole suite. The summary must agree with the matched names whatever the
+  // exit code. The rest is not asked of a clean exit without a failed name; it is of an exit 0 with one
+  // (`… | tee`, `|| true`): there the exit code says nothing
   const signal = signalOf(r);
   if (r.error) why.push("the command could not start: " + r.error);
   else if (signal) why.push(`the command was killed by ${signal}`);
+  else if (r.code !== 0 && !failedLines) why.push(`the command exited ${r.code} without a failed test: no recorded failure explains it`);
+  if (unread.summary) why.push(unread.summary);
+  else if (count.summary.lines && count.summary.sum !== failedLines) why.push(`the runner counts ${count.summary.sum} failed, \`failed\` matched ${failedLines}`);
   if (!r.error && (r.code !== 0 || failedLines)) {
     if (brokenLine !== null) why.push("part of the run never happened: " + clip(brokenLine.trim(), 200));
-    if (unread) why.push(unread);
+    for (const f of ["failed", "total"]) if (unread[f]) why.push(unread[f]);
     if (!count.summary.lines) why.push("no line matches `summary`: the runner did not report its failures");
-    else if (count.summary.sum !== failedLines) why.push(`the runner counts ${count.summary.sum} failed, \`failed\` matched ${failedLines}`);
     if (!a.partial && count.total.sum < c.min_total) why.push(count.total.lines ? `${count.total.sum} tests ran, under min_total ${c.min_total}` : "no line matches `total`: the number of tests is unknown");
   }
 
