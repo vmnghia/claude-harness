@@ -153,6 +153,27 @@ for SFC in files/keep diff.patch; do
     && ok "review-tree snapshot refuses a folder holding only $SFC, and says what to remove" || fail "review-tree snapshot over a folder holding only $SFC: rc $SFRC, '$SFO'"
 done
 
+# the same for tree-delta.sh: an empty or short list would read as "nothing changed since"
+sftdfail() { # sftdfail <label> <git words that fail, or ""> <tree-delta args...>
+  local l="$1" w="${2:-no such words}" o rc; shift 2; o=$(cd "$SFR" && SFBREAK="$w" PATH="$SFT/bin:$PATH" bash "$SFTD" "$@" 2>"$SFT/e"); rc=$?
+  { [ "$rc$o" = 2 ] && grep -q '^tree-delta: git failed' "$SFT/e"; } && ok "tree-delta exits 2, says so, prints nothing: $l" || fail "tree-delta, $l: rc $rc, stdout '${o//$'\n'/;}', stderr '$(head -1 "$SFT/e")'"
+}
+for SFC in "diff --no-renames" ls-files "-- src/a.ts" "-- . :!.claude"; do sftdfail "git $SFC fails" "$SFC" "$SFBASE" "$SFT/before"; done
+for SFC in "diff --no-renames" ls-files; do sftdfail "git $SFC fails, no snapshot" "$SFC" "$SFBASE" "$SFT/none"; done
+for SFC in "diff --no-renames" "diff --quiet" "diff $SFBASE" --others --error-unmatch; do sftdfail "--hunks, git ${SFC/$SFBASE/<base>} fails" "$SFC" --hunks "$SFBASE" "$SFT/before" src/a.ts; done
+sfproject '{}'   # without the key --hunks makes fewer git calls: each has to be checked by itself
+for SFC in --others --no-index; do sftdfail "--hunks on an untracked file, git $SFC fails" "$SFC" --hunks "$SFBASE" "$SFT/none" src/new.ts; done
+sfproject "$SFKEY"
+chmod 000 "$SFR/src/a.ts" "$SFR/src/new.ts"
+if [ -r "$SFR/src/a.ts" ]; then echo "  SKIP  tree-delta on an unreadable file (this user reads everything)"; else
+  sftdfail "an unreadable tracked file" "" "$SFBASE" "$SFT/before"
+  sftdfail "--hunks, an unreadable tracked file" "" --hunks "$SFBASE" "$SFT/before" src/a.ts
+  sftdfail "--hunks, an unreadable untracked file" "" --hunks "$SFBASE" "$SFT/none" src/new.ts
+fi
+chmod 644 "$SFR/src/a.ts" "$SFR/src/new.ts"
+sfis "tree-delta --hunks on an untracked file: git diff --no-index's exit 1 is no failure" \
+  "$(cd "$SFR" && bash "$SFTD" --hunks "$SFBASE" "$SFT/none" src/new.ts 2>/dev/null; echo "rc $?")" "$(printf '@@ -0,0 +1 @@\n+n\nrc 0')"
+
 # an invalid list stops the step: never read as "exclude nothing"
 sfbad() { # sfbad <label>: review-tree.sh diff and tree-delta.sh both exit 2, stdout empty, a message on stderr
   local o rc o2 rc2
