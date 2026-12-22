@@ -326,7 +326,9 @@ cross-examination continues its own sequence. The case file prefixes the round: 
 ### Hunt capsule (orchestrator → hunter, the dispatch prompt)
 
 Role (`hunter-A` … `hunter-H`) and its angle (`thoroughness.md § Angles`); the resolved `knobs:`
-(the state block's line, verbatim); the resolved base ref and the changed-file list; `delta:`
+(the state block's line, verbatim); the resolved base ref and the changed-file list;
+`exclude: <review-tree.sh pathspec --generated, or none>` (the words it prints, verbatim: the hunter
+adds them to its `git diff`; an empty line is `none`); `delta:`
 (round ≥ 2 after a fix): Coder's `changed_files` and the differing hunks, or `none`
 (§ Procedure, The loop step 5); the owner's context text verbatim (or "none"); `project.md`
 § Stack and § Code layout verbatim (or the line `project.md missing` / `project.md still has
@@ -438,8 +440,8 @@ payload:
 ### Judge capsule (orchestrator → judge, the dispatch prompt)
 
 Everything the judge needs and nothing more: the base ref, the diff (or the path to read it
-from); one finding in finding shape; the asserter's and the designated challenger's final turns
-on it verbatim; every script path and output either side produced on it; the scratchpad path.
+from); `exclude: <review-tree.sh pathspec --generated, or none>`, as in the hunt capsule; one
+finding in finding shape; the asserter's and the designated challenger's final turns on it verbatim; every script path and output either side produced on it; the scratchpad path.
 Nothing about the orchestrator's reasoning or the rest of the debate.
 
 ### Judge reply
@@ -625,12 +627,21 @@ judge and Coder dispatch counts once toward `max_agents` (`thoroughness.md § Co
 ### Before the first round
 
 1. Parse arguments (the command's § Input). Run the branch gate when fixes are on.
-2. Resolve the diff base as [`reviewer.md`](../agents/reviewer.md) § Procedure step 1 does, and
-   take `git diff <base>` plus `git status`. Empty: final block `NO_DIFF`, nothing written.
+2. Resolve the diff base as [`reviewer.md`](../agents/reviewer.md) § Procedure step 1 does.
+   `scripts/review-tree.sh` is the one home of what a review leaves out: `.claude/` from the hash
+   and the snapshots, and `project.md`'s `generated_paths` from everything. Call it as
+   `bash <session root>/.claude/scripts/review-tree.sh --tree <tree> …`, `<tree>` being the reviewed
+   tree (`source_tree` when set, else the repository root); the calls below are shortened. Exit 2
+   (a list it cannot read) stops the review with its message, final `BLOCKED`: never go on without
+   the excludes. Run `review-tree.sh --tree <tree> excluded "$BASE"`: each file it prints is
+   "changed, not reviewed: listed in `generated_paths`", a note, not a finding.
+   Take `git diff <base> -- . <the words of pathspec --generated>` plus `git status`. An empty
+   diff and no new file but excluded ones: final block `NO_DIFF`, its summary naming the excluded
+   files, nothing written.
 3. Create the case file (§ Case file) with `review_iter: 0`, `round_kind: fix`,
    `dry_rounds: 0`, `dry_streak: 0`, `dispatched: 0`, the resolved `knobs:`
-   (`thoroughness.md § Input`), the `branch:` and the `tree` hash. The readiness agent finds the
-   last review of a branch by `branch:` (`readiness.md` § The checks). Take round 1's snapshot (§ The loop step 5);
+   (`thoroughness.md § Input`), the `branch:`, the `tree` hash and step 2's paths as `excluded:`.
+   The readiness agent finds the last review of a branch by `branch:` (`readiness.md` § The checks). Take round 1's snapshot (§ The loop step 5);
    round 1 carries `delta: none`.
 
 ### A round
@@ -738,29 +749,23 @@ judge and Coder dispatch counts once toward `max_agents` (`thoroughness.md § Co
    round** (`review_iter++`); an upheld finding Coder rejects a second time trips the breaker. When
    every rejection was refuted and nothing else was sent, the round has no `AGREED`
    `blocker`/`major` left: go to the exit check, not to a new round.
-5. **Next round.** Rewrite the state block (`tree` from the new diff, `round`). Take this round's
-   snapshot and compute the delta (`thoroughness.md § Delta and probed`) against the previous
+5. **Next round.** Rewrite the state block (`tree` and `excluded` from the new diff, `round`). Take
+   this round's snapshot and compute the delta (`thoroughness.md § Delta and probed`) against the previous
    round's: every round takes one, dry-check and probe rounds included. Snapshots live next to
    the case file, never in the session scratchpad, so a resume finds them: `D` is
    `<repo root>/.claude/runs/<case-file stem>/r<N>` for the round about to start, `P` the
-   previous round's, `BASE` the state block's `base`. Hunters never read `.claude/runs/`.
+   previous round's, `BASE` the state block's `base`. Hunters never read `.claude/runs/`. The snapshot,
+   which replaces an older one at `D`:
 
    ```bash
-   cd "$(git rev-parse --show-toplevel)" && rm -rf "$D" && mkdir -p "$D/files"
-   git diff "$BASE" -- . ':!.claude' > "$D/diff.patch"
-   git -c core.quotePath=false diff --no-renames --name-only -z "$BASE" -- . ':!.claude' \
-     | while IFS= read -r -d '' f; do
-         mkdir -p "$D/files/$(dirname -- "$f")"
-         git diff "$BASE" -- "$f" > "$D/files/$f.patch"
-       done
-   (cd "$D/files" && find . -type f -name '*.patch' -print0 | sort -z | xargs -0 -r sha256sum) \
-     > "$D/tracked.sha256"
-   git ls-files --others --exclude-standard -z -- . ':!.claude' | sort -z \
-     | xargs -0 -r sha256sum > "$D/untracked.sha256"
+   bash <session root>/.claude/scripts/review-tree.sh --tree <tree> snapshot "$BASE" "$D"
    ```
 
-   `--no-renames`, here and in `scripts/tree-delta.sh`, makes both sides list a rename as its two
-   paths, so a rename made before the review is never read later as a change since it.
+   It holds `diff.patch` (the `git diff`), `files/<path>.patch` per tracked file with their sums in
+   `tracked.sha256`, and `untracked.sha256`, the sum of every path `git ls-files --others
+   --exclude-standard` prints. `--no-renames`, there and in `scripts/tree-delta.sh`, makes both
+   sides list a rename as its two paths, so a rename made before the review is never read later as a
+   change since it.
 
    When the round follows a fix, the delta paths are:
 
@@ -771,7 +776,7 @@ judge and Coder dispatch counts once toward `max_agents` (`thoroughness.md § Co
    } | sort -u
    ```
 
-   The delta files are those paths plus Coder's `changed_files`. The hunks of a tracked delta
+   The delta files are those paths plus Coder's `changed_files`, less what `excluded:` lists. The hunks of a tracked delta
    file `f` are `diff "$P/files/$f.patch" "$D/files/$f.patch"` (`/dev/null` for a side that does
    not exist); an untracked file new or changed since the previous round is a whole-file delta
    (its path). Round 1 and a dry-check round carry `delta: none`; a probe round carries the
@@ -801,7 +806,8 @@ line per finding: the trigger to reproduce and what must now happen); the case-f
 the next step, which is the owner committing. Never the orchestrator. Also: how many dry-check
 rounds ran and whether the loop ended dry or was **cut at its cap** (or cut at the agent
 ceiling); every delta file left uncovered (`CLEAN (unprobed: <files>)` and the like); findings
-`STALEMATE` with `reason: agent ceiling`.
+`STALEMATE` with `reason: agent ceiling`; every file in the state block's `excluded:`, as "changed,
+not reviewed: listed in `generated_paths`".
 
 The per-round cost line the command prints before each round reads "round N of ≤ M, W hunters,
 about $X": `M` is the bound on rounds from `thoroughness.md § Dry rounds`, `W` the round's width.
@@ -821,11 +827,11 @@ finished: when `tree` matches, report its status and stop unless the file was na
 If it differs, say so and restart the
 current round on the new tree. Either way, start the current round again with **fresh** hunters
 from the recorded `round_kind`, `review_iter`, `dry_rounds`, `dry_streak`, `dispatched` and
-`knobs` and the recorded states of earlier rounds; nothing but `tree` is recomputed (`knobs` is
-never re-resolved). A restarted dry-check round was counted in `dry_rounds` when first dispatched
+`knobs` and the recorded states of earlier rounds; nothing but `tree` and `excluded` is recomputed
+(`knobs` is never re-resolved). A restarted dry-check round was counted in `dry_rounds` when first dispatched
 and is not counted again; a restarted probe round takes its delta from the previous round's
 `uncovered:` line; a missing snapshot is handled as in § The loop step 5. When `tree` differs,
-retake `r<N>` (step 5's snapshot block) before restarting; the restarted round's delta is
+retake `r<N>` (step 5's snapshot call) before restarting; the restarted round's delta is
 recomputed from `r<N-1>` and `r<N>` as in § The loop step 5. Add the abandoned attempt's
 `hunters:` to `dispatched` before restarting. Mid-round debate state is never restored. The
 abandoned attempt's findings stay in the state block with `state: SUPERSEDED` and their ids; the
@@ -854,6 +860,7 @@ state:
   base: <resolved sha>
   branch: <name>                                # `git branch --show-current` in the reviewed tree; null when detached
   tree: <sha256 over `git diff <base>` followed by every untracked, non-ignored file (see below)>
+  excluded: []                                  # paths of `review-tree.sh excluded`: changed, not reviewed: listed in `generated_paths`
   hunters: {A: <agent id>, B: <agent id>, …}    # the current round's
   findings:
     - {id: r1-A1, dup: r1-B2, severity: major, state: AGREED, file: src/x.ts, line: 42, issue: <one line>}
@@ -863,12 +870,12 @@ state:
 ```
 
 **`tree`** must see new files, not only edits to tracked ones: a Coder fix to an untracked file
-is invisible to `git diff`. Compute it as the sha256 of the concatenation of `git diff <base>`
-and, for each path from `git ls-files --others --exclude-standard` in sorted order, the path
-and that file's sha256:
+is invisible to `git diff`. It is the sha256 of the concatenation of `git diff <base>` and, for
+each path from `git ls-files --others --exclude-standard` in sorted order, the path and that
+file's sha256, `generated_paths` left out:
 
 ```bash
-cd "$(git rev-parse --show-toplevel)" && { git diff "$BASE" -- . ':!.claude'; git ls-files --others --exclude-standard -z -- . ':!.claude' | sort -z | xargs -0 -r sha256sum; } | sha256sum
+bash <session root>/.claude/scripts/review-tree.sh --tree <tree> hash "$BASE"
 ```
 
 `tree` never covers `.claude/`: in a repo where the harness is untracked and not ignored, the

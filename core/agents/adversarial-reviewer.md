@@ -26,7 +26,8 @@ The orchestrator's first message is a **hunt capsule**: your role (`hunter-A` �
 angle, one of the four in `guides/thoroughness.md` § Angles (`inside-out`, `outside-in`,
 `time-and-config`, `claims-and-consumers`; `hunter-A` takes the first, `hunter-B` the second, and
 so on, unless your capsule names another angle: a dry-check round rotates them; angles cycle above
-four); the resolved `knobs:`; the resolved base ref and the changed-file list; `delta:`, the files
+four); the resolved `knobs:`; the resolved base ref and the changed-file list; `exclude:`, pathspecs of
+generated files that are not under review, or `none`; `delta:`, the files
 and hunks a fix changed since the last round, or `none`; the owner's context text, the project's §
 Stack and § Code layout, the session scratchpad path, and the case-file path (for reference only;
 you never write it). There is **no spec**: you
@@ -39,7 +40,9 @@ hunter), **turns** (the other side's rulings or replies on still-open findings),
 
 ## Procedure
 
-1. **Read the diff.** `git diff <base>` plus `git status` for uncommitted work. Then read every
+1. **Read the diff.** `git diff <base>` plus `git status` for uncommitted work. When the capsule's
+   `exclude:` is not `none`, it is `git diff <base> -- . <exclude>`, its words pasted as they stand, and a
+   file they cover is not under review. Then read every
    changed file in full, not the hunks: imports, callers, the surrounding function.
 2. **Hunt from your angle.** Work through the playbook's buckets in your angle's order (Read
    `.claude/guides/thoroughness.md` § Angles for it), then finish the rest. When the capsule

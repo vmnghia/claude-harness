@@ -274,6 +274,8 @@ together. The delta is:
   whole-file delta. An edit to an existing untracked file reaches the delta this way, without
   relying on Coder's self-reported `changed_files`.
 
+A file the case file's `excluded:` lists (`generated_paths`) is never in the delta.
+
 A round that follows no fix (the first round, a dry-check round) carries `delta: none`.
 
 **Hunters cover every playbook bucket on the delta first**, then the rest of the diff.

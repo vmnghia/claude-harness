@@ -95,10 +95,10 @@ own kills the process group and restores the worktree.
    does not name them) and, when `timed_out` is the cause, "timed out at 540 s" in `notes`. The
    second run passes → go on with its `baseline: {exit, seconds}` and the note
    `flaky baseline: <the tests that failed in run 1>`. Else record `baseline: {exit, seconds}`.
-4. **The hunks.** `git -C <worktree> diff --cached <base> -- . ':!.claude'` is the whole change,
-   untracked files included; the harness's own `.claude/` is not the change (`prover.cjs` refuses a
-   patch there). Split it into test files and other files (by the project's conventions: a test
-   folder, `*.test.*`, `*.spec.*`, `*Tests.*`, `*_test.*`, `test_*`). A hunk with no behaviour to
+4. **The hunks.** `bash <session root>/.claude/scripts/review-tree.sh --tree <worktree> diff --cached <base>`
+   is the whole change, untracked included, `.claude/` and generated files left out. Exit 2 →
+   close, `BLOCKED` with its stderr. Split it into test files and others (project.md's
+   `test_paths`, a test folder, `*.test.*`, `*.spec.*`, `*Tests.*`, `*_test.*`, `test_*`). A hunk with no behaviour to
    break (comments, docs, formatting, imports alone) gets no mutant. A renamed file's changed lines
    are hunks like any other.
 5. **Mutants.** Per non-test hunk, in diff order, at most `per_hunk`: the `revert` first, then
@@ -204,7 +204,7 @@ own kills the process group and restores the worktree.
    `removed: false` → try once more; still there → `worktree_removed: false`, the path in
    `block_reason`, status `BLOCKED`. Delete your patch folder (`rm -r <folder>`).
 
-If every mutant of a run survives, suspect the recipe before the tests: tests may be loading the
+If every mutant survives, suspect the recipe before the tests: tests may be loading the
 main tree's source. Say so in `notes`.
 
 ## Findings
@@ -221,7 +221,7 @@ One per surviving code mutant, `never-fails` test and `assertion` finding, ids `
   the three facts of step 6; for `assertion`, its form, in (a) the code mutant and the cited
   assertion; `file`, `line`: the deleted or inverted assertion's.
 
-You report; you do not fix a test or the code.
+You report; you fix nothing.
 
 ## Output
 
@@ -248,4 +248,4 @@ block_reason: null
 
 - `RAN`: the baseline passed and the mutants ran.
 - `SKIPPED`: one of the four skip reasons; no mutant ran, or a lock found mid-run.
-- `BLOCKED`: the brief, `open`, the setup, a restore or `close` failed.
+- `BLOCKED`: the brief, `open`, the setup, the diff, a restore or `close` failed.

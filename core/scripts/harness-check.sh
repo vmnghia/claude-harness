@@ -1493,7 +1493,7 @@ grep -qF 'before the breaker' "$AR" && ok "adversarial-review.md: Coder rejectio
 grep -qF 'relays only the blocks' "$AR" && ok "adversarial-review.md: the orchestrator relays blocks, not prose" || fail "adversarial-review.md relays unbounded prose"
 for a in adversarial-reviewer review-judge; do grep -qF '20 lines' "$H/agents/$a.md" && ok "$a bounds its prose" || fail "$a has no prose bound"; done
 grep -qF 'estimated cost' "$CMD" && ok "adversarial-review command prints an estimated cost before dispatching" || fail "adversarial-review command never estimates cost"
-grep -qF 'xargs -0 -r' "$AR" && grep -qF 'show-toplevel' "$AR" && ok "adversarial-review.md tree pipeline runs from the repo root and skips sha256sum with no files" || fail "adversarial-review.md tree pipeline hangs on stdin with no untracked files or depends on cwd"
+grep -qF 'xargs -0 -r' "$H/scripts/review-tree.sh" && grep -qF 'show-toplevel' "$H/scripts/review-tree.sh" && ok "review-tree.sh runs from the repo root and skips sha256sum with no files" || fail "review-tree.sh hangs on stdin with no untracked files or depends on cwd"
 grep -qF 'the base ref, the diff' "$AR" && ok "adversarial-review.md judge capsule carries the base ref" || fail "adversarial-review.md judge capsule lacks the base ref"
 if [ "$H" = "$ROOT/core" ]; then   # harness repo only: the design doc is not installed
   grep -qF 'after the resume drill' "$ROOT/docs/2026-10-22-adversarial-review-design.md" && ok "design § Verified says which fixes landed after the resume drill" || fail "design § Verified misstates when the live-run fixes landed"
@@ -1791,7 +1791,7 @@ grep -qF 'passes the whole ceiling' "$TH" 2>/dev/null && fail "thoroughness.md s
 grep -qF 'round_kind: probe' "$TH" 2>/dev/null && ok "thoroughness.md: a probe round is not a dry-check round" || fail "thoroughness.md lacks 'round_kind: probe' in § Dry rounds"
 grep -qF 'run so far' "$TH" 2>/dev/null && fail "thoroughness.md still defines dry_rounds as 'run so far'" || ok "thoroughness.md defines dry_rounds as dispatched"
 grep -qF 'by itself' "$TH" 2>/dev/null && fail "thoroughness.md still says the ceiling never changes the status 'by itself'" || ok "thoroughness.md: the ceiling's PARTIAL is unconditional"
-grep -qF 'rm -rf "$D"' "$AR" 2>/dev/null && ok "adversarial-review.md snapshot block is idempotent (rm -rf \"\$D\")" || fail "adversarial-review.md snapshot block lacks rm -rf \"\$D\""
+grep -qF 'rm -rf "$OUT"' "$H/scripts/review-tree.sh" 2>/dev/null && ok "review-tree.sh snapshot replaces an older one (rm -rf \"\$OUT\")" || fail "review-tree.sh snapshot lacks rm -rf \"\$OUT\""
 sed -n '/^### Resume/,/^## Case file/p' "$AR" 2>/dev/null | grep -qF 'retake' \
   && ok "adversarial-review.md § Resume retakes the snapshot when tree differs" || fail "adversarial-review.md § Resume lacks 'retake'"
 sed -n '/^### Resume/,/^## Case file/p' "$AR" 2>/dev/null | tr '\n' ' ' | sed 's/  */ /g' | grep -qF "abandoned attempt's \`hunters:\` to \`dispatched\`" \
@@ -1853,7 +1853,7 @@ done
 printf '%s\n' "$NWAY" | grep -qF 'CONTESTED` for a `minor' \
   && fail "adversarial-review.md N-way bullet: no majority on a minor/nit skips the asserter's turn" || ok "adversarial-review.md N-way bullet: no majority on a minor/nit gets the asserter's turn"
 LOOP=$(sed -n '/^### The loop/,/^### Report/p' "$AR" 2>/dev/null)
-for tok in 'never increment `review_iter`' '`--no-fix` keeps them' 'nobody probed' '.claude/runs/' 'core.quotePath=false' '*Coder could not act* trips regardless'; do
+for tok in 'never increment `review_iter`' '`--no-fix` keeps them' 'nobody probed' '.claude/runs/' '*Coder could not act* trips regardless'; do
   printf '%s\n' "$LOOP" | grep -qF -- "$tok" && ok "adversarial-review.md § The loop: $tok" || fail "adversarial-review.md § The loop lacks: $tok"
 done
 sed -n '/^## Procedure/,/^### Before/p' "$AR" 2>/dev/null | grep -qF 'A round of parallel briefs to one teammate type counts once toward `--max-iter`; the width is the number of agents in that round.' \
@@ -3461,10 +3461,14 @@ if [ "$H" = "$ROOT/core" ]; then   # the template exists in the harness source r
   done
 fi
 # scripts/tree-delta.sh (Task 3): the files whose patch differs from the reviewed round's snapshot, by kind.
-# The snapshot is taken by the guide's own block (adversarial-review.md § The loop step 5), so a change to
-# that layout breaks this fixture instead of the readiness agent's delta check.
-TD="$H/scripts/tree-delta.sh"
-check "scripts/tree-delta.sh exists" test -f "$TD"
+# The snapshot is taken by review-tree.sh, as the gate and the readiness agent take it, so a change to that
+# layout breaks this fixture instead of the readiness agent's delta check. Both scripts run from a copy
+# with no project.md beside it: an installed project's own generated_paths and test_paths are not the fixture's.
+check "scripts/tree-delta.sh exists" test -f "$H/scripts/tree-delta.sh"
+check "scripts/review-tree.sh exists+executable" test -x "$H/scripts/review-tree.sh"
+TDI=$(mktemp -d); mkdir -p "$TDI/scripts" "$TDI/hooks/lib"; TD="$TDI/scripts/tree-delta.sh"
+cp "$H/scripts/tree-delta.sh" "$H/scripts/review-tree.sh" "$TDI/scripts/"; cp "$H/hooks/lib/review-paths.cjs" "$TDI/hooks/lib/"
+tdsnap() { bash "$TDI/scripts/review-tree.sh" --tree "$1" snapshot "$2" "$3" >/dev/null 2>&1; }   # tdsnap <tree> <base> <dir>
 TDX=$(mktemp -d); TDR="$TDX/repo"; mkdir -p "$TDR"; TDR=$(cd "$TDR" && pwd -P)
 git -C "$TDR" init -q; git -C "$TDR" config user.email hc@local; git -C "$TDR" config user.name harness-check
 mkdir -p "$TDR/src" "$TDR/tests" "$TDR/X.Tests" "$TDR/docs" "$TDR/doc" "$TDR/assets" "$TDR/notes dir" "$TDR/.claude"
@@ -3478,10 +3482,9 @@ for f in a b; do printf 'B\000\001\002one' > "$TDR/assets/$f.bin"; done
 git -C "$TDR" add -A; git -C "$TDR" commit -qm base; TDB=$(git -C "$TDR" rev-parse HEAD)
 for f in $TDF "src/my file.ts" "src/also spaced.ts"; do printf 'two\n' >> "$TDR/$f"; done; printf 'new\n' > "$TDR/src/new.ts"
 for f in a b; do printf 'B\000\001\002two' > "$TDR/assets/$f.bin"; done; printf 'n\n' > "$TDR/notes dir/n x.ts"
-TDSNAP=$(sed -n '/^ *cd "\$(git rev-parse --show-toplevel)" && rm -rf "\$D"/,/untracked\.sha256"$/{p;/untracked\.sha256"$/q;}' "$AR")
-(cd "$TDR" && D="$TDX/r1" BASE="$TDB" bash -c "$TDSNAP") >/dev/null 2>&1
+tdsnap "$TDR" "$TDB" "$TDX/r1"
 { [ -f "$TDX/r1/files/src/a.ts.patch" ] && grep -qF 'src/new.ts' "$TDX/r1/untracked.sha256" 2>/dev/null; } \
-  && ok "tree-delta fixture: the guide's snapshot block took r1 (files/<path>.patch, untracked.sha256)" || fail "tree-delta fixture: the guide's snapshot block did not run (block not found in adversarial-review.md, or its layout changed)"
+  && ok "tree-delta fixture: review-tree.sh snapshot took r1 (files/<path>.patch, untracked.sha256)" || fail "tree-delta fixture: review-tree.sh snapshot did not run, or its layout changed"
 # since the snapshot: an edit, an untouched file, a new file, a file committed unchanged, a revert, a .claude/ edit
 printf 'three\n' >> "$TDR/src/a.ts"; printf 'three\n' >> "$TDR/tests/b.py"; printf 'three\n' >> "$TDR/docs/d.md"; printf 'three\n' >> "$TDR/.claude/h.md"
 printf 'x\n' > "$TDR/src/new2.ts"; git -C "$TDR" add src/new.ts; git -C "$TDR" commit -qm 'new.ts as it was reviewed'; git -C "$TDR" restore src/gone.ts
@@ -3517,13 +3520,13 @@ done
 [ ! -e "$TDX/r9" ] && ok "tree-delta created no snapshot folder" || fail "tree-delta created $TDX/r9"
 # fix round 2: the snapshot and tree-delta list the same paths (both --no-renames), so a rename made before the
 # review, staged or committed, is not reported with nothing changed since
-printf '%s\n' "$TDSNAP" | grep -qF 'diff --no-renames --name-only' && ok "adversarial-review.md snapshot block lists files with --no-renames" || fail "adversarial-review.md snapshot block lists files with rename detection (tree-delta uses --no-renames)"
+grep -qF 'core.quotePath=false diff --no-renames --name-only' "$H/scripts/review-tree.sh" && ok "review-tree.sh snapshot lists files with --no-renames and unquoted paths" || fail "review-tree.sh snapshot lists files with rename detection (tree-delta uses --no-renames)"
 sed -n '/^### The loop/,/^### Report/p' "$AR" | tr '\n' ' ' | sed 's/  */ /g' | grep -qF 'both sides list a rename as its two paths' && ok "adversarial-review.md says why the snapshot and tree-delta both use --no-renames" || fail "adversarial-review.md never says why the snapshot uses --no-renames"
 TDN="$TDX/ren"; mkdir -p "$TDN/src"; git -C "$TDN" init -q; git -C "$TDN" config user.email hc@local; git -C "$TDN" config user.name harness-check
 for f in b d x; do printf 'one\n' > "$TDN/src/$f.ts"; done
 git -C "$TDN" add -A; git -C "$TDN" commit -qm base; TDNB=$(git -C "$TDN" rev-parse HEAD)
 git -C "$TDN" mv src/d.ts src/e.ts; git -C "$TDN" commit -qm 'rename, committed before the review'; git -C "$TDN" mv src/b.ts src/c.ts
-(cd "$TDN" && D="$TDX/ren-r1" BASE="$TDNB" bash -c "$TDSNAP") >/dev/null 2>&1
+tdsnap "$TDN" "$TDNB" "$TDX/ren-r1"
 TDO=$(cd "$TDN" && bash "$TD" "$TDNB" "$TDX/ren-r1" 2>/dev/null)
 [ -d "$TDX/ren-r1/files" ] && [ -z "$TDO" ] && ok "tree-delta: a rename staged and one committed before the snapshot, nothing changed since: nothing listed" || fail "tree-delta right after a snapshot with renames listed: '$(printf '%s' "$TDO" | paste -sd';')'"
 git -C "$TDN" mv src/x.ts src/y.ts
@@ -3534,7 +3537,7 @@ TDO=$(cd "$TDN" && bash "$TD" "$TDNB" "$TDX/ren-r1" 2>/dev/null)
 TDH="$TDX/hk"; mkdir -p "$TDH/src"; git -C "$TDH" init -q; git -C "$TDH" config user.email hc@local; git -C "$TDH" config user.name harness-check
 seq -f 'L%g' 1 40 > "$TDH/src/h.ts"; git -C "$TDH" add -A; git -C "$TDH" commit -qm base; TDHB=$(git -C "$TDH" rev-parse HEAD)
 sed -i 's/^L5$/A5/; s/^L30$/A30/' "$TDH/src/h.ts"
-(cd "$TDH" && D="$TDX/hk-c0" BASE="$TDHB" bash -c "$TDSNAP") >/dev/null 2>&1
+tdsnap "$TDH" "$TDHB" "$TDX/hk-c0"
 tdh() { (cd "$TDH" && bash "$TD" --hunks "$TDHB" "$TDX/hk-c0" "$1" 2>/dev/null); }
 TDHS0=$(git -C "$TDH" status --porcelain; cat "$TDX/hk-c0/tracked.sha256" "$TDX/hk-c0/untracked.sha256" 2>/dev/null)
 TDO=$(tdh src/h.ts); TDRC=$?
@@ -3557,7 +3560,7 @@ rm -f "$TDH/src/new.ts"; sed -i '/^I[123]$/d' "$TDH/src/h.ts"
 printf 'c1\nc2\nc3\nY\nc4\nc5\nc6\n' > "$TDX/hk-blk"; { cat "$TDX/hk-blk"; seq -f 'F%g' 1 10; cat "$TDX/hk-blk"; } > "$TDH/src/two.ts"
 git -C "$TDH" add src/two.ts; git -C "$TDH" commit -qm 'two identical blocks'; TDHB2=$(git -C "$TDH" rev-parse HEAD)
 awk 'NR==4{print "Y1"; next} {print}' "$TDH/src/two.ts" > "$TDX/hk-two" && cat "$TDX/hk-two" > "$TDH/src/two.ts"
-(cd "$TDH" && D="$TDX/hk-two-c0" BASE="$TDHB2" bash -c "$TDSNAP") >/dev/null 2>&1
+tdsnap "$TDH" "$TDHB2" "$TDX/hk-two-c0"
 awk 'NR==21{print "Y1"; next} {print}' "$TDH/src/two.ts" > "$TDX/hk-two" && cat "$TDX/hk-two" > "$TDH/src/two.ts"
 TDO=$(cd "$TDH" && bash "$TD" --hunks "$TDHB2" "$TDX/hk-two-c0" src/two.ts 2>/dev/null)
 { [ "$(printf '%s\n' "$TDO" | grep -c '^@@ ')" = 1 ] && printf '%s' "$TDO" | grep -q '^@@ -18,7 '; } \
@@ -3678,8 +3681,8 @@ printf '%s' "$RDT" | grep -qF 'the last check whose prover `ran`' && ok "readine
 printf '%s' "$RDGC" | grep -qF 'the last check whose prover ran' && ok "guides/readiness.md § Re-check: since is the last check whose prover ran" || fail "guides/readiness.md § Re-check: since is not the last check whose prover ran"
 grep -qF '{check: prover, result: ran | skipped, reason: null, since: ' "$RDG" && ok "guides/readiness.md block: the prover check records the snapshot it used (since)" || fail "guides/readiness.md block: the prover check does not record its since"
 printf '%s' "$TPB" | grep -qF 'Absent, the pass is a first check' && ok "test-prover § The brief: without since, a first check" || fail "test-prover § The brief: no rule for an absent since"
-{ printf '%s' "$RDT" | grep -qF '.claude/runs/<readiness file stem>/c<iteration>/' && printf '%s' "$RDT" | grep -qF 'guides/adversarial-review.md` § The loop step 5' && ! grep -qF 'xargs -0 -r sha256sum' "$RDA"; } \
-  && ok "readiness.md takes a snapshot per check at c<iteration>/, pointing at the gate's block (not copying it)" || fail "readiness.md takes no per-check snapshot, or copies the gate's snapshot block"
+{ printf '%s' "$RDT" | grep -qF '.claude/runs/<readiness file stem>/c<iteration>/' && printf '%s' "$RDT" | grep -qF 'guides/adversarial-review.md` § The loop step 5' && printf '%s' "$RDT" | grep -qF 'review-tree.sh --tree <source_tree> snapshot' && ! grep -qF 'xargs -0 -r sha256sum' "$RDA"; } \
+  && ok "readiness.md takes a snapshot per check at c<iteration>/, with the gate's script (no copy of its commands)" || fail "readiness.md takes no per-check snapshot, or copies the gate's snapshot commands"
 printf '%s' "$RDB" | grep -qF 'and its snapshots' && ok "readiness.md § Boundaries allows its snapshots" || fail "readiness.md § Boundaries does not allow writing its snapshots"
 printf '%s' "$RDT" | grep -qF 'the brief'"'"'s `fixed:` and `changed_files:`' && ok "readiness.md step 1: a flow resume re-checks with the brief's fixed: and changed_files:" || fail "readiness.md step 1: a flow resume lacks the brief's changed_files:"
 printf '%s' "$RDT" | grep -qF 'survivor of the same kind on the same hunk' && fail "readiness.md still marks a P id fixed without re-applying its mutant" || ok "readiness.md no longer marks a P id fixed by 'no survivor of the same kind'"
@@ -3702,7 +3705,7 @@ for tok in 'guides/readiness.md' 'git -C <path> show origin/<branch>:<file>' 'ne
   printf '%s' "$FCT" | grep -qF -- "$tok" && ok "fact-checker.md names '$tok'" || fail "fact-checker.md never names '$tok'"
 done
 # real run (Task 5): the fixture's own .claude/ edits reached the checker's diff; it reads the lines readiness does
-printf '%s' "$FCT" | grep -qF "git -C <source_tree> diff <base> -- . ':!.claude'" && ok "fact-checker reads the diff without .claude/, as readiness step 2 does" || fail "fact-checker's diff includes .claude/ (readiness step 2 leaves it out)"
+printf '%s' "$FCT" | grep -qF "git -C <source_tree> diff <base> -- . <exclude>" && ok "fact-checker reads the diff without what its brief excludes, as readiness step 2 does" || fail "fact-checker's diff includes .claude/ (readiness step 2 leaves it out)"
 # fix round 1: a re-checked line answers in rechecked only (I2); stale may be the diff itself (M3); a recheck line
 # that is gone is verdict gone, and readiness fixes that id (M4); BLOCKED in the template, malformed brief only (M7)
 FCF=$(sed -n '/^## Findings/,/^## Output/p' "$FCA" 2>/dev/null | tr '\n' ' ' | sed 's/  */ /g')
@@ -3849,14 +3852,14 @@ C1X=$(mktemp -d); C1R="$C1X/repo"; mkdir -p "$C1R/src"; C1G() { git -C "$C1R" -c
 C1G init -q; printf 'z\n' > "$C1R/src/z.ts"; C1G add -A; C1G commit -qm B0; C1B0=$(C1G rev-parse HEAD)
 printf 'a\n' > "$C1R/src/a.ts"; C1G add -A; C1G commit -qm c1; C1C1=$(C1G rev-parse HEAD)
 printf 'b\n' > "$C1R/src/b.ts"; C1G add -A; C1G commit -qm c2
-(cd "$C1R" && D="$C1X/r1" BASE="$C1C1" bash -c "$TDSNAP") >/dev/null 2>&1
+tdsnap "$C1R" "$C1C1" "$C1X/r1"
 C1O=$(cd "$C1R" && bash "$TD" "$C1C1" "$C1X/r1" 2>/dev/null)
 { [ -f "$C1X/r1/files/src/b.ts.patch" ] && [ -z "$C1O" ] && git -C "$C1R" diff --name-only "$C1B0" | grep -qx src/a.ts; } \
   && ok "C1 reproduction: against the case file's own base (c1) tree-delta lists nothing, though src/a.ts is in the diff against B0" || fail "C1 reproduction did not reproduce: snapshot $([ -d "$C1X/r1/files" ] && echo taken || echo missing), tree-delta '$(printf '%s' "$C1O" | paste -sd';')'"
 C1O=$(cd "$C1R" && bash "$TD" "$C1B0" "$C1X/no-review" 2>/dev/null)
 { [ "$(printf '%s\n' "$C1O" | head -1)" = '# no snapshot' ] && printf '%s\n' "$C1O" | grep -qxF "$(printf 'code\tsrc/a.ts')"; } \
   && ok "C1 with the rule: that case file skipped, tree-delta <B0> with no snapshot lists src/a.ts" || fail "C1 with the rule: tree-delta <B0> <no snapshot> gave '$(printf '%s' "$C1O" | paste -sd';')'"
-rm -rf "$C1X"
+rm -rf "$C1X" "$TDI"
 # I2: without since, a re-check's prover is a first check over the whole diff: no focus narrows it
 rdpin "readiness.md step 4 (I2)" "$RDA4" 'neither `focus:` nor `focus_tests:` without `since:`'
 rdpin "test-prover.md § The brief (I2)" "$TPB" '`focus` and `focus_tests` are read only together with `since`'
@@ -3885,7 +3888,7 @@ rdpin "readiness.md step 4 (I6)" "$RDA4" 'run_in_background: false' 'when the to
 rdpin "readiness.md Fix (I6)" "$RDAF" 'run_in_background: false' 'when the tool takes it' 'step 4'"'"'s no-flag case'
 rdpin "readiness.md step 6 (I6)" "$RDA6" 'step 4'"'"'s no-flag case'
 # M1, M2, M4: the prover's diff leaves .claude/ out; busy is not a result; --hunks that fails gives no hunks
-rdpin "test-prover.md (M1, M2, M4)" "$TPT" "git -C <worktree> diff --cached <base> -- . ':!.claude'" '`error: busy` is not a result: send that call again, alone.' \
+rdpin "test-prover.md (M1, M2, M4)" "$TPT" 'review-tree.sh --tree <worktree> diff --cached <base>' '`error: busy` is not a result: send that call again, alone.' \
   'a non-zero exit means no hunks for that file'
 # M3: a re-check widens changed_files by the readiness's own last snapshot
 rdpin "readiness.md § Re-check (M3)" "$RDAR" 'tree-delta.sh <resolved base> <its last c<n> snapshot>' 'cannot narrow it'

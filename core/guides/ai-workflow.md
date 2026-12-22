@@ -278,7 +278,10 @@ rather than discovering it mid-gate.
    `failures[]` ("FIX FROM TESTER"), `test_iter++`, then resume Tester (it re-drives what failed
    plus a smoke of the rest). At the cap → `BUG_LIMIT_REACHED`. `--no-test` skips this step and
    Tester's council voice, with a warning.
-5. **Reviewing.** Resume Reviewer. Forward its rationale questions to Coder and the answers back.
+5. **Reviewing.** Resume Reviewer, with `exclude: <review-tree.sh pathspec --generated, or none>`
+   (called as [adversarial-review.md](./adversarial-review.md) § Before the first round step 2
+   says; its exit 2 → final `BLOCKED` with its message). Forward its rationale questions to Coder
+   and the answers back.
    `APPROVED` → `step: gate`. `CHANGES_REQUESTED` → resume Coder with `findings[]` ("FIX FROM
    REVIEWER"), `review_iter++`, then Tester (step 4's loop), then Reviewer. At the cap →
    `REVIEW_LIMIT_REACHED`.
@@ -349,7 +352,8 @@ rather than discovering it mid-gate.
    paths, `changed_files[]`, the three counters, every decision with `by:` and who it applied to,
    the assumptions, the scenarios Tester could not run (not verified, each with its reason),
    remaining minors and nits, the readiness note verbatim (for the merge request; never a summary)
-   and its open findings,
+   and its open findings, each file `review-tree.sh excluded <base>` prints now, as "changed, not
+   reviewed: listed in `generated_paths`",
    and the owner's next step (commit). Then the final block.
 
 ## Bug mode

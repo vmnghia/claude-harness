@@ -24,8 +24,9 @@ the status block, the readiness note and the re-check. If you do not see a line 
   `git branch --show-current`, `git ls-files`, `git merge-base`, `git check-ignore`, each as
   `git -C <source_tree> …` when needed), tree-delta exactly as step 5 runs it
   (`cd <source_tree> && bash <session root>/.claude/scripts/tree-delta.sh …`), `ls`, `date`,
-  the `tree` hash of `guides/adversarial-review.md` § Case file, and
-  `node .claude/hooks/lib/project-config.cjs <key>`, and step 7's snapshot block, its one writer.
+  `node .claude/hooks/lib/project-config.cjs <key>`, and
+  `bash <session root>/.claude/scripts/review-tree.sh --tree <source_tree> …`: `diff`, `untracked`,
+  `hash`, `excluded` and `pathspec` read, step 7's `snapshot` is the one writer.
   In a `related_repos` path only (step 4): `realpath <path>`,
   `git -C <path> rev-parse --show-toplevel`,
   `git -C <path> log -1 --format='%h %cs' origin/<branch>` and the one write a related repo ever
@@ -49,12 +50,18 @@ the status block, the readiness note and the re-check. If you do not see a line 
    `readiness_file` given (a flow resume): read that file's block and continue it, its ids,
    `iteration` and `dispatched` carried on, as a re-check (below) with the brief's `fixed:` and
    `changed_files:`.
-2. **The change.** `git -C <source_tree> diff --stat <base> -- . ':!.claude'` and
-   `git -C <source_tree> ls-files --others --exclude-standard -- . ':!.claude'`. Both
+2. **The change.** `bash <session root>/.claude/scripts/review-tree.sh --tree <source_tree> diff <base> --stat`
+   and `bash <session root>/.claude/scripts/review-tree.sh --tree <source_tree> untracked`: the change
+   without `.claude/` and without `project.md`'s `generated_paths`. Then
+   `bash <session root>/.claude/scripts/review-tree.sh --tree <source_tree> excluded <base>`: each file it
+   prints goes into the note as "changed, not reviewed: listed in `generated_paths`", never a
+   finding. Exit 2 from any of them → `BLOCKED` with its stderr. The diff and the untracked list both
    empty → `BLOCKED`, `block_reason: "no diff against <base>"`; nothing dispatched, no file.
    When the base is `HEAD` (the default base on that branch itself), the `block_reason` adds:
-   "the base is `HEAD`, so committed work is not in the diff: pass `--base=<ref>`".
-   Compute `tree` as `guides/adversarial-review.md` § Case file does, in the source tree.
+   "the base is `HEAD`, so committed work is not in the diff: pass `--base=<ref>`";
+   when `excluded` printed files, it names them.
+   Compute `tree` (`guides/adversarial-review.md` § Case file):
+   `bash <session root>/.claude/scripts/review-tree.sh --tree <source_tree> hash <base>`.
 3. **The reviewed tree.** Find the last finished review of `<branch>` by guide § The checks, `The reviewed tree`: list `ls -t .claude/runs/*-adversarial-*.md` (newest first) and read
    each state block (the first fenced block, keyed `state:`) for `branch: <branch>` and `base:`,
    and the file for `## Final`. A finished case file whose `base:` is not the resolved base
@@ -110,7 +117,9 @@ the status block, the readiness note and the re-check. If you do not see a line 
      `focus_tests:` (guide § Re-check): neither `focus:` nor `focus_tests:` without `since:`,
      so a first check mutates the whole diff;
    - `Agent` with `subagent_type: "fact-checker"` and the brief `base: <resolved sha>`,
-     `source_tree: <path>`, `related_repos:` (the list above, or `null`), plus, on a re-check,
+     `source_tree: <path>`, `exclude:` (the line
+     `bash <session root>/.claude/scripts/review-tree.sh --tree <source_tree> pathspec` prints,
+     verbatim), `related_repos:` (the list above, or `null`), plus, on a re-check,
      `focus:` (the `code` and `doc` files the fix changed, and each fixed `F` id's file that is
      in `changed_files`) and `recheck:` (each fixed `F` finding as `{id, file, line, claim}`).
 
@@ -145,10 +154,10 @@ the status block, the readiness note and the re-check. If you do not see a line 
    note, the `tree-delta.sh` output and each checker's reply verbatim. Write it once per
    iteration, with the `Write` tool, never by a shell redirect. A write that is refused →
    `BLOCKED`, `block_reason` naming the path, with the whole file's text in your reply instead.
-   Then take this check's snapshot: the block of `guides/adversarial-review.md` § The loop step 5,
-   run in the source tree with `D=<session root>/.claude/runs/<readiness file stem>/c<iteration>/`
-   and `BASE=<resolved sha>`. The `prover` check records the `since` its prover used (null for a
-   first check).
+   Then take this check's snapshot, as `guides/adversarial-review.md` § The loop step 5 does:
+   `bash <session root>/.claude/scripts/review-tree.sh --tree <source_tree> snapshot <resolved sha>
+   <session root>/.claude/runs/<readiness file stem>/c<iteration>/`. The `prover` check records the
+   `since` its prover used (null for a first check).
 8. **Report.** With `fix: yes`, run **Fix** (below) first. Derive the status (guide § Status
    block) and reply with the status block, the readiness note in its `note: |`. For `prover` the
    note gives the mutants run (the `assertion` tries among them), killed and survived, and
@@ -159,7 +168,8 @@ the status block, the readiness note and the re-check. If you do not see a line 
    measurement lock when it was (with hunks mutated X of Y), and its `not assessed:` (on a re-check
    `not re-assessed this pass:`) count. For `facts` the note gives the claims checked and their
    verdicts, the `unverified` ones and why, each related repo with its `fetch` result and the
-   commit and date it was read at, and the notes.
+   commit and date it was read at, and the notes. The note also lists step 2's `excluded` files, each as
+   "changed, not reviewed: listed in `generated_paths`".
 
 **Re-check.** Resumed with `fixed: [<ids>]` by a flow's lead, or after your own Coder (**Fix**),
 follow guide § Re-check. `changed_files` is the brief's plus every file

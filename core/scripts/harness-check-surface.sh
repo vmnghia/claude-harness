@@ -19,6 +19,168 @@ else
   SFALONE=0
 fi
 
+# ---- part 3: generated_paths, test_paths, and review-tree.sh as the one home of the reviewed change ----
+SFT=$(mktemp -d); SFT=$(cd "$SFT" && pwd -P); SFR="$SFT/repo"; mkdir -p "$SFT/.claude/scripts" "$SFT/.claude/hooks/lib" "$SFR/.claude"
+cp "$H/scripts/review-tree.sh" "$H/scripts/tree-delta.sh" "$SFT/.claude/scripts/" 2>/dev/null
+cp "$H/hooks/lib/review-paths.cjs" "$SFT/.claude/hooks/lib/" 2>/dev/null
+SFRT="$SFT/.claude/scripts/review-tree.sh"; SFTD="$SFT/.claude/scripts/tree-delta.sh"; SFTAB=$(printf '\t')
+sfproject() { printf '# facts\n\n```json harness\n%s\n```\n' "$1" > "$SFT/.claude/project.md"; }   # sfproject <json>: the project.md beside the scripts
+sfg() { git -C "$SFR" -c user.email=hc@local -c user.name=harness-check "$@"; }
+sfrt() { bash "$SFRT" --tree "$SFR" "$@" 2>/dev/null; }
+sfdelta() { (cd "$SFR" && bash "$SFTD" "$SFBASE" "$1" 2>/dev/null); }
+sfis() { [ "$2" = "$3" ] && ok "$1" || fail "$1: got '${2//$'\n'/;}', want '${3//$'\n'/;}'"; }   # sfis <description> <got> <want>
+sfg init -q; sfg config core.excludesFile /dev/null; mkdir -p "$SFR/src" "$SFR/docs" "$SFR/gen dir/deep" "$SFR/pages"
+for SFF in src/a.ts src/old.ts src/del.ts "src/my file.ts" docs/api.xml docs/other.xml "gen dir/a.txt" "gen dir/deep/del.txt" "gen dir/ren.txt" 'pages/[id].ts' .claude/h.md; do
+  printf 'one\ntwo\nthree of %s\n' "$SFF" > "$SFR/$SFF"; done
+printf 'B\000\001one' > "$SFR/src/b.bin"; sfg add -A -f; sfg commit -qm base; SFBASE=$(sfg rev-parse HEAD)
+# the source change: an edit, a rename (staged), a deletion, a binary file, untracked files, paths with spaces and brackets, .claude/
+for SFF in src/a.ts "src/my file.ts" 'pages/[id].ts' .claude/h.md; do printf 'more\n' >> "$SFR/$SFF"; done
+printf 'B\000\001two' > "$SFR/src/b.bin"; sfg mv src/old.ts src/moved.ts; rm "$SFR/src/del.ts"
+printf 'n\n' > "$SFR/src/new.ts"; printf 'n\n' > "$SFR/src/new file.ts"; printf 'n\n' > "$SFR/.claude/new.md"
+
+# The snapshot block and the hash line as guides/adversarial-review.md had them before review-tree.sh, verbatim:
+# a case file written then must still compare equal.
+SFOLD_SNAP=$(cat <<'SFEOF'
+cd "$(git rev-parse --show-toplevel)" && rm -rf "$D" && mkdir -p "$D/files"
+git diff "$BASE" -- . ':!.claude' > "$D/diff.patch"
+git -c core.quotePath=false diff --no-renames --name-only -z "$BASE" -- . ':!.claude' \
+  | while IFS= read -r -d '' f; do
+      mkdir -p "$D/files/$(dirname -- "$f")"
+      git diff "$BASE" -- "$f" > "$D/files/$f.patch"
+    done
+(cd "$D/files" && find . -type f -name '*.patch' -print0 | sort -z | xargs -0 -r sha256sum) \
+  > "$D/tracked.sha256"
+git ls-files --others --exclude-standard -z -- . ':!.claude' | sort -z \
+  | xargs -0 -r sha256sum > "$D/untracked.sha256"
+SFEOF
+)
+SFOLD_HASH=$(cat <<'SFEOF'
+cd "$(git rev-parse --show-toplevel)" && { git diff "$BASE" -- . ':!.claude'; git ls-files --others --exclude-standard -z -- . ':!.claude' | sort -z | xargs -0 -r sha256sum; } | sha256sum
+SFEOF
+)
+sfold_hash() { (cd "$SFR" && BASE="$SFBASE" bash -c "$SFOLD_HASH"); }
+sfsame() { # sfsame <label>: old and new give the same bytes, with whatever project.md is there now
+  rm -rf "$SFT/old" "$SFT/new"; (cd "$SFR" && D="$SFT/old" BASE="$SFBASE" bash -c "$SFOLD_SNAP") >/dev/null 2>&1
+  sfrt snapshot "$SFBASE" "$SFT/new"
+  { [ -f "$SFT/old/files/src/moved.ts.patch" ] && [ -s "$SFT/old/untracked.sha256" ] && diff -r "$SFT/old" "$SFT/new" >/dev/null 2>&1; } \
+    && ok "review-tree snapshot: the bytes of the old block ($1)" || fail "review-tree snapshot differs from the old block ($1)"
+  sfis "review-tree hash: the old one-liner's value ($1)" "$(sfrt hash "$SFBASE")" "$(sfold_hash)"
+}
+sfsame "no project.md"
+sfproject '{"shared_branches": ["main"], "generated_paths": null}'; sfsame "null key"
+sfproject '{"generated_paths": [], "test_paths": []}'; sfsame "empty list"
+sfis "review-tree pathspec without the key: .claude/ only" "$(sfrt pathspec)" "':!.claude'"
+sfis "review-tree pathspec --generated without the key: one empty line" "$(sfrt pathspec --generated; echo "rc $?")" "$(printf '\nrc 0')"
+sfis "review-tree excluded without the key: nothing" "$(sfrt excluded "$SFBASE"; echo "rc $?")" "rc 0"
+sfis "review-tree diff: the readiness command's bytes" "$(sfrt diff "$SFBASE" --stat)" "$(sfg diff --stat "$SFBASE" -- . ':!.claude')"
+sfis "review-tree diff --cached: the index against the base" "$(sfrt diff --cached "$SFBASE")" "$(sfg diff --cached "$SFBASE" -- . ':!.claude')"
+sfis "review-tree untracked: without .claude/" "$(sfrt untracked)" "$(printf 'src/new file.ts\nsrc/new.ts')"
+sfis "review-tree runs in the top folder, whatever folder it is called from" "$(cd "$SFR/src" && bash "$SFRT" hash "$SFBASE" 2>/dev/null)" "$(sfold_hash)"
+rm -rf "$SFT/rel"; (cd "$SFT" && sfrt snapshot "$SFBASE" rel)
+diff -r "$SFT/old" "$SFT/rel" >/dev/null 2>&1 && ok "review-tree snapshot: a relative folder is the caller's" || fail "review-tree snapshot: a relative folder is not taken from the caller's folder"
+mkdir -p "$SFT/mine"; printf 'x\n' > "$SFT/mine/keep"; sfrt snapshot "$SFBASE" "$SFT/mine"; SFRC=$?
+{ [ "$SFRC" = 2 ] && [ -f "$SFT/mine/keep" ]; } && ok "review-tree snapshot refuses a folder that holds anything but a snapshot" || fail "review-tree snapshot over a folder of other files: rc $SFRC, or its file is gone"
+for SFC in "diff nosuchref" "hash" "snapshot $SFBASE" "bogus" "diff $SFBASE --bogus" "pathspec --bogus"; do
+  SFO=$(sfrt $SFC); SFRC=$?; [ "$SFRC$SFO" = 2 ] && ok "review-tree $SFC: exit 2, no stdout" || fail "review-tree $SFC: rc $SFRC, stdout '$SFO'"
+done
+# an empty diff: the snapshot works, and tree-delta then lists only what came later
+sfg stash -q -u; sfrt snapshot "$SFBASE" "$SFT/empty"; SFRC=$?; printf 'later\n' > "$SFR/src/later.ts"; SFO=$(sfdelta "$SFT/empty"); rm -f "$SFR/src/later.ts"; sfg stash pop -q --index
+sfis "review-tree snapshot of an empty diff, then tree-delta: only the later file" "$SFRC $SFO" "0 code${SFTAB}src/later.ts"
+
+# with the key: an edit, a deletion, a rename and a new file under generated paths are out of everything, and listed
+SFKEY='{"generated_paths": ["docs/api.xml", "gen dir/**"], "test_paths": ["Api.UnitTests/**"]}'
+sfproject "$SFKEY"; SFHASH=$(sfrt hash "$SFBASE")
+sfis "hash with the key on a tree with no generated change: today's value" "$SFHASH" "$(sfold_hash)"
+sfrt snapshot "$SFBASE" "$SFT/before"
+printf 'more\n' >> "$SFR/docs/api.xml"; rm "$SFR/gen dir/deep/del.txt"; sfg mv "gen dir/ren.txt" "gen dir/ren2.txt"; printf 'n\n' > "$SFR/gen dir/new one.txt"
+sfis "hash does not see generated changes" "$(sfrt hash "$SFBASE")" "$SFHASH"
+[ "$(sfold_hash)" != "$SFHASH" ] && ok "fixture: the old hash does see them" || fail "fixture: the generated changes do not change the old hash"
+sfrt snapshot "$SFBASE" "$SFT/after"
+{ [ -s "$SFT/before/diff.patch" ] && diff -r "$SFT/before" "$SFT/after" >/dev/null 2>&1; } && ok "snapshot does not see generated changes" || fail "snapshot sees generated changes"
+for SFC in "diff $SFBASE" "diff --stat $SFBASE" "diff --cached $SFBASE" untracked; do
+  SFO=$(sfrt $SFC); { [ -n "$SFO" ] && ! printf '%s' "$SFO" | grep -qE 'api\.xml|gen dir'; } && ok "review-tree ${SFC/$SFBASE/<base>} leaves generated files out" || fail "review-tree $SFC lists a generated file, or nothing"
+done
+sfis "excluded lists every generated change, .claude/ not among them" "$(sfrt excluded "$SFBASE")" "$(printf 'docs/api.xml\ngen dir/deep/del.txt\ngen dir/new one.txt\ngen dir/ren.txt\ngen dir/ren2.txt')"
+sfis "tree-delta leaves generated files out" "$(sfdelta "$SFT/before")" ""
+SFO=$(sfdelta "$SFT/none"); { printf '%s\n' "$SFO" | grep -qxF "code${SFTAB}src/a.ts" && ! printf '%s' "$SFO" | grep -qE 'api\.xml|gen dir'; } \
+  && ok "tree-delta without a snapshot leaves generated files out" || fail "tree-delta without a snapshot: '${SFO//$'\n'/;}'"
+# a key added in mid-review: the old snapshot still holds the generated files, which are no change since
+sfproject '{}'; sfrt snapshot "$SFBASE" "$SFT/nokey"; sfproject "$SFKEY"
+{ [ -f "$SFT/nokey/files/docs/api.xml.patch" ] && [ -z "$(sfdelta "$SFT/nokey")" ]; } && ok "tree-delta: a key added after the snapshot lists nothing" || fail "tree-delta after the key was added: '$(sfdelta "$SFT/nokey" | paste -sd';')'"
+(cd "$SFR" && bash "$SFTD" --hunks "$SFBASE" "$SFT/before" docs/api.xml) >"$SFT/o" 2>/dev/null; SFRC=$?
+{ [ "$SFRC" = 2 ] && [ ! -s "$SFT/o" ]; } && ok "tree-delta --hunks refuses a generated file (the prover mutates nothing there)" || fail "tree-delta --hunks on a generated file: rc $SFRC"
+sfis "pathspec prints the excludes, quoted" "$(sfrt pathspec)" "':!.claude' ':(exclude,glob)docs/api.xml' ':(exclude,glob)gen dir/**'"
+sfis "pathspec --generated prints the project's only" "$(sfrt pathspec --generated)" "':(exclude,glob)docs/api.xml' ':(exclude,glob)gen dir/**'"
+sfis "pathspec pasted into git diff gives review-tree's diff" "$(cd "$SFR" && eval "git diff $SFBASE -- . $(sfrt pathspec)")" "$(sfrt diff "$SFBASE")"
+sfproject '{"generated_paths": ["it'"'"'s/$(x).xml"]}'
+sfis "pathspec quotes a quote" "$(sfrt pathspec --generated)" "':(exclude,glob)it'\\''s/\$(x).xml'"
+
+# an invalid list stops the step: never read as "exclude nothing"
+sfbad() { # sfbad <label>: review-tree.sh diff and tree-delta.sh both exit 2, stdout empty, a message on stderr
+  local o rc o2 rc2
+  o=$(bash "$SFRT" --tree "$SFR" diff "$SFBASE" 2>"$SFT/e1"); rc=$?; o2=$(cd "$SFR" && bash "$SFTD" "$SFBASE" "$SFT/before" 2>"$SFT/e2"); rc2=$?
+  { [ "$rc$rc2$o$o2" = 22 ] && grep -q 'project.md' "$SFT/e1" && grep -q 'project.md' "$SFT/e2"; } && ok "invalid list stops both scripts: $1" || fail "invalid list $1: review-tree rc $rc, tree-delta rc $rc2, stdout $((${#o} + ${#o2})) bytes, stderr '$(head -1 "$SFT/e1")'"
+}
+for SFC in /abs a/../b .. :x '!x' '*' '**' '**/*.cs' '' . './**'; do sfproject "{\"generated_paths\": [\"$SFC\"]}"; sfbad "'$SFC'"; done
+sfproject '{"generated_paths": "docs/api.xml"}'; sfbad "a string, not a list"
+sfproject '{"generated_paths": ["docs/api.xml", 3]}'; sfbad "a number in the list"
+sfproject '{"generated_paths": ["docs/api.xml",]}'; sfbad "JSON that does not parse"
+printf '```json harness\n{"generated_paths": ["docs/api.xml"]}\n' > "$SFT/.claude/project.md"; sfbad "a block that never closes"
+sfproject '{"test_paths": ["**"]}'; SFO=$(cd "$SFR" && bash "$SFTD" "$SFBASE" "$SFT/before" 2>/dev/null); SFRC=$?
+sfis "an invalid test_paths stops tree-delta" "$SFRC$SFO" 2
+
+# test_paths: a helper and a project file in a test folder the harness does not know; the globs mean what git's do
+mkdir -p "$SFR/Api.UnitTests/Helpers" "$SFR/ApiXUnitTests" "$SFR/qa/x/y"
+for SFF in Api.UnitTests/Helpers/Fake.cs Api.UnitTests/Api.UnitTests.csproj Api.UnitTests/README.md ApiXUnitTests/a.cs qa/one.cs qa/x/two.cs qa/x/y/three.cs qa/x/y/t1.sql qa/x/y/t2.sql; do printf 'x\n' > "$SFR/$SFF"; done
+sfkind() { sfdelta "$SFT/before" | grep -F "$SFTAB$1" | cut -f1; }
+for SFF in Api.UnitTests/Helpers/Fake.cs Api.UnitTests/Api.UnitTests.csproj; do
+  sfproject "$SFKEY"; sfis "test_paths: $SFF is test" "$(sfkind "$SFF")" test
+  sfproject '{}'; sfis "without test_paths: $SFF is code" "$(sfkind "$SFF")" code
+done
+sfproject "$SFKEY"; sfis "test_paths: a dot is a dot" "$(sfkind ApiXUnitTests/a.cs)" code
+sfis "test_paths: Markdown stays doc" "$(sfkind Api.UnitTests/README.md)" doc
+for SFC in 'qa/*.cs' 'qa/**/*.cs' '**/y/**' 'qa/x' 'qa/x/' 'qa/?/two.cs' 'qa/x/y/t[0-9].sql' 'qa/x/y/t[!1].sql' '[q]a/x/**'; do
+  sfproject "{\"test_paths\": [\"$SFC\"]}"
+  SFO=$(sfdelta "$SFT/before" | grep "^test$SFTAB" | cut -f2)
+  sfis "test_paths '$SFC' matches what git's glob matches" "$SFO" "$(sfg ls-files --others -- ":(glob)$SFC" | LC_ALL=C sort)"
+done
+rm -rf "$SFT"
+
+# the agents that may run git only get the excludes in their brief; the gate lets them use them
+for SFC in fact-checker adversarial-reviewer review-judge; do
+  node -e 'process.stdout.write(JSON.stringify({agent_type:process.argv[1],tool_name:"Bash",cwd:process.argv[2],tool_input:{command:process.argv[3]}}))' \
+    "$SFC" "$ROOT" "git diff abc123 -- . ':!.claude' ':(exclude,glob)docs/api.xml' ':(exclude,glob)gen dir/**'" | CLAUDE_PROJECT_DIR="$ROOT" bash "$H/hooks/review-bash-gate.sh" >/dev/null 2>&1 \
+    && ok "review-bash-gate lets $SFC add the excludes to git diff" || fail "review-bash-gate denies $SFC a git diff with the excludes"
+done
+SFO=$(grep -rlF "':!.claude'" "$H/agents" "$H/guides" "$H/commands" | sed 's|.*/||' | paste -sd' ')
+sfis "the exclude is hard-coded in fact-checker.md only (its default without a brief's exclude:)" "$SFO" fact-checker.md
+sftext() { # sftext <file under $H> <token...>: the file names each token, line breaks aside
+  local f="$1" t s; shift; s=$(tr '\n' ' ' < "$H/$f" | sed 's/  */ /g')
+  for t in "$@"; do case "$s" in *"$t"*) ok "$f names '$t'" ;; *) fail "$f never names '$t'" ;; esac; done
+}
+sftext guides/adversarial-review.md 'review-tree.sh --tree <tree> snapshot "$BASE" "$D"' 'review-tree.sh --tree <tree> hash "$BASE"' 'exclude: <review-tree.sh pathspec --generated, or none>' \
+  'review-tree.sh --tree <tree> excluded "$BASE"' 'changed, not reviewed: listed in `generated_paths`' ' excluded: [] '
+[ "$(tr '\n' ' ' < "$H/guides/adversarial-review.md" | sed 's/  */ /g' | grep -oF 'exclude: <review-tree.sh pathspec --generated, or none>' | wc -l)" = 2 ] \
+  && ok "both capsules, hunt and judge, carry exclude:" || fail "the hunt and judge capsules do not both carry exclude:"
+sftext commands/adversarial-review.md 'review-tree.sh --tree <tree> hash <base>'
+sftext agents/readiness.md 'review-tree.sh --tree <source_tree> diff <base> --stat' 'review-tree.sh --tree <source_tree> untracked' 'review-tree.sh --tree <source_tree> hash <base>' \
+  'review-tree.sh --tree <source_tree> excluded <base>' 'review-tree.sh --tree <source_tree> pathspec' 'review-tree.sh --tree <source_tree> snapshot' '`exclude:`' 'changed, not reviewed: listed in `generated_paths`'
+sftext agents/fact-checker.md 'exclude: ' "\`':!.claude'\` without one"
+sftext agents/test-prover.md 'review-tree.sh --tree <worktree> diff --cached <base>' '`test_paths`'
+for SFC in adversarial-reviewer review-judge reviewer; do sftext "agents/$SFC.md" '`exclude:`' 'git diff <base> -- . <exclude>'; done
+sftext guides/ai-workflow.md '`exclude: <review-tree.sh pathspec --generated, or none>`' 'review-tree.sh excluded <base>' 'changed, not reviewed: listed in `generated_paths`'
+if [ "$H" = "$ROOT/core" ]; then
+  sed -n '/^```json harness$/,/^```$/p' "$ROOT/project-template/project.md" | sed '1d;$d' \
+    | node -e 'const j=JSON.parse(require("fs").readFileSync(0,"utf8"));process.exit(j.generated_paths===null&&j.test_paths===null?0:1)' 2>/dev/null \
+    && ok "project template: generated_paths and test_paths, both null" || fail "project template lacks \"generated_paths\": null or \"test_paths\": null"
+  SFO=$(tr '\n' ' ' < "$ROOT/project-template/project.md" | sed 's/  */ /g')
+  for SFC in '- `generated_paths`:' '- `test_paths`:' 'changed, not reviewed: listed in `generated_paths`'; do
+    case "$SFO" in *"$SFC"*) ok "project template documents '$SFC'" ;; *) fail "project template lacks '$SFC'" ;; esac
+  done
+else
+  echo "  SKIP  the template's generated_paths and test_paths (source repo only)"
+fi
+
 # ---- part 5: lock-gate's default list covers non-JavaScript stacks ----
 SFT=$(mktemp -d); mkdir -p "$SFT/.claude/runs" "$SFT/.claude/hooks/lib"; cp "$H/hooks/lib/project-config.cjs" "$SFT/.claude/hooks/lib/"
 printf 'owner_session: X\nowner_name: peer\nexpected_end: 2099-01-01T00:00:00Z\n' > "$SFT/.claude/runs/MEASUREMENT-IN-PROGRESS.md"

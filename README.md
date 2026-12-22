@@ -121,7 +121,8 @@ core/                 installed to <repo>/.claude/
                       maintenance, Read only by the agents, commands or sessions that need them
   hooks/              enforcement + session context; hooks/lib/project-config.cjs reads project.md
   templates/          spec, findings, capture sheet
-  scripts/            harness-check, verify-quote, prune-session; prover and tree-delta (readiness)
+  scripts/            harness-check, verify-quote, prune-session; review-tree (what a review covers);
+                      prover and tree-delta (readiness)
   skills/             bundled skills
   vendor/             js-yaml 4.1.0 (MIT), for the quote gate
 packs/<name>/         stack packs (browser, node-ts, react, nextjs); each mirrors .claude/ and

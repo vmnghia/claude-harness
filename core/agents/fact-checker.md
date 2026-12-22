@@ -51,6 +51,7 @@ dispatcher works by. If you do not see a line `=== <path> ===` for a file named 
 ```yaml
 base: <sha>                  # the diff base. Required.
 source_tree: <absolute path> # absent: the repository root of your working directory
+exclude: <quoted pathspecs>  # what is not under review, as words for git diff. Absent: ':!.claude'
 related_repos:               # null or absent: none listed in project.md
   - {name: <name>, path: <absolute path, resolved by readiness>, branch: <branch>, fetch: ok | failed | missing, commit: <short sha or null>, read_at: <YYYY-MM-DD or null>}
 focus: [<files>]             # a re-check only: check the claims in these files
@@ -68,9 +69,11 @@ are `unverified`).
 
 ## Procedure
 
-1. **The lines.** `git -C <source_tree> diff <base> -- . ':!.claude'` and
-   `git -C <source_tree> ls-files --others --exclude-standard -- . ':!.claude'` (read a new file
-   whole; the harness's own `.claude/` is not the change, as for the readiness agent). Take every
+1. **The lines.** `git -C <source_tree> diff <base> -- . <exclude>` and
+   `git -C <source_tree> ls-files --others --exclude-standard -- . <exclude>` (read a new file
+   whole). `<exclude>` is the brief's `exclude:`, pasted as it stands, quotes included, or
+   `':!.claude'` without one: neither the harness's own `.claude/` nor a generated file is the
+   change, as for the readiness agent. Take every
    added or changed line that is prose: Markdown and other docs, and comments in code files
    (`//`, `#`, `/* */`, `<!-- -->`, docstrings). On a re-check, only the `focus` files, plus each
    `recheck` entry's line wherever it now is: matched by its claim text, not only its line

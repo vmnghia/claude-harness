@@ -17,6 +17,8 @@ step and say so; they never guess a value.
   "prover": null,
   "readiness": null,
   "related_repos": null,
+  "generated_paths": null,
+  "test_paths": null,
   "packs": null
 }
 ```
@@ -81,6 +83,17 @@ step and say so; they never guess a value.
   remote-tracking ref; the checker reads `origin/<branch>`, never your local checkout. A missing
   path or a failed fetch leaves those claims `unverified`. `null` = none: claims about this repo
   are still checked.
+- `generated_paths`: tracked files a build rewrites, as a list of git glob paths from the repository
+  root (`["docs/api.xml", "src/generated/**"]`). Reviews, the readiness checks and their snapshots
+  leave them out (`scripts/review-tree.sh`). A change to one is never silent: the case file, the
+  readiness note and the recap list it as "changed, not reviewed: listed in `generated_paths`", so
+  look there for a hand edit. An absolute path, `..`, a leading `:` or `!`, and a pattern that names
+  no folder or file (`**/*.cs`) are refused, and so is a block that does not parse: the review
+  stops with the error. `null` = none.
+- `test_paths`: files that are tests though the harness cannot tell by their name or folder (a helper
+  or a project file in `Api.UnitTests/`), as the same kind of list (`["Api.UnitTests/**"]`), refused
+  the same way. Readiness then counts a change there as `test`, not as unreviewed code. Markdown stays
+  `doc`. `null` = only the names and folders `scripts/tree-delta.sh` knows.
 - `packs`: which stack packs `install.sh` installs. `browser` (driving and testing a UI in a real
   browser), `node-ts` (Node and TypeScript conventions), `react` (React components and hooks),
   `nextjs` (Next.js apps). `null` = every pack, `[]` = core only. `react` requires `node-ts`;

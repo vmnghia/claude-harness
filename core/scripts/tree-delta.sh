@@ -2,8 +2,9 @@
 # tree-delta.sh <base> <snapshot dir>: the files that changed since an adversarial-review round's snapshot.
 # Prints one "<kind>\t<path>" line per file whose `git diff <base>` patch differs from
 # <snapshot dir>/files/<path>.patch, or that the snapshot lacks; <kind> is code, test or doc.
-# The snapshot is the layout of guides/adversarial-review.md § The loop step 5: files/<path>.patch per
-# tracked file, untracked.sha256 for the untracked ones, .claude/ excluded (here too). Untracked files are
+# The snapshot is what review-tree.sh snapshot writes: files/<path>.patch per tracked file, untracked.sha256
+# for the untracked ones. .claude/ and project.md's `generated_paths` are left out there and here, by the same
+# list (hooks/lib/review-paths.cjs); a path `test_paths` covers is a test. Untracked files are
 # compared by that sha256; a file reviewed untracked and committed since counts as unchanged when its
 # content still has the recorded sum. A file the snapshot had and today's diff no longer has (a revert,
 # a deleted untracked file) is listed; a rename is its two paths. A missing snapshot prints "# no snapshot" first and lists every
@@ -16,8 +17,9 @@
 # whose body repeats another one's elsewhere is still told apart. A file absent from the snapshot prints all
 # its hunks (none when it was reviewed untracked and still has the recorded sum); a path in neither today's
 # diff nor the snapshot is a usage error. Used by the readiness re-check: fresh mutants go only on what a
-# fix changed.
-# Exit 0; 2 on wrong usage, outside a git work tree, or a base that is not a commit.
+# fix changed. A file in `generated_paths` is a usage error: nothing there is under review.
+# Exit 0; 2, with nothing on stdout, on wrong usage, outside a git work tree, on a base that is not a commit, or when
+# review-paths.cjs refuses a list.
 set -u
 export GIT_OPTIONAL_LOCKS=0
 HUNKS=0; [ "${1:-}" = --hunks ] && { HUNKS=1; shift; }
@@ -30,7 +32,16 @@ BASE=$1; SNAP=$2; FILE=${3:-}
 case "$SNAP" in /*) ;; *) SNAP="$PWD/$SNAP" ;; esac
 TOP=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "tree-delta: not inside a git work tree" >&2; exit 2; }
 git rev-parse --verify -q "$BASE^{commit}" >/dev/null || { echo "tree-delta: '$BASE' is not a commit" >&2; exit 2; }
+LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")/../hooks/lib" 2>/dev/null && pwd -P)/review-paths.cjs"
 cd "$TOP" || exit 2
+EX=(); OKAY=                           # the excludes, .claude/ first; "ok" says the reader ended well
+while IFS= read -r -d '' p; do if [ "$p" = ok ]; then OKAY=1; else EX+=("$p"); fi
+done < <(node "$LIB" pathspec && printf 'ok\0')
+[ -n "$OKAY" ] || { echo "tree-delta: no list of excludes (see the error above): nothing was compared" >&2; exit 2; }
+TESTRE=$(node "$LIB" test-regex) || { echo "tree-delta: no test_paths (see the error above): nothing was compared" >&2; exit 2; }
+changed() { # changed <pathspec...>: today's changed paths, NUL-separated: tracked (a rename is its two), then untracked
+  git diff --no-renames --name-only -z "$BASE" -- "$@"; git ls-files --others --exclude-standard -z -- "$@"
+}
 HAVE=0; [ -d "$SNAP/files" ] && [ -f "$SNAP/untracked.sha256" ] && HAVE=1
 
 kind() { # kind <path>: doc, test or code. When unsure, code: an unreviewed change must not drop out of the delta.
@@ -42,6 +53,7 @@ kind() { # kind <path>: doc, test or code. When unsure, code: an unreviewed chan
     *.md|*.mdx|*.markdown|*.rst|*.adoc) echo doc; return ;;
     LICENSE|LICENSE.txt|NOTICE|NOTICE.txt|AUTHORS|AUTHORS.txt|CHANGELOG|CHANGELOG.txt|README|README.txt) echo doc; return ;;
   esac
+  [ -n "$TESTRE" ] && [[ $1 =~ $TESTRE ]] && { echo test; return; }   # the project's own test_paths
   # a test folder: a segment that is exactly test, tests, __tests__, spec or e2e, or a .NET X.Tests / X.Test
   # project (src/specs/ and src/ABTests/ are code)
   case "$p" in */test/*|*/tests/*|*/__tests__/*|*/spec/*|*/e2e/*|*?.Tests/*|*?.Test/*) echo test; return ;; esac
@@ -73,6 +85,9 @@ hunks_not_in() { # hunks_not_in <old patch> <new patch>: the new patch's hunks (
 }
 if [ "$HUNKS" = 1 ]; then
   case "$FILE" in /*) FILE=${FILE#"$TOP"/} ;; esac
+  if [ ${#EX[@]} -gt 1 ] && [ -n "$(changed "$FILE" | tr '\0' '\n')" ] && [ -z "$(changed "$FILE" "${EX[@]:1}" | tr '\0' '\n')" ]; then
+    echo "tree-delta --hunks: '$FILE' is in generated_paths, not under review" >&2; exit 2
+  fi
   IN_DIFF=0; IN_SNAP=0
   { ! git diff --quiet "$BASE" -- "$FILE" 2>/dev/null || [ -n "$(git ls-files --others --exclude-standard -- "$FILE")" ]; } && IN_DIFF=1
   { [ "$HAVE" = 1 ] && { [ -f "$SNAP/files/$FILE.patch" ] || [ -n "$(recorded "$FILE")" ]; }; } && IN_SNAP=1
@@ -96,11 +111,14 @@ seen() { case "$DONE" in *"$NL$1$NL"*) return 0 ;; esac; return 1; }
     if [ "$HAVE" = 0 ]; then emit "$f"
     elif [ -f "$SNAP/files/$f.patch" ]; then cmp -s <(git diff "$BASE" -- "$f") "$SNAP/files/$f.patch" || emit "$f"
     else same_sum "$f" || emit "$f"; fi
-  done < <(git diff --no-renames --name-only -z "$BASE" -- . ':!.claude')   # a rename is its two paths
+  done < <(git diff --no-renames --name-only -z "$BASE" -- . "${EX[@]}")   # a rename is its two paths
   while IFS= read -r -d '' f; do        # untracked now: new since the snapshot, or another content
     DONE="$DONE$f$NL"
     { [ "$HAVE" = 1 ] && same_sum "$f"; } || emit "$f"
-  done < <(git ls-files --others --exclude-standard -z -- . ':!.claude')
+  done < <(git ls-files --others --exclude-standard -z -- . "${EX[@]}")
+  if [ "$HAVE" = 1 ] && [ ${#EX[@]} -gt 1 ]; then   # a snapshot from before generated_paths was set holds
+    while IFS= read -r -d '' f; do DONE="$DONE$f$NL"; done < <(changed . ':!.claude')   # them: no change since
+  fi
   if [ "$HAVE" = 1 ]; then              # in the snapshot, gone from today's change
     while IFS= read -r -d '' p; do
       f=${p#./}; f=${f%.patch}; seen "$f" || emit "$f"
