@@ -72,8 +72,11 @@ message `expected (unfixed)` should show.
 1. **B5, spec review**, and its fixes. The test is written from the final spec.
 2. **Branch gate.** It moves here, because the next step edits source.
 3. **B6a, write the test.** The lead takes a snapshot (part 3's script), records its path as
-   `red_snapshot`, and resumes Coder with `RED TEST: write only the tests the repro scenarios name;
-   no fix`. This is the one resume allowed while `repro: pending`. Coder builds, runs the tests, and
+   `red_snapshot`, and resumes Coder with `RED TEST: write the tests the repro scenarios name,
+   and any other new test the spec puts in the same files; no fix`. Step 5 freezes whole files, so each
+   is complete before that; the others may pass or fail, only the repro tests decide red, and a test
+   that needs code the fix adds goes in another file, in B7. This is the one resume allowed while
+   `repro: pending`. Coder builds, runs the tests, and
    replies with `red_tests: [{path, name, message}]` and `test_result: red`, a new value allowed
    only here.
    The lead runs `tree-delta.sh` against the snapshot. Any `code` line → Coder is sent back once

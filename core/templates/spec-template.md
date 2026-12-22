@@ -60,7 +60,8 @@ For each scenario:
   drives these before the fix and again after it, on the same steps.
 - on a surface whose index row says `Red run: test`, each `repro: yes` scenario also names the tests to
   be written (file and test name), and its `expected (unfixed)` is the failure message they should
-  show. When that surface stands for the user's, which has no testing guide, add
+  show. The spec's other new tests may share their files, unless they need code the fix adds. When that
+  surface stands for the user's, which has no testing guide, add
   `stands for: <that surface>`. Its URL is `n/a`; its steps are the testing guide's commands for running those tests.
 
 ## Open Questions

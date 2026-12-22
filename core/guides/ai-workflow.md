@@ -545,11 +545,12 @@ replace B6.
      bash <session root>/.claude/scripts/review-tree.sh --tree <source tree> snapshot "$BASE" "$D"
      (cd <source tree> && bash <session root>/.claude/scripts/tree-delta.sh "$BASE" "$D")   # the check
      ```
-   - **Resume Coder**: "RED TEST: write only the tests the repro scenarios name; no fix; the spec has
-     been reviewed: read its `repro: yes` scenarios again". When the tree already holds the test
-     (after a spec fix or a widening), add what changed in the spec: Coder revises the test already in
-     the tree. Coder replies `IMPLEMENTED` with `red_tests: [{path, name, message}]` and
-     `test_result: red`. Any other `test_result` goes on to the check and B6b all the same: Tester's
+   - **Resume Coder**: "RED TEST: write the tests the repro scenarios name, and any other new test the
+     spec puts in the same files; no fix; the spec has been reviewed: read its `repro: yes` scenarios
+     again". Step 5 freezes whole files, so each is complete before it is frozen. When the tree
+     already holds the test (after a spec fix or a widening), add what changed in the spec: Coder
+     revises the test already in the tree. Coder replies `IMPLEMENTED` with
+     `red_tests: [{path, name, message}]` and `test_result: red`. Any other `test_result` goes on to the check and B6b all the same: Tester's
      run decides, not Coder's.
    - **The check**, `tree-delta.sh` above, after every `IMPLEMENTED` reply to a `RED TEST` message.
      It prints one kind and path per file changed since the snapshot:
@@ -575,7 +576,8 @@ replace B6.
    tree as it is, against `expected (unfixed)`; run slug <slug>", with Coder's `red_tests` when it
    has replied. `reproduced` needs the test to have run and failed with the scenario's
    `expected (unfixed)`. A compile error, a skipped test or a missing test is `not_executable`,
-   never red. Read `repro_results[]` before the status:
+   never red. Another test in the same files may pass or fail: only the repro tests decide red. Read
+   `repro_results[]` before the status:
 
    | Tester's result | Next |
    |---|---|
@@ -604,9 +606,9 @@ may change, and the recap says it was never seen red. Not kept, Coder's first re
 take it out.
 
 **The test stays what was seen red.** Coder's first resume in B7, and the brief of a Coder
-re-dispatched later, list the `red_files` paths: Coder does not edit them. If it must, it asks
-first (a blocking `QUESTION`), and that question goes to the owner, never to a council; `--auto` ends
-`NEEDS_OWNER`. The lead compares the sums before each Tester resume and before the final block. A
+re-dispatched later, list the `red_files` paths: Coder does not edit them, and writes the tests that
+go in other files. If it must edit one, it asks first (a blocking `QUESTION`), and that question goes
+to the owner, never to a council; `--auto` ends `NEEDS_OWNER`. The lead compares the sums before each Tester resume and before the final block. A
 difference goes to the owner, who accepts the changed test or has the edit undone (Coder copies the
 file back from `red-files/`), recorded as a `DECISION`. Under `--auto` a difference ends the run:
 final `NEEDS_OWNER`. After an edit the owner allowed or accepted, write the new sum and the new copy at

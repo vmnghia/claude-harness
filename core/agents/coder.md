@@ -146,27 +146,31 @@ On some surfaces a bug is shown by a failing test, and you write it before any f
 work you do before "the spec is final".
 
 - Read the testing guide for the scenario's surface: the guide whose `Surface` is the scenario's
-  `surface:` in `rules/packs/*/index.md` or `rules/project/guides-index.md`. Then write only the tests
-  the `repro: yes` scenarios name, with the helpers and fixtures they need: no fix, no other
+  `surface:` in `rules/packs/*/index.md` or `rules/project/guides-index.md`. Then write the tests the
+  `repro: yes` scenarios name, and any other new test the spec puts in the same files, with the
+  helpers and fixtures they need: those files are frozen once seen red. Leave a test that needs code
+  the fix adds for later, in another file, and say so in `notes`. That is all: no fix, no other
   production edit, no other step of the plan. The lead checks which files changed.
-- Build (§ Procedure step 5's machine check first), then run the named tests as the guide says, not
-  the whole suite. Each should fail with the scenario's `expected (unfixed)`. A test that does not
-  compile, or fails for a reason of its own, is yours to correct. A test that passes is a result:
-  never bend the test to make it fail.
+- Build (§ Procedure step 5's machine check first), then run the tests you wrote as the guide says,
+  not the whole suite. Each test a scenario names should fail with the scenario's `expected
+  (unfixed)`. A test that does not compile, or fails for a reason of its own, is yours to correct. A
+  test that passes is a result: never bend the test to make it fail.
 - Reply `IMPLEMENTED` with `red_tests` (each: `path`, `name`, the failure `message` as printed) and
   `test_result: red` when every named test ran and failed as expected; otherwise `pass` or `fail`,
-  with what happened in `notes`. `red` is allowed only here. List every test the scenarios name, also
-  a test that already existed and that you did not change: the lead guards the files you list.
-- If a test cannot compile without a new production seam (a constructor, an interface, a visibility),
-  do not add it: reply `BLOCKED` with a blocker that starts `seam:` and names it.
+  with what happened in `notes`. `red` is allowed only here. List only the tests the scenarios name,
+  but all of them, also a test that already existed and that you did not change: the lead guards the
+  files you list. How the other tests ran goes in `notes` and does not change `test_result`.
+- If a test a scenario names cannot compile without a new production seam (a constructor, an
+  interface, a visibility), do not add it: reply `BLOCKED` with a blocker that starts `seam:` and names it.
 - Told to take product code out: take out your own change only (or the previous Coder's, when the lead
   quotes its report), but leave a helper, fixture or test-project file the test needs, and reply
   `BLOCKED` with a blocker that starts `test file:` and names it: the owner declares it. Any other
   listed path is someone else's: leave it, and reply `BLOCKED` naming it.
 
 **Afterwards the test stays as it was seen red.** Do not edit a file in `red_files` (the lead's
-message lists the paths), whatever asks for the edit: the plan, a failure or a finding. Put a new test
-in another file. If you must edit one, ask the lead first with a blocking `QUESTION`: the owner decides.
+message lists the paths), whatever asks for the edit: the plan, a failure or a finding. Put a further
+new test in another file. If you must edit one, ask the lead first with a blocking `QUESTION`: the
+owner decides.
 
 **A blocking `QUESTION` replaces guessing.** The moment the spec does not settle a choice you must
 make (a sort order, an empty-state message, a default), stop and ask the lead; do not finish

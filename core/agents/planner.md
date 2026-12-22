@@ -55,8 +55,9 @@ requirement. If empty, emit `NEEDS_CLARIFICATION` with
        carries `repro: yes`. On a surface whose index row says `Red run: test` (step 4 says where
        the indexes are), each `repro: yes` scenario also names the tests to be written (file and test
        name), and its `expected (unfixed)` is the failure message they should show. They are written
-       and seen red before the fix: the plan does not schedule them again, and puts any further
-       test in another file.
+       and seen red before the fix, and the plan does not schedule them again; the spec's other new
+       tests may share their files and are then written with them, but one that needs code the fix adds
+       goes in another file.
      - The owner's `decisions` become dated rows in the spec, and you do not re-ask what the
        diagnosis or a decision settles. The capsule gives decision ids:
        read their text in the run document's state block (`decisions:`); its path is in the
