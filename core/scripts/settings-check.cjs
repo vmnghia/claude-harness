@@ -44,7 +44,7 @@ function distance(a, b) { // edits between two words
   return b.length ? row[b.length - 1] : a.length;
 }
 const bare = (k) => k.toLowerCase().replace(/[^a-z]/g, "");
-const slip = (k, real) => distance(bare(k), bare(real)) <= (bare(real).length < 8 ? 1 : 2); // "paths" is not a slip of "packs"
+const slip = (k, real) => distance(bare(k), bare(real)) <= (bare(real).length <= 8 ? 1 : 2); // "paths" is not a slip of "packs", nor "exports" of "dev_ports"
 function check(value, rules, at) { // the keys and values of one object
   for (const [k, v] of Object.entries(value)) {
     const name = at + k, rule = Object.prototype.hasOwnProperty.call(rules, k) ? rules[k] : null;
@@ -64,7 +64,8 @@ function ask(script, args) {
   if (r.status === 0) return true;
   let msg = (r.stderr || "").trim() || (r.stdout || "").trim();
   try { msg = JSON.parse(r.stdout).error || msg; } catch (e) { /* not the prover's JSON */ }
-  msg = msg.split("\n").pop().replace(/^verdict: FAIL \((.*)\)$/, "$1").replace(/^(review-paths|refused): /, "");
+  const lines = msg.split("\n"); // node's own report of an error ends with its version: the message is the `Error:` line
+  msg = (lines.find((l) => /^\w*Error: /.test(l)) || lines.pop()).replace(/^verdict: FAIL \((.*)\)$/, "$1").replace(/^(review-paths|refused): /, "");
   fail(msg.replace(/^.*?project\.md: /, "")); // the root may hold spaces
   return false;
 }

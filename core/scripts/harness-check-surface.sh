@@ -839,7 +839,7 @@ sfbad "a misspelt key" '"generated_path":["docs/api.xml"]' '"generated_path" is 
 sfbad "a key in another case" '"knownFailures":{}' 'did you mean "known_failures"?'
 sfbad "a misspelt key inside prover" '"prover":{"setup":"true","sibling":["../lib-a"]}' '"prover.sibling" is not a setting: did you mean "prover.siblings"?'
 sfwarn "a key like no other" '"team":"x"' '"team" is not a setting'
-sfwarn "a project's own short key is not a slip" '"paths":["a"],"tasks":1' '"paths" is not a setting the harness reads'
+sfwarn "a project's own short key is not a slip" '"paths":["a"],"tasks":1,"exports":[1]' '"paths" is not a setting the harness reads'
 sfbad "a short key one letter off" '"pack":[]' 'did you mean "packs"?'
 sfgood "a commented-out key" '"_prover":{"setup":"x"},"//heavy_commands":["x"]'
 sfbad "an agent width names no agent" '"thoroughness":{"width":{"sercher":2}}' 'thoroughness.width: "sercher"'
@@ -888,8 +888,9 @@ mkdir -p "$SFP/.claude/project/bin"; echo 'node x/test-verdict.cjs' > "$SFP/.cla
 sfset "$SFKF" 'dotnet test'; printf -- '- `known_failures`: put `scripts/test-verdict.cjs` into the Tests command, `node .claude/scripts/test-verdict.cjs --cmd x`\n' >> "$SFP/.claude/project.md"; SFO=$(node "$SFP/.claude/scripts/settings-check.cjs" 2>&1)
 printf '%s' "$SFO" | grep -qF 'test-verdict.cjs' && ok "settings-check: the template's own text about test-verdict.cjs does not count as using it" || fail "settings-check: known_failures unused beside the template's text: '$SFO'"
 ln -s /nowhere "$SFP/.claude/project/gone"; echo x > "$SFP/.claude/rules/packs"; sfgood "a dangling link in project/, and rules/packs a file" "$SFKF"; rm "$SFP/.claude/project/gone" "$SFP/.claude/rules/packs"
-mv "$SFP/.claude/scripts/test-verdict.cjs" "$SFT/tv"; mkdir "$SFP/.claude/rules/project/guides-index.md"; sfset "$SFKF"; { [ "$SFRC" = 1 ] && ! printf '%s\n' "$SFO" | grep -qvE '^  (FAIL|WARN)  settings: '; } && ok "settings-check: whatever goes wrong is a FAIL line, never a stack trace" || fail "settings-check prints more than its own lines: '$(printf '%s' "$SFO" | head -c 300)'"
-mv "$SFT/tv" "$SFP/.claude/scripts/test-verdict.cjs"; rmdir "$SFP/.claude/rules/project/guides-index.md"
+mv "$SFP/.claude/scripts/test-verdict.cjs" "$SFT/tv"; mkdir "$SFP/.claude/rules/project/guides-index.md"; sfset "$SFKF"; { [ "$SFRC" = 1 ] && ! printf '%s\n' "$SFO" | grep -qvE '^  (FAIL|WARN)  settings: ' && printf '%s' "$SFO" | grep -q 'test-verdict\.cjs'; } && ok "settings-check: whatever goes wrong is a FAIL line, never a stack trace" || fail "settings-check prints more than its own lines: '$(printf '%s' "$SFO" | head -c 300)'"
+mv "$SFT/tv" "$SFP/.claude/scripts/test-verdict.cjs"; mv "$SFP/.claude/hooks/lib/review-paths.cjs" "$SFT/rp"
+sfbad "a part of the harness it needs is missing" '' 'the check itself failed: Cannot find module'; mv "$SFT/rp" "$SFP/.claude/hooks/lib/review-paths.cjs"; rmdir "$SFP/.claude/rules/project/guides-index.md"
 # .claude/ in a subfolder of the repo: the review's paths start at the repo's top
 git init -q "$SFT/mono"; mkdir -p "$SFT/mono/app/docs"; cp -r "$SFP/.claude" "$SFT/mono/app/"; echo x > "$SFT/mono/app/docs/a"; SFKEEP=$SFP; SFP="$SFT/mono/app"
 sfgood "generated_paths from the top of a repo that holds the project" '"generated_paths":["app/docs/a"]'
