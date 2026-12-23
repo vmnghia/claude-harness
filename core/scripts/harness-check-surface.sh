@@ -821,7 +821,7 @@ sed -n '/^## Packs/,/^## Hooks/p' "$H/guides/harness-maintenance.md" | tr '\n' '
 # An install with one sibling, whose settings each case replaces. The rules of generated_paths, known_failures and
 # prover.siblings are their own scripts' (asked, not copied), so one refused value of each proves the wiring.
 SFT=$(mktemp -d); SFT=$(cd "$SFT" && pwd -P); SFP="$SFT/project"; mkdir -p "$SFP/.claude/scripts" "$SFP/.claude/hooks/lib" "$SFP/.claude/project" "$SFP/.claude/rules/project" "$SFP/docs" "$SFT/lib-a"
-cp "$H"/scripts/*.cjs "$H"/scripts/*.sh "$SFP/.claude/scripts/" 2>/dev/null; cp "$H"/hooks/lib/*.cjs "$SFP/.claude/hooks/lib/"
+mkdir "$SFP/.claude/guides"; cp "$H/guides/thoroughness.md" "$SFP/.claude/guides/"; cp "$H"/scripts/*.cjs "$H"/scripts/*.sh "$SFP/.claude/scripts/" 2>/dev/null; cp "$H"/hooks/lib/*.cjs "$SFP/.claude/hooks/lib/"
 for d in "$SFP" "$SFT/lib-a"; do git -C "$d" init -q; done; echo x > "$SFP/docs/api.xml"; git -C "$SFP" add docs; echo t.known > "$SFP/.claude/project/known.txt"
 SFKF='"known_failures":{"file":".claude/project/known.txt","failed":"^F (.+)$","summary":"^Failed: (\\d+)","total":"^Total: (\\d+)","min_total":9,"broken":"error"}'
 sfset() { # sfset <json members> [Tests command]: writes project.md, runs the check: SFO its output, SFRC its exit code
@@ -839,6 +839,34 @@ sfbad "a misspelt key" '"generated_path":["docs/api.xml"]' '"generated_path" is 
 sfbad "a key in another case" '"knownFailures":{}' 'did you mean "known_failures"?'
 sfbad "a misspelt key inside prover" '"prover":{"setup":"true","sibling":["../lib-a"]}' '"prover.sibling" is not a setting: did you mean "prover.siblings"?'
 sfwarn "a key like no other" '"team":"x"' '"team" is not a setting'
+sfwarn "a project's own short key is not a slip" '"paths":["a"],"tasks":1' '"paths" is not a setting the harness reads'
+sfbad "a short key one letter off" '"pack":[]' 'did you mean "packs"?'
+sfgood "a commented-out key" '"_prover":{"setup":"x"},"//heavy_commands":["x"]'
+sfbad "an agent width names no agent" '"thoroughness":{"width":{"sercher":2}}' 'thoroughness.width: "sercher"'
+sfbad "a width on an agent that has none" '"thoroughness":{"width":{"review-judge":2}}' 'thoroughness.width: "review-judge"'
+sfwarn "a hunter width below its floor" '"thoroughness":{"width":{"adversarial-reviewer":1}}' 'floor of 2'
+sfwarn "a width above the cap" '"thoroughness":{"width":{"searcher":99}}' 'thoroughness.width.searcher'
+# one refused value per remaining rule: <key it names>|<json>
+while IFS='|' read -r k j; do sfbad "$k refused: $j" "$j" "$k"; done <<'SFCASES'
+shared_branches|"shared_branches":[1]
+test_runner_marker|"test_runner_marker":["x"]
+measurement_lock|"measurement_lock":true
+dev_ports|"dev_ports":[70000]
+thoroughness must be an object|"thoroughness":"quick"
+thoroughness.width|"thoroughness":{"width":{"searcher":0}}
+thoroughness.dry_rounds|"thoroughness":{"dry_rounds":-1}
+thoroughness.max_agents|"thoroughness":{"max_agents":0}
+prover must be an object|"prover":["true"]
+prover.setup|"prover":{"setup":true}
+prover.test_one|"prover":{"setup":"true","test_one":["t"]}
+readiness.max_iter|"readiness":{"max_iter":"2"}
+readiness.per_hunk|"readiness":{"per_hunk":1.5}
+readiness.max_assertions|"readiness":{"max_assertions":-1}
+related_repos must be|"related_repos":{"name":"a"}
+related_repos must be|"related_repos":["a"]
+packs|"packs":"browser"
+known_failures must be an object|"known_failures":"f.txt"
+SFCASES
 sfbad "a string for a list" '"shared_branches":"main"' 'shared_branches'
 sfbad "a port that is a string" '"dev_ports":["3000"]' 'dev_ports'
 sfbad "a heavy command that is no regex" '"heavy_commands":["(make"]' 'heavy_commands'
@@ -856,8 +884,18 @@ sfwarn "known_failures that no command uses" "$SFKF" 'test-verdict.cjs' 'dotnet 
 printf 'node x/test-verdict.cjs\n' > "$SFP/.claude/project/t.sh"; sfgood "known_failures used by a project script" "$SFKF" 'bash .claude/project/t.sh'; rm "$SFP/.claude/project/t.sh"
 sfbad "prover.siblings: its own script's refusal" '"prover":{"setup":"true","siblings":["../nope"]}' '../nope does not exist'
 sfwarn "a prover without setup" '"prover":{"siblings":["../lib-a"]}' 'prover.setup'
+mkdir -p "$SFP/.claude/project/bin"; echo 'node x/test-verdict.cjs' > "$SFP/.claude/project/bin/t.sh"; sfgood "known_failures used by a script in a subfolder" "$SFKF" 'bash .claude/project/bin/t.sh'; rm -r "$SFP/.claude/project/bin"
+sfset "$SFKF" 'dotnet test'; printf -- '- `known_failures`: put `scripts/test-verdict.cjs` into the Tests command, `node .claude/scripts/test-verdict.cjs --cmd x`\n' >> "$SFP/.claude/project.md"; SFO=$(node "$SFP/.claude/scripts/settings-check.cjs" 2>&1)
+printf '%s' "$SFO" | grep -qF 'test-verdict.cjs' && ok "settings-check: the template's own text about test-verdict.cjs does not count as using it" || fail "settings-check: known_failures unused beside the template's text: '$SFO'"
+ln -s /nowhere "$SFP/.claude/project/gone"; echo x > "$SFP/.claude/rules/packs"; sfgood "a dangling link in project/, and rules/packs a file" "$SFKF"; rm "$SFP/.claude/project/gone" "$SFP/.claude/rules/packs"
+mv "$SFP/.claude/scripts/test-verdict.cjs" "$SFT/tv"; mkdir "$SFP/.claude/rules/project/guides-index.md"; sfset "$SFKF"; { [ "$SFRC" = 1 ] && ! printf '%s\n' "$SFO" | grep -qvE '^  (FAIL|WARN)  settings: '; } && ok "settings-check: whatever goes wrong is a FAIL line, never a stack trace" || fail "settings-check prints more than its own lines: '$(printf '%s' "$SFO" | head -c 300)'"
+mv "$SFT/tv" "$SFP/.claude/scripts/test-verdict.cjs"; rmdir "$SFP/.claude/rules/project/guides-index.md"
+# .claude/ in a subfolder of the repo: the review's paths start at the repo's top
+git init -q "$SFT/mono"; mkdir -p "$SFT/mono/app/docs"; cp -r "$SFP/.claude" "$SFT/mono/app/"; echo x > "$SFT/mono/app/docs/a"; SFKEEP=$SFP; SFP="$SFT/mono/app"
+sfgood "generated_paths from the top of a repo that holds the project" '"generated_paths":["app/docs/a"]'
+sfwarn "generated_paths written from a subfolder" '"generated_paths":["docs/a"]' 'docs/a'; SFP=$SFKEEP
 [ ! -e "$SFP/.claude/worktrees" ] && ok "settings-check writes no worktree folder" || fail "settings-check made .claude/worktrees"
-printf '# facts\n\n```json harness\n{"packs": [}\n```\n' > "$SFP/.claude/project.md"; SFO=$(node "$SFP/.claude/scripts/settings-check.cjs" 2>&1); SFRC=$?
+printf '# facts\n\n```json harness\n{\n"packs": [}\n}\n```\n' > "$SFP/.claude/project.md"; SFO=$(node "$SFP/.claude/scripts/settings-check.cjs" 2>&1); SFRC=$?
 { [ "$SFRC" = 1 ] && [ "$(printf '%s\n' "$SFO" | grep -c '^  FAIL  settings: .*does not parse')" = 1 ] && [ "$(printf '%s\n' "$SFO" | wc -l)" = 1 ]; } && ok "settings-check: a block that does not parse → one FAIL" || fail "settings-check: a block that does not parse: rc $SFRC, '$SFO'"
 rm "$SFP/.claude/project.md"; node "$SFP/.claude/scripts/settings-check.cjs" >/dev/null 2>&1; [ $? = 0 ] && ok "settings-check: no project.md → nothing to say" || fail "settings-check: no project.md is an error"
 sfindex() { printf -- '---\nload: always\n---\n| Guide | Consumers | Surface | Red run | Main |\n|---|---|---|---|---|\n| [t.md](t.md) | tester | %s | %s | x |\n' "$1" "$2" > "$SFP/.claude/rules/project/guides-index.md"; }
@@ -866,12 +904,23 @@ sfindex xunit drive;  sfgood "Red run: drive" ''
 sfindex xunit '';     sfgood "an empty Red run" ''
 sfindex xunit tests;  sfbad "Red run: tests" '' 'rules/project/guides-index.md'
 sfindex '' test;      sfbad "Red run on a row with no Surface" '' 'Surface'
+sfindex xunit test; sed -i 's/Red run/Red-Run/' "$SFP/.claude/rules/project/guides-index.md"; sfwarn "a column called Red-Run" '' 'Red-Run'
+sfindex xunit tset; sed -i 's/Red run/red run/' "$SFP/.claude/rules/project/guides-index.md"; sfbad "a wrong value under a misspelt column" '' '"tset"'
+sfindex xunit tests; mkdir -p "$SFP/.claude/rules/packs/p"; mv "$SFP/.claude/rules/project/guides-index.md" "$SFP/.claude/rules/packs/p/index.md"; sfbad "Red run in a pack's index" '' 'rules/packs/p/index.md'; rm -r "$SFP/.claude/rules/packs"
 printf -- '| Guide | Consumers |\n|---|---|\n| a | b |\n' > "$SFP/.claude/rules/project/guides-index.md"; sfgood "an index without the columns" ''
 rm -rf "$SFT"
 # harness-check counts its FAIL lines; --update and --doctor print them, the doctor once
-grep -qF 'settings-check.cjs' "$H/scripts/harness-check.sh" && ok "harness-check.sh runs settings-check.cjs" || fail "harness-check.sh does not run settings-check.cjs"
+SFT=$(mktemp -d); mkdir -p "$SFT/.claude/scripts" "$SFT/.claude/hooks/lib"; cp "$H"/scripts/*.cjs "$SFT/.claude/scripts/"; cp "$H"/hooks/lib/*.cjs "$SFT/.claude/hooks/lib/"
+sfwire() { # sfwire <json>: harness-check § 3's own lines on that install; prints what they print, then the FAILS they added
+  printf '```json harness\n%s\n```\n' "$1" > "$SFT/.claude/project.md"
+  (H="$SFT/.claude"; FAILS=0; ok() { echo "OK $1"; }; fail() { echo "FAILED $1"; FAILS=$((FAILS + 1)); }; eval "$(sed -n '/^  SETO=/,/^  if \[ "\$SETRC"/p' "$H0/scripts/harness-check.sh")"; echo "added $FAILS"); }
+H0=$H; SFO=$(sfwire '{"dev_ports": "x", "packs": 1}'); { printf '%s\n' "$SFO" | grep -qx 'added 2' && ! printf '%s\n' "$SFO" | grep -q '^OK'; } && ok "harness-check § 3: two bad settings add two failures" || fail "harness-check § 3 with two bad settings: '$SFO'"
+SFO=$(sfwire '{}'); { printf '%s\n' "$SFO" | grep -qx 'added 0' && printf '%s\n' "$SFO" | grep -q '^OK settings-check'; } && ok "harness-check § 3: good settings pass" || fail "harness-check § 3 with good settings: '$SFO'"
+mv "$SFT/.claude/scripts/settings-check.cjs" "$SFT/gone"; SFO=$(sfwire '{}'); printf '%s\n' "$SFO" | grep -qx 'added 1' && ok "harness-check § 3: a check that cannot run is a failure" || fail "harness-check § 3 without the script: '$SFO'"; rm -rf "$SFT"
 if [ "$H" = "$ROOT/core" ]; then
-  SFT=$(mktemp -d); git -C "$SFT" init -q; bash "$ROOT/install.sh" "$SFT" >/dev/null 2>&1; sed -i 's/"generated_paths": null/"generated_pathz": ["a"]/; s/"dev_ports": \[3000\]/"dev_ports": "3000"/' "$SFT/.claude/project.md"
+  SFT=$(mktemp -d); git -C "$SFT" init -q; mkdir "$SFT/.claude"; printf '```json harness\n{"packs": [], "dev_ports": 1}\n```\n' > "$SFT/.claude/project.md"; SFO=$(bash "$ROOT/install.sh" "$SFT" 2>&1); SFRC=$?
+  { [ "$SFRC" = 0 ] && printf '%s\n' "$SFO" | grep -q 'FAIL  settings: dev_ports'; } && ok "a first install over an existing project.md prints its bad settings and exits 0" || fail "first install: rc $SFRC, '$(printf '%s' "$SFO" | tail -3)'"
+  cp "$ROOT/project-template/project.md" "$SFT/.claude/project.md"; sed -i 's/"generated_paths": null/"generated_pathz": ["a"]/; s/"dev_ports": \[3000\]/"dev_ports": "3000"/' "$SFT/.claude/project.md"
   SFO=$(bash "$ROOT/install.sh" --update "$SFT" 2>&1); SFRC=$?
   { [ "$SFRC" = 0 ] && [ "$(printf '%s\n' "$SFO" | grep -c 'FAIL  settings: ')" -ge 1 ]; } && ok "install --update prints the settings' FAIL lines and still exits 0" || fail "install --update: rc $SFRC, '$(printf '%s' "$SFO" | tail -3)'"
   cat > "$SFT/.claude/scripts/harness-check.sh" <<'EOS'

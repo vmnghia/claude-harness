@@ -14,8 +14,9 @@
 const fs = require("fs"), path = require("path"), cp = require("child_process");
 const DOT = path.join(__dirname, ".."), ROOT = path.join(DOT, ".."), MD = path.join(DOT, "project.md");
 let fails = 0;
-const fail = (s) => { fails++; console.log("  FAIL  settings: " + s); };
-const warn = (s) => console.log("  WARN  settings: " + s);
+const line = (level, s) => console.log(`  ${level}  settings: ${String(s).replace(/\s+/g, " ")}`); // one line each: callers count and filter them
+const fail = (s) => { fails++; line("FAIL", s); }, warn = (s) => line("WARN", s);
+const read = (f) => { try { return fs.readFileSync(f, "utf8"); } catch (e) { return ""; } }; // a text to search; a missing one holds nothing
 
 const isStr = (v) => typeof v === "string", isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const int = (min) => [(v) => Number.isInteger(v) && v >= min, `a whole number, ${min} or above`];
@@ -43,11 +44,13 @@ function distance(a, b) { // edits between two words
   return b.length ? row[b.length - 1] : a.length;
 }
 const bare = (k) => k.toLowerCase().replace(/[^a-z]/g, "");
+const slip = (k, real) => distance(bare(k), bare(real)) <= (bare(real).length < 8 ? 1 : 2); // "paths" is not a slip of "packs"
 function check(value, rules, at) { // the keys and values of one object
   for (const [k, v] of Object.entries(value)) {
     const name = at + k, rule = Object.prototype.hasOwnProperty.call(rules, k) ? rules[k] : null;
     if (!rule) {
-      const near = Object.keys(rules).filter((r) => distance(bare(k), bare(r)) <= 2).sort((x, y) => distance(bare(k), bare(x)) - distance(bare(k), bare(y)))[0];
+      if (/^[_/#]/.test(k)) continue; // commented out
+      const near = Object.keys(rules).filter((r) => slip(k, r)).sort((x, y) => distance(bare(k), bare(x)) - distance(bare(k), bare(y)))[0];
       if (near) fail(`"${name}" is not a setting: did you mean "${at}${near}"?`); else warn(`"${name}" is not a setting the harness reads`);
     } else if (v === null) continue;
     else if (Array.isArray(rule)) { if (!rule[0](v)) fail(`${name} must be ${rule[1]}`); }
@@ -65,6 +68,19 @@ function ask(script, args) {
   fail(msg.replace(/^.*?project\.md: /, "")); // the root may hold spaces
   return false;
 }
+function widths(w) { // the agents that take a width are guides/thoroughness.md § Knob table's rows without a reason
+  const rows = [...read(path.join(DOT, "guides", "thoroughness.md")).matchAll(/^\| `([a-z-]+)`.*\| — \|$/gm)].map((r) => r[1]);
+  for (const [k, n] of rows.length ? Object.entries(w) : []) {
+    const floor = ["adversarial-reviewer", "research-critic"].includes(k) ? 2 : 1;
+    if (!rows.includes(k)) fail(`thoroughness.width: "${k}" takes no width, so it is ignored: write ${rows.join(", ")}`);
+    else if (n > 8) warn(`thoroughness.width.${k} is ${n}: 8 is used`);
+    else if (n < floor) warn(`thoroughness.width.${k} is ${n}, below its floor of ${floor}: it is ignored`);
+  }
+}
+function files(dir) { // every file under it; a link to a file is followed, a dangling one skipped
+  let names; try { names = fs.readdirSync(dir); } catch (e) { return []; }
+  return names.flatMap((n) => { const f = path.join(dir, n); try { return fs.lstatSync(f).isDirectory() ? files(f) : fs.statSync(f).isFile() ? [f] : []; } catch (e) { return []; } });
+}
 const git = (...a) => cp.spawnSync("git", ["--no-optional-locks", ...a], { cwd: ROOT, encoding: "utf8" });
 
 function settings() {
@@ -79,21 +95,22 @@ function settings() {
   if (Array.isArray(all.heavy_commands)) for (const r of all.heavy_commands.filter(isStr)) {
     try { new RegExp(r); } catch (e) { fail(`heavy_commands: ${e.message}`); }
   }
+  if (isObj(all.thoroughness) && RULES.thoroughness.width[0](all.thoroughness.width)) widths(all.thoroughness.width);
   if (Array.isArray(all.related_repos)) all.related_repos.filter(isObj).forEach((r, i) => {
     for (const f of ["name", "path", "branch"]) if (!isStr(r[f]) || !r[f]) fail(`related_repos[${i}].${f} is missing or not a string`);
     if (isStr(r.path) && r.path && !fs.existsSync(path.resolve(ROOT, r.path))) warn(`related_repos[${i}]: ${r.path} does not exist here: claims about it stay unverified`);
   });
   for (const [key, mode] of [["generated_paths", "pathspec"], ["test_paths", "test-regex"]]) {
     if (all[key] == null || !ask("hooks/lib/review-paths.cjs", [mode])) continue;
-    for (const p of all[key]) { // a tracked or an untracked file: a generated one may be ignored, and then needs no entry
-      const r = git("ls-files", "--cached", "--others", "--exclude-standard", "--", ":(glob)" + p);
+    for (const p of all[key]) { // a tracked or an untracked file: a generated one may be ignored, and then needs no entry. From the repo's top, as review-tree.sh
+      const r = git("ls-files", "--cached", "--others", "--exclude-standard", "--", ":(top,glob)" + p);
       if (r.status === 0 && !r.stdout) warn(`${key}: ${p} matches no file here`);
     }
   }
   if (isObj(all.known_failures) && ask("scripts/test-verdict.cjs", ["--check"])) {
-    const own = path.join(DOT, "project"); // the Tests command may be a project script that calls it
-    const texts = [md.replace(m[0], ""), ...(fs.existsSync(own) ? fs.readdirSync(own, { withFileTypes: true }) : []).filter((f) => f.isFile()).map((f) => fs.readFileSync(path.join(own, f.name), "utf8"))];
-    if (!texts.some((t) => t.includes("test-verdict.cjs"))) warn("known_failures is set, but no command in project.md or .claude/project/ runs scripts/test-verdict.cjs: the key does nothing");
+    // the Tests command may be a project script that calls it. Table rows only: the template's own text names the script
+    const texts = [...md.split("\n").filter((l) => /^\s*\|/.test(l)), ...files(path.join(DOT, "project")).map(read)];
+    if (!texts.some((t) => t.includes("test-verdict.cjs"))) warn("known_failures is set, but neither a command in project.md nor a script in .claude/project/ names scripts/test-verdict.cjs: is the Tests command wrapped in it?");
   }
   if (isObj(all.prover)) {
     if (!all.prover.setup) warn("prover.setup is missing: the test prover is skipped (write \"true\" when there is nothing to set up)");
@@ -102,15 +119,21 @@ function settings() {
 }
 
 function indexes() { // the `Red run` cell of each testing guide, in the project's index and every pack's
-  const packs = path.join(DOT, "rules", "packs"), files = [path.join("rules", "project", "guides-index.md")];
-  if (fs.existsSync(packs)) for (const p of fs.readdirSync(packs)) files.push(path.join("rules", "packs", p, "index.md"));
-  for (const f of files) {
-    let lines; try { lines = fs.readFileSync(path.join(DOT, f), "utf8").split("\n"); } catch (e) { continue; }
+  let packs = []; try { packs = fs.readdirSync(path.join(DOT, "rules", "packs")); } catch (e) { /* none installed */ }
+  for (const f of [path.join("rules", "project", "guides-index.md"), ...packs.map((p) => path.join("rules", "packs", p, "index.md"))]) {
+    const lines = read(path.join(DOT, f)).split("\n");
     let head = null;
     for (const l of lines) {
       if (!/^\s*\|/.test(l)) { head = null; continue; }
       const cells = l.trim().replace(/^\||\|$/g, "").split(/(?<!\\)\|/).map((c) => c.trim());
-      if (!head) { head = cells; continue; }
+      if (!head) {
+        head = cells.map((c) => {
+          const real = ["Red run", "Surface"].find((h) => slip(c, h));
+          if (real && c !== real) warn(`${f}: the column "${c}" is read as "${real}": write it so`);
+          return real || c;
+        });
+        continue;
+      }
       const at = head.indexOf("Red run"), v = (cells[at] || "").replace(/`/g, "");
       if (at < 0 || !v || /^:?-+:?$/.test(v)) continue;
       if (!["drive", "test"].includes(v)) fail(`${f}: \`Red run\` is "${v}" for ${cells[0]}: it must be drive, test or empty`);
@@ -119,6 +142,6 @@ function indexes() { // the `Red run` cell of each testing guide, in the project
   }
 }
 
-settings();
-indexes();
+// whatever goes wrong here is said the same way: a stack trace would read as a broken harness
+for (const part of [settings, indexes]) try { part(); } catch (e) { fail(`the check itself failed: ${(e && e.message) || e}`); }
 process.exitCode = fails ? 1 : 0;
