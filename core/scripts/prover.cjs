@@ -8,6 +8,7 @@
 //   try   --worktree <dir> --patch <file> --cmd <command> --timeout <s>
 //                       → {"applied", "result": "killed|survived|not_run", "reason", "exit", "seconds", "timed_out", "tail", "clean", "left_running", "git_dir_changed"}
 //   close --worktree <dir>                                      → {"removed": true}; a locked worktree, or one without a record, is left alone
+//   layout --tree <dir> [--root <dir>]                          → {"siblings": [<paths>]}: judges prover.siblings as open would, writes nothing
 //
 // Each prints one JSON object. Exit 0, also when the action failed ({"error": …}); exit 2 for wrong usage,
 // including a --worktree that is not a linked git worktree at <tree>/.claude/worktrees/prover-<id> (real path),
@@ -97,7 +98,7 @@ const ID_RE = /^prover-[0-9a-f]{8}$/; // the names open makes; nothing else is e
 const LEASE_MS = 60 * 60 * 1000, BEAT_MS = 30 * 1000, TAIL_LINES = 40, KEEP_BYTES = 256 * 1024, RUN_TIMEOUT_S = 900;
 const WRAPPERS = new Set(["sh", "bash", "zsh", "dash", "ksh", "fish", "env", "timeout", "nohup", "bwrap", "sandbox-exec"]);
 const USAGE = "usage: prover.cjs open --tree <dir> [--root <dir>] | run --worktree <dir> --cmd <command> [--timeout <s>] [--touch <file>] | " +
-  "try --worktree <dir> --patch <file> --cmd <command> --timeout <s> | close --worktree <dir>";
+  "try --worktree <dir> --patch <file> --cmd <command> --timeout <s> | close --worktree <dir> | layout --tree <dir> [--root <dir>]";
 // a git variable from the caller's environment would point every git call below at another repo
 for (const k of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_PREFIX"]) delete process.env[k];
 
@@ -438,6 +439,12 @@ function copyHarness(root, wt, base) { // <root>/.claude/'s HARNESS_FILES into <
     if (lstat(dst) || (parent && !parent.isDirectory())) continue; // never through a linked .claude/ or hooks/
     copy(path.join(from, rel), dst, []);
   }
+}
+function layout(a) { // settings-check.cjs asks this, so that a bad sibling shows before a run
+  const root = real(a.root === undefined ? path.resolve(__dirname, "..", "..") : a.root), tree = a.tree && real(a.tree);
+  if (!root || !tree) usage("--tree and --root must be folders that exist");
+  const l = siblingLayout(root, tree);
+  out({ siblings: l ? l.siblings.map((s) => s.path) : [] });
 }
 function open(a) {
   if (!a.tree) usage("--tree is required");
@@ -780,7 +787,7 @@ async function main() {
     if (i + 1 >= rest.length) usage(rest[i] + " needs a value");
     a[rest[i].slice(2)] = rest[i + 1];
   }
-  const subs = { open, run, try: tryMutant, close };
+  const subs = { open, run, try: tryMutant, close, layout };
   if (!Object.prototype.hasOwnProperty.call(subs, sub)) usage("unknown subcommand " + (sub || "(none)"));
   await subs[sub](a);
 }

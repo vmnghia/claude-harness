@@ -144,6 +144,10 @@ esm_notice() { # esm_notice: in a "type": "module" host, .js under .claude/ load
   printf '%s\n' "$o" | sed -n 's|^esm |          rename to .cjs or .mjs: .claude/|p'
 }
 
+settings_notice() { # settings_notice: what settings-check.cjs says about project.md; the caller's exit code does not change
+  [ -f "$DEST/scripts/settings-check.cjs" ] && node "$DEST/scripts/settings-check.cjs" 2>&1 || true
+}
+
 version_lt() { # version_lt <a> <b>: is dotted version a older than b, field by field as numbers (2.1.99 < 2.1.271)
   local IFS=. i; local -a a b; read -ra a <<< "$1"; read -ra b <<< "$2"
   for i in 0 1 2; do
@@ -208,6 +212,7 @@ install)
   ensure_ignore "$(dirname "$DEST")"
   esm_notice
   role_context_notice
+  settings_notice
   echo "installed $(printf '%s\n' "$SET" | wc -l) files, version $VERSION, into $DEST"
   echo "next: fill in $DEST/project.md, then run: bash $DEST/scripts/harness-check.sh"
   ;;
@@ -253,6 +258,7 @@ update)
   ensure_ignore "$(dirname "$DEST")"
   esm_notice
   role_context_notice
+  settings_notice
   echo "update to $VERSION: $NEW new, $UPD replaced, $KEPT kept with .harness-new, $LOCAL edited locally (core unchanged), $RET retired"
   ;;
 doctor)
@@ -274,10 +280,11 @@ doctor)
   find "$DEST" -name '*.harness-new' | sed "s|$DEST/|  unmerged update: |"
   [ "$ISSUES" -eq 0 ] && echo "  manifest: all installed files match"
   role_context_notice doctor
+  settings_notice   # seconds, where the self-check below takes minutes: its own `settings:` lines are not printed again
   echo "--- harness-check:"
-  # every FAIL line, then the last 3 lines (a FAIL among those is not printed twice); the exit code is harness-check's
+  # every other FAIL line, then the last 3 lines (a FAIL among those is not printed twice); the exit code is harness-check's
   RC=0; OUT=$(cd "$TARGET" && CLAUDE_PROJECT_DIR="$TARGET" bash "$DEST/scripts/harness-check.sh") || RC=$?
-  printf '%s\n' "$OUT" | awk '{ l[NR] = $0 } END { for (i = 1; i <= NR; i++) if (i > NR - 3 || l[i] ~ /^ *FAIL /) print l[i] }'
+  printf '%s\n' "$OUT" | awk '/^  (FAIL|WARN)  settings: / { next } { l[++n] = $0 } END { for (i = 1; i <= n; i++) if (i > n - 3 || l[i] ~ /^ *FAIL /) print l[i] }'
   exit "$RC"
   ;;
 esac

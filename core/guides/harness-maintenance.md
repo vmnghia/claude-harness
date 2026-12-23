@@ -146,6 +146,11 @@ hunter spends, so it did not pay for the lost findings.
 - `bash .claude/scripts/harness-check.sh` — self-check: hook integrity and deny/allow matrices,
   contract linters, tool boundaries, quote-verification matrices. Run after any change under
   `.claude/`. Exit 0 = all green.
+- `node .claude/scripts/settings-check.cjs` — is every setting of `project.md` one the harness can use,
+  and every `Red run` value one it knows? Seconds. `FAIL`: a value nothing can use, or a key one slip away
+  from a real one (a reader falls back to its default without a word). `WARN`: legal, probably not meant.
+  `install.sh` prints it on install, `--update` and `--doctor`; harness-check § 3 counts its FAIL lines.
+  **A new key in `project.md` gets a row in its `RULES`**, or every project that uses it is warned.
 - Permission mode: on Claude Code 2.1.346 `acceptEdits` refuses writes under `.claude/`
   ("sensitive file"), so the team flow and `/readiness`, which write specs, runs and readiness
   files there, need auto mode or a mode that lets you approve those writes.

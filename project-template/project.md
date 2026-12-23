@@ -4,6 +4,7 @@ The one file a project writes to adopt the harness. Installed to `<repo>/.claude
 Agents read its sections **by heading**, so keep the headings. Hooks read only the
 `json harness` block. Anything left as `TODO` reads as "not available here": agents skip that
 step and say so; they never guess a value.
+After an edit: `node .claude/scripts/settings-check.cjs` names a setting the harness cannot use.
 
 ```json harness
 {

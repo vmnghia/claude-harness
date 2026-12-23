@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// test-verdict.cjs [--partial] [--log <file>] --cmd '<the real test command>'
+// test-verdict.cjs [--partial] [--log <file>] --cmd '<the real test command>' | --check
 // Judges a test suite that fails before any change. It goes into project.md's Tests command, so the exit
 // code of that command stays the one verdict every agent and the prover already read.
 //
@@ -24,6 +24,7 @@
 // only an exit 0 without a failed name may lack.
 //   --partial    a filtered run: neither min_total nor the recorded names that did not fail are judged
 //   --log <file> the command's whole output, as it came; relative to the current folder
+//   --check      runs nothing: exit 0 when the key can be used, else 2 with the reason (settings-check.cjs)
 "use strict";
 const fs = require("fs"), path = require("path"), os = require("os"), cp = require("child_process");
 const { StringDecoder } = require("string_decoder");
@@ -31,7 +32,7 @@ const DOT = path.join(__dirname, ".."), ROOT = path.join(DOT, ".."), KEY = "know
 const TAIL_LINES = 20, TAIL_CHARS = 2000; // characters of one printed line
 const MAX_LINE = 64 * 1024 * 1024; // characters held while waiting for a newline: no test runner's line
 const DRAIN_MS = Number(process.env.TEST_VERDICT_DRAIN_MS) || 10000; // the variable is for harness-check only
-const USAGE = "usage: test-verdict.cjs [--partial] [--log <file>] --cmd '<command>'";
+const USAGE = "usage: test-verdict.cjs [--partial] [--log <file>] --cmd '<command>' | --check";
 
 function verdict(code, reasons) { // the last line; exitCode, not exit(): what is printed must reach a pipe
   console.log(code ? `verdict: FAIL (${reasons.join("; ")})` : "verdict: PASS");
@@ -46,10 +47,11 @@ function args(argv) {
   const a = { partial: false };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--partial") a.partial = true;
+    else if (argv[i] === "--check" && argv.length === 1) a.check = true;
     else if ((argv[i] === "--log" || argv[i] === "--cmd") && argv[i + 1]) { a[argv[i].slice(2)] = argv[i + 1]; i++; }
     else throw new Error(`${argv[i]}: unknown, or without its value. ${USAGE}`);
   }
-  if (!a.cmd) throw new Error(USAGE);
+  if (!a.cmd && !a.check) throw new Error(USAGE);
   return a;
 }
 
@@ -136,6 +138,7 @@ function signalOf(r) {
 
 async function main() {
   const a = args(process.argv.slice(2)), c = config();
+  if (a.check) return;
   const logFd = a.log ? fs.openSync(a.log, "w") : null;
   const known = new Set(), fresh = new Set(), tail = [], why = [];
   const count = { summary: { lines: 0, sum: 0 }, total: { lines: 0, sum: 0 } };

@@ -879,6 +879,10 @@ if [ -f "$H/project.md" ]; then
     const m=require('fs').readFileSync('$H/project.md','utf8').match(/\\x60\\x60\\x60json harness\\s*\\n([\\s\\S]*?)\\n\\x60\\x60\\x60/);
     if(!m) process.exit(1); JSON.parse(m[1]);"
   n=$(grep -c 'TODO' "$H/project.md"); [ "$n" -gt 0 ] && echo "  NOTE  project.md still has $n TODO line(s): agents treat those facts as unavailable"
+  # the settings' own check (2026-12-23): each FAIL line it prints counts; it prints nothing when all is well
+  SETO=$(node "$H/scripts/settings-check.cjs" 2>&1); SETRC=$?; [ -n "$SETO" ] && printf '%s\n' "$SETO"
+  SETN=$(printf '%s\n' "$SETO" | grep -c '^  FAIL  settings: '); FAILS=$((FAILS + SETN))
+  if [ "$SETRC" = 0 ]; then ok "settings-check.cjs: every setting of project.md can be used"; elif [ "$SETN" = 0 ]; then fail "settings-check.cjs exited $SETRC without a FAIL line"; fi
 else echo "  SKIP  no project.md (harness repo, or not installed yet)"; fi
 check "git-guard registered in settings" grep -q "git-guard.sh" "$H/settings.json"
 check "session-context registered in settings" grep -q "session-context.sh" "$H/settings.json"
