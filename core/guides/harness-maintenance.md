@@ -111,7 +111,7 @@ team peers get `guides/team-contract.md` the same way and `readiness`, `test-pro
 `fact-checker` get `guides/readiness.md`; none of them sets `omitClaudeMd`, so the file comes on
 top of `CLAUDE.md` and the rules.
 
-The narrow agents are `web-reader`, `searcher`, `writer` and `runner`. The review and research
+The narrow agents are `web-reader`, `searcher`, `writer`, `runner` and `internal-reader`. The review and research
 agents (`adversarial-reviewer`, `review-judge`, `research-critic`, `research-judge`) deliberately
 load everything: narrowed, they found fewer defects in a replay of a past review and could not see
 the rules of the user's own `CLAUDE.md`. Their dispatch saving was about a tenth of what a thorough

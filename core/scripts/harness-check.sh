@@ -1172,6 +1172,31 @@ else
   echo "  SKIP  project template checks (not the harness source repo)"
 fi
 
+# internal-reader (2026-12-29): reads private systems, so it must have no way to write or to send out.
+# Its MCP tools are an allowlist of read verbs: a new write tool fails here whatever its name.
+IR="$AG/internal-reader.md"
+ir_bad() { # ir_bad <file>: every tool that is neither Read, Grep nor an MCP read
+  tools_of "$1" | tr ',' '\n' | sed 's/^ *//; s/ *$//' \
+    | grep -vxE 'Read|Grep|mcp__[A-Za-z0-9_]+__(slack_(search|read)_[a-z_]+|(get|list|search)[A-Za-z_]*)' | paste -sd' '
+}
+if [ -f "$IR" ] && [ -n "$(tools_of "$IR")" ]; then
+  [ -z "$(ir_bad "$IR")" ] && ok "internal-reader has read tools only" || fail "internal-reader has tools that are not reads: $(ir_bad "$IR")"
+  IRF=$(mktemp); IRM=""
+  for t in Bash Write Agent WebFetch mcp__claude_ai_Slack__slack_send_message mcp__GitLab__save_note mcp__plugin_atlassian_atlassian__executeWrite '*'; do
+    printf -- '---\ntools: Read, %s\n---\n' "$t" > "$IRF"; [ "$(ir_bad "$IRF")" = "$t" ] || IRM="$IRM $t"
+  done
+  rm -f "$IRF"
+  [ -z "$IRM" ] && ok "internal-reader tool lint catches a write, shell, web or wildcard tool" || fail "internal-reader tool lint misses:$IRM"
+  [ "$(model_of "$IR")" = claude-sonnet-5-6 ] && ok "internal-reader model claude-sonnet-5-6" || fail "internal-reader model is '$(model_of "$IR")'"
+  check "internal-reader description names delegation.md" sh -c "sed -n 's/^description: //p' '$IR' | grep -q 'delegation.md'"
+  check "internal-reader names research-discipline.md" grep -q 'research-discipline.md' "$IR"
+  check "internal-reader requires a positive control" grep -q 'positive_control' "$IR"
+else
+  fail "internal-reader.md missing, or no single-line 'tools:' frontmatter"
+fi
+grep -qF '| `internal-reader` |' "$H/rules/delegation.md" && grep -qF '`internal-reader` quotes are checked by **no hook**' "$H/rules/delegation.md" \
+  && ok "delegation.md has the internal-reader row and says its quotes are unchecked" || fail "delegation.md lacks the internal-reader row or the unchecked-quotes line"
+
 RN="$AG/runner.md"
 if [ -f "$RN" ]; then
   ok "agents/runner.md exists"
@@ -1778,7 +1803,7 @@ for f in $(owned_agents); do
   { printf '%s\n' "$w" | grep -qxE '[1-8] [1-8] [1-8]' || { [ -n "$r" ] && [ "$r" != "—" ]; }; } \
     && ok "knob row $a is a width (1–8) or carries a reason" || fail "knob row $a is neither a width 1–8 nor a reason"
 done
-for a in research-lead incident-investigator repro-driver designer coder tester reviewer planner review-judge research-judge runner; do
+for a in research-lead incident-investigator repro-driver designer coder tester reviewer planner review-judge research-judge runner internal-reader; do
   row=$(printf '%s\n' "$KT" | grep -E '^\| `'"$a"'`'); r=$(printf '%s\n' "$row" | trim_cell 6)
   [ -n "$r" ] && [ "$r" != "—" ] && ok "singleton $a carries its reason" || fail "singleton $a has no reason in the knob table"
   ws=0; for c in 3 4 5; do printf '%s\n' "$row" | trim_cell $c | grep -qxE '1|n/a|one per dispute' && ws=$((ws + 1)); done
@@ -2995,7 +3020,7 @@ if [ "$H" = "$ROOT/core" ] && [ -f "$ROOT/install.sh" ]; then
   RCRC=0; bash "$ROOT/install.sh" --update "$RCI" >/dev/null 2>&1 || RCRC=$?
   [ "$RCRC" = 0 ] && ok "update with warnings exits 0" || fail "update with warnings exits $RCRC"
   # doctor: helpers line (roles with the index but not project-always), Claude Code version line (fields compared as numbers: 2.1.99 < 2.1.271)
-  RCW_HELP='  role context: web-reader, searcher, writer, runner receive rules/project/guides-index.md only (no other load: always project rule)'
+  RCW_HELP='  role context: web-reader, searcher, writer, runner, internal-reader receive rules/project/guides-index.md only (no other load: always project rule)'
   RCNOCL=$(printf '%s\n' "$PATH" | tr ':' '\n' | while read -r d; do [ -n "$d" ] && [ ! -x "$d/claude" ] && printf '%s:' "$d"; done); RCNOCL=${RCNOCL%:}
   RCB=$(mktemp -d)
   rcdoc() { # rcdoc <claude version | none>: doctor's output, with a stub claude printing that version, or no claude on PATH
@@ -3022,7 +3047,7 @@ RC_GATHER='["rules/research-discipline.md","rules/packs/*/index.md","rules/proje
 RC_RUN='["rules/packs/*/index.md","rules/project/guides-index.md"]'
 RC_MAX=$(sed -n 's/^const CHUNK_MAX = \([0-9]*\).*/\1/p' "$RCJ")
 # "<agent>=<map entry>"; a sentence an audit marks moved is pinned below by a distinctive phrase
-for ae in "web-reader=$RC_GATHER" "searcher=$RC_GATHER" "writer=$RC_GATHER" "runner=$RC_RUN"; do
+for ae in "web-reader=$RC_GATHER" "searcher=$RC_GATHER" "writer=$RC_GATHER" "runner=$RC_RUN" "internal-reader=$RC_GATHER"; do
   a=${ae%%=*}; RC_WANT=${ae#*=}
   check "$a.md frontmatter has omitClaudeMd: true" awk 'NR==1&&$0!="---"{exit 1} NR>1&&$0=="---"{exit f?0:1} $0=="omitClaudeMd: true"{f=1} END{if(!f)exit 1}' "$AG/$a.md"
   node -e 'const m=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(JSON.stringify(m[process.argv[2]])===process.argv[3]?0:1)' "$RCM" "$a" "$RC_WANT" \

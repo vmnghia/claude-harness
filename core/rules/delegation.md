@@ -1,20 +1,20 @@
 ---
 load: always
 ---
-# Delegating lookups and commands to the Haiku agents
+# Delegating lookups and commands to cheaper agents
 
-Set 2026-10-16: usage limits fill faster, so the main session (Opus) hands
-**lookups** to the two Haiku 5.5 research agents instead of doing them itself. They locate and
-quote; the main session still interprets. Extended 2026-10-19 with **`runner`**, also Haiku 5.5:
-it runs commands the main session writes out verbatim, so long output (lint, builds, logs) never
-enters the main context. The two research agents' procedures are unchanged from `/research`
-([guides/research-workflow.md](../guides/research-workflow.md)), and `research-discipline.md` still applies.
+Usage limits and the context window fill fast, so the main session hands **lookups** to three
+agents (Haiku; `internal-reader` Sonnet). They locate and quote; it interprets. **`runner`** (Haiku)
+runs commands the main session writes out verbatim, so long output never enters the main context.
+`searcher` and `web-reader` work as in `/research`
+([guides/research-workflow.md](../guides/research-workflow.md)); `research-discipline.md` still applies.
 
 ## When to dispatch
 
 | Task | Agent | Do it yourself instead when… |
 |---|---|---|
 | Repo sweep: where is X defined / used / configured, every call site, every name variant | `searcher` | you already know the file, or it's one `Grep` you'd read the result of anyway |
+| Chat, tickets, wiki, code host, another repo at a remote ref: who said or decided what, where a service does X | `internal-reader` | you have the link and it's one short item |
 | Web / docs lookup: what do the docs say, is X supported in version Y, what does the changelog say | `web-reader` | never for anything you will cite; a quick sanity check you won't quote can stay inline |
 | Commands whose output is long or repetitive: lint, builds, log or process sweeps, measurement loops, multi-step git (a merge plus its checks) | `runner` | it's a one-liner whose raw output you need for your next decision (a `git status`, one `git show`): the brief and the summary would cost as much as the output |
 
@@ -23,8 +23,7 @@ enters the main context. The two research agents' procedures are unchanged from 
   load-bearing (`web-reader` then looks for two sources). See research-discipline.md §8.
 - **`web-reader` can't read files:** paste `project.md` § Stack into its brief, or every source
   comes back `version_match: unknown`.
-- Don't dispatch a lookup whose answer you need before you can write the next brief; do
-  that one inline.
+- A short lookup you need before writing the next brief: do it inline.
 - **Judgement goes in the brief, or the job isn't the runner's.** The runner can't decide that
   a server is "ready", that a run is "contaminated", or that load is "too high". Write those as
   `until … sleep 15` loops with a deadline inside the command, and as `checks[]`. A failed check
@@ -50,6 +49,7 @@ Without a lead, the main session applies the lead's routing table itself:
   gate that never ran leaves no line at all. Before citing a `web-reader` result, run
   `grep -E '<agentId> (PASS|ESCAPE)' .claude/runs/quote-verify.log`. Cite its `sources[]` only
   when there is a `PASS` line and no `ESCAPE` line; otherwise treat them as `unverified[]`.
+- `internal-reader` quotes are checked by **no hook**: open the `link` before you cite or act on one.
 - Labels: `searcher` hits are `read (working tree)`; pin a commit yourself if the claim needs it.
 
 ## Runner briefs
@@ -93,9 +93,7 @@ Split anything longer than 10 minutes into steps.
   describe.
 - **Every `rules/**/*.md` loads into every session and subagent** (measured 2026-10-19), paid
   per dispatch; an agent with `omitClaudeMd: true` gets only its `hooks/role-context.json` files.
-  - In a repo whose rules and CLAUDE.md total ~45k tokens, a runner dispatch cost ~87k tokens
-    before any command ran.
-  - Batch steps into one brief rather than dispatching one per command.
+  Batch steps into one brief rather than dispatching one per command.
 - **Tools listed in an agent's frontmatter can be absent at runtime**: Grep and Glob were, on
   2026-10-16 and 2026-10-19. Never build a procedure that only works with them.
 - **`$CLAUDE_PROJECT_DIR` is unset inside Bash tool commands**: it is set for hooks only. Pass

@@ -18,7 +18,7 @@ a matching file is touched. Project rules go in `rules/project/`. Why, packs, an
 - [working-style.md](./rules/working-style.md) — (1) diffs, reviews, decision capture, where harness files live
 - [autonomy.md](./rules/autonomy.md) — (1) what's OK without asking, what to ask the owner first (pushes, branches, any write to a shared system)
 - [git.md](./rules/git.md) — (1) commit messages, branch names, pushing, diverged branches; the promotion flow is in `project.md`
-- [delegation.md](./rules/delegation.md) — (1) **the main session hands lookups and commands to Haiku**: repo sweeps → `searcher`, web/docs lookups → `web-reader`, long or repetitive commands → `runner`
+- [delegation.md](./rules/delegation.md) — (1) **the main session hands lookups and commands to cheaper agents**: repo sweeps → `searcher`, web/docs lookups → `web-reader`, chat/tickets/wiki/other repos → `internal-reader`, long or repetitive commands → `runner`
 - [research-discipline.md](./rules/research-discipline.md) — (1) provenance label on every claim, pin every source's version, positive control before any null, stop triggers, assumptions ledger
 - [multi-session.md](./rules/multi-session.md) — (1) two or more Claude sessions on one machine: shared resources, the measurement lock, owning your processes
 - [bug-fixes.md](./rules/bug-fixes.md) — (1) reproduce locally before fixing
@@ -54,9 +54,9 @@ Packs list their guides the same way, in their indexes, with a `Surface` column 
 | Adversarial review | adversarial-reviewer (×width per round, 2 by default), review-judge; coder in findings-only mode | `/adversarial-review` |
 | Research team | research-lead, searcher, web-reader, incident-investigator, repro-driver, designer, writer, research-critic, research-judge (the critique) | `/research` |
 | Readiness | readiness, test-prover, fact-checker: the final-tree checks before a merge request (also team-flow step 7) | `/readiness` |
-| Delegation | runner | dispatched directly ([delegation.md](./rules/delegation.md)) |
+| Delegation | runner, internal-reader | dispatched directly ([delegation.md](./rules/delegation.md)) |
 
-`searcher`, `web-reader` and `runner` may be dispatched directly by the main session
+`searcher`, `web-reader`, `internal-reader` and `runner` may be dispatched directly by the main session
 ([delegation.md](./rules/delegation.md)). No agent commits, pushes or creates branches.
 
 **Prerequisites** (plugins the agents invoke): `superpowers` (brainstorming, writing-plans,

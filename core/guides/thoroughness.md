@@ -47,6 +47,7 @@ the `standard` widths. A row with a reason in the last column never widens.
 | `reviewer` | 1 | 1 | 1 | persistent team-flow peer (parked) |
 | `planner` | 1 | 1 | 1 | persistent team-flow peer (parked) |
 | `runner` | n/a | n/a | n/a | delegation, not a team role |
+| `internal-reader` | n/a | n/a | n/a | delegation, not a team role |
 | `test-prover` | 1 | 1 | 1 | one throwaway worktree and one test run at a time per tree under test |
 | `readiness` | 1 | 1 | 1 | single writer of its readiness file; dispatches the checkers of one tree |
 | `fact-checker` | 1 | 1 | 1 | one pass over the diff's doc lines per check; its dispatcher merges one reply |

@@ -17,8 +17,9 @@ production web app, then made project-agnostic.
 - **Research team:** `/research` frames a question with you, then a lead dispatches a searcher,
   a web reader, an incident investigator (with a browser repro driver), a designer and a writer,
   and writes a findings file where every claim carries its provenance.
-- **Cheap lookups:** the main session hands broad repo sweeps and docs lookups to two Haiku
-  agents (`searcher`, `web-reader`) instead of spending its own budget.
+- **Cheap lookups:** the main session hands repo sweeps, docs lookups and searches of chat,
+  tickets, wiki and other repos to three cheaper agents (`searcher` and `web-reader` on Haiku,
+  `internal-reader` on Sonnet) instead of spending its own budget.
 - **Research discipline:** label every claim (measured / read / inferred / assumed), pin every
   source's version, run a positive control before reporting "not found", stop at the third
   hypothesis.
